@@ -1,0 +1,16 @@
+@page
+@model LoginModel
+@{ ViewData["Title"] = "Đăng nhập"; }
+<main class="login-shell">
+  <section class="login-card">
+    <div class="brand-mark">DK</div><p class="eyebrow">DANGKYHOCLAIXE.VN</p>
+    <h1>Student Manager</h1><p class="muted">Đăng nhập vào hệ thống quản lý học viên nội bộ.</p>
+    <form method="post" class="login-form">
+      <div asp-validation-summary="All" class="error"></div>
+      <label for="username">Tên đăng nhập</label><input id="username" name="Username" value="@Model.Username" autocomplete="username" required maxlength="100" />
+      <label for="password">Mật khẩu</label><input id="password" name="Password" type="password" autocomplete="current-password" required maxlength="200" />
+      <button type="submit" class="primary">Đăng nhập</button>
+    </form>
+    <p class="muted small">Không có đăng ký công khai. Liên hệ quản trị viên để được cấp tài khoản.</p>
+  </section>
+</main>

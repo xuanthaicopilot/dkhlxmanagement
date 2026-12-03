@@ -1,0 +1,85 @@
+using Microsoft.AspNetCore.Authentication;
+using System.Threading.RateLimiting;
+using DKHLX.Web.Api;
+using DKHLX.Web.Data;
+using DKHLX.Web.Domain;
+using DKHLX.Web.Services;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore") ? Array.Empty<string>() : args);
+var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
+Directory.CreateDirectory(dataDir);
+var dbPath = Path.Combine(dataDir, "dkhlx.db");
+if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return; }
+var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 15 }.ToString();
+builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs));
+builder.Services.AddIdentity<AppUser, IdentityRole>(o => {
+    o.Password.RequiredLength = 12; o.Password.RequireDigit = true; o.Password.RequireUppercase = true; o.Password.RequireLowercase = true; o.Password.RequireNonAlphanumeric = true;
+    o.Lockout.MaxFailedAccessAttempts = 5; o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    o.User.RequireUniqueEmail = false;
+}).AddEntityFrameworkStores<AppDb>().AddDefaultTokenProviders();
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
+builder.Services.ConfigureApplicationCookie(o => {
+    o.LoginPath = "/Login"; o.AccessDeniedPath = "/Login"; o.Cookie.Name = "DKHLX.Auth"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = false;
+    o.Events.OnRedirectToLogin = ctx => { if (ctx.Request.Path.StartsWithSegments("/api")) ctx.Response.StatusCode = 401; else ctx.Response.Redirect(ctx.RedirectUri); return Task.CompletedTask; };
+    o.Events.OnRedirectToAccessDenied = ctx => { if (ctx.Request.Path.StartsWithSegments("/api")) ctx.Response.StatusCode = 403; else ctx.Response.Redirect(ctx.RedirectUri); return Task.CompletedTask; };
+    o.Events.OnValidatePrincipal = async ctx => {
+        await SecurityStampValidator.ValidatePrincipalAsync(ctx);
+        if (ctx.Principal?.Identity?.IsAuthenticated == true) {
+            var um = ctx.HttpContext.RequestServices.GetRequiredService<UserManager<AppUser>>();
+            var u = await um.GetUserAsync(ctx.Principal);
+            if (u == null || u.Disabled) { ctx.RejectPrincipal(); await ctx.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme); }
+        }
+    };
+});
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys"))).SetApplicationName("DKHLX-Student-Manager");
+builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SameSite = SameSiteMode.Strict; o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; });
+builder.Services.AddRazorPages(o => { o.Conventions.AuthorizePage("/Index"); o.Conventions.AuthorizePage("/Logout"); o.Conventions.AllowAnonymousToPage("/Login"); });
+builder.Services.AddRateLimiter(o => {
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+builder.Services.AddHttpClient<CalendarPublisher>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.Configure<ForwardedHeadersOptions>(o => { o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto; o.ForwardLimit = 1; var ip = builder.Configuration["Proxy:TrustedIp"]; if (System.Net.IPAddress.TryParse(ip, out var address)) o.KnownProxies.Add(address); });
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 1024 * 1024);
+var app = builder.Build();
+await Seed.Initialize(app.Services, app.Configuration);
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment()) app.UseHsts();
+app.Use(async (ctx, next) => {
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    ctx.Response.Headers["X-Robots-Tag"] = "noindex, nofollow, noarchive";
+    ctx.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    if (!ctx.Request.Path.StartsWithSegments("/css") && !ctx.Request.Path.StartsWithSegments("/js")) ctx.Response.Headers.CacheControl = "no-store";
+    try { await next(); }
+    catch (RuleException e) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 400; await ctx.Response.WriteAsJsonAsync(new { error = e.Message }); }
+    catch (ConflictException e) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = e.Message }); }
+    catch (DbUpdateConcurrencyException) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = "Dữ liệu đã thay đổi. Tải lại." }); }
+    catch (DbUpdateException) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = "Không thể lưu dữ liệu do xung đột hoặc ràng buộc. Tải lại và thử lại." }); }
+    catch (SqliteException) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = "Cơ sở dữ liệu đang bận hoặc không thể ghi. Thử lại sau." }); }
+    catch (Exception e) when (!ctx.Response.HasStarted) { app.Logger.LogError("Request failed: {Type}; trace {TraceId}", e.GetType().Name, ctx.TraceIdentifier); ctx.Response.StatusCode = 500; await ctx.Response.WriteAsJsonAsync(new { error = "Có lỗi hệ thống. Mã: " + ctx.TraceIdentifier }); }
+});
+app.UseStaticFiles(); app.UseRouting(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
+app.Use(async (ctx, next) => {
+    if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/intake") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)) {
+        try { await ctx.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(ctx); }
+        catch (AntiforgeryValidationException) { ctx.Response.StatusCode = 400; await ctx.Response.WriteAsJsonAsync(new { error = "Phiên bảo mật đã hết hạn. Tải lại trang." }); return; }
+    }
+    await next();
+});
+app.MapRazorPages();
+app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
+app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
+app.MapManagement(); app.MapPortals(); app.MapIntegrations();
+app.Run();

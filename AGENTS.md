@@ -1,0 +1,9 @@
+# DKHLX Student Manager — rules for Codex
+
+This is an independent .NET 10 application. Keep Modular Monolith; avoid CRM, microservices and new dependencies unless approved. Preserve Vietnamese UX, VN time display, integer VND, mobile access. Do not edit WordPress, change SEO/index, deploy production, alter VPS services or run live third-party actions without explicit authorization. Never expose secrets or actual student data. Use isolated synthetic DB for tests.
+
+Read README, docs/MODEL.md, docs/API.md, docs/DEPLOY.md, docs/QA.md before work. Current RC has not passed actual .NET build; FIRST restore/build and fix compilation, run real API smoke tests, test browser with live backend, expand negative role/concurrency/privacy tests. Do not claim passed without output. Run package vulnerability audit. Use source control and small targeted diffs.
+
+Preserve Contact/Lead/Enrollment separation; enforce role + row scope in APIs, antiforgery on mutations, version checks on concurrent updates, atomic lead conversion/capacity/payments; never expose referral amounts/internal notes to Student/Partner. No password default; no raw CCCD/health docs. Consent withdrawal must revoke partner access. Payments append-only with reference and stable operation GUID. Template edits create versions; old journeys unaffected. Data model changes require migration plan and backup/restore rehearsal; don't delete database or volumes. Keep intake server-to-server and Google sync disabled until explicitly configured. No real data until all QA/security/legal gates passed.
+
+After changes run dotnet build Release, smoke_api.py, UI real-host tests, node --check, dependency audit; for deploy also validate Docker native ARM64 on staging, HTTPS, proxy, backup restore. Document exact commands, passed/failed/blocked tests and residual risks. Keep test fixture/mock results distinct from actual integration. Avoid expanding scope beyond requested change.

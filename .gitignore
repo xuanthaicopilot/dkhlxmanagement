@@ -1,0 +1,11 @@
+.env
+local-data/
+data/
+**/bin/
+**/obj/
+*.db
+*.db-wal
+*.db-shm
+*.backup
+*.zip
+__pycache__/

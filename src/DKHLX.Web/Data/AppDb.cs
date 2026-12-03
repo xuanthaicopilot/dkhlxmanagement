@@ -1,0 +1,47 @@
+using DKHLX.Web.Domain;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace DKHLX.Web.Data;
+public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
+{
+    public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<Lead> Leads => Set<Lead>();
+    public DbSet<Partner> Partners => Set<Partner>();
+    public DbSet<Course> Courses => Set<Course>();
+    public DbSet<CourseSession> Sessions => Set<CourseSession>();
+    public DbSet<JourneyTemplate> Templates => Set<JourneyTemplate>();
+    public DbSet<TemplateStep> TemplateSteps => Set<TemplateStep>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
+    public DbSet<StudentStep> StudentSteps => Set<StudentStep>();
+    public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<DocumentCheck> Documents => Set<DocumentCheck>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SchemaInfo> Schema => Set<SchemaInfo>();
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        base.OnModelCreating(b);
+        b.Entity<Contact>().HasIndex(x => x.Phone);
+        b.Entity<Lead>().HasIndex(x => x.ExternalId).IsUnique();
+        b.Entity<Lead>().HasIndex(x => new { x.OwnerId, x.Status });
+        b.Entity<Lead>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<Enrollment>().HasIndex(x => x.LeadId).IsUnique();
+        b.Entity<Enrollment>().HasIndex(x => new { x.OwnerId, x.Status });
+        b.Entity<Enrollment>().HasIndex(x => x.CourseId);
+        b.Entity<Enrollment>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<Enrollment>().HasOne<Lead>().WithOne().HasForeignKey<Enrollment>(x => x.LeadId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<StudentStep>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<Activity>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<Activity>().HasIndex(x => new { x.OwnerId, x.Done, x.DueAt });
+        b.Entity<Payment>().HasIndex(x => x.OperationId).IsUnique();
+        b.Entity<Payment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Amount", "Amount > 0"));
+        b.Entity<Course>().ToTable(t => t.HasCheckConstraint("CK_Course_Capacity", "Capacity > 0"));
+        b.Entity<Enrollment>().ToTable(t => t.HasCheckConstraint("CK_Enrollment_Fees", "TuitionAgreed >= 0 AND ReferralAgreed >= 0"));
+        b.Entity<TemplateStep>().HasIndex(x => new { x.JourneyTemplateId, x.Position }).IsUnique();
+        b.Entity<StudentStep>().HasIndex(x => new { x.EnrollmentId, x.Position }).IsUnique();
+        b.Entity<JourneyTemplate>().HasIndex(x => x.PreviousId).IsUnique();
+        b.Entity<AuditLog>().HasIndex(x => x.At);
+        // Deliberately no delete API; preserve references and financial history.
+    }
+}

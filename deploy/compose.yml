@@ -1,0 +1,32 @@
+services:
+  manager:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5085:8080"
+    environment:
+      Bootstrap__Username: ${BOOTSTRAP_USERNAME:-admin}
+      Bootstrap__Password: ${BOOTSTRAP_PASSWORD:-}
+      Intake__Token: ${INTAKE_TOKEN:-}
+      Intake__OwnerUsername: ${INTAKE_OWNER:-admin}
+      Proxy__TrustedIp: ${TRUSTED_PROXY_IP:-}
+      GoogleCalendar__ClientId: ${GOOGLE_CLIENT_ID:-}
+      GoogleCalendar__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      GoogleCalendar__RefreshToken: ${GOOGLE_REFRESH_TOKEN:-}
+      GoogleCalendar__CalendarId: ${GOOGLE_CALENDAR_ID:-}
+      GoogleCalendar__InstanceId: ${GOOGLE_INSTANCE_ID:-}
+    volumes:
+      - manager-data:/data
+      - manager-backups:/backups
+    mem_limit: 1g
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+volumes:
+  manager-data:
+  manager-backups:
