@@ -24,6 +24,7 @@ internal static class LiveCenter
     internal static void MapLiveCenter(this WebApplication app)
     {
         var admin=app.MapGroup("/api").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
+        admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
             mode=LiveIntake.Sandbox(app.Configuration,app.Environment)?"Sandbox":LiveIntake.Open(app.Configuration,app.Environment)?"ApprovedImport":"Disabled",
             sendingEnabled=false, pending=await db.LiveInteractions.CountAsync(x=>x.State=="Pending"),

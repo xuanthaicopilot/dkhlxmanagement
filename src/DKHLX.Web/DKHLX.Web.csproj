@@ -8,5 +8,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
     <EmbeddedResource Include="Data/LiveV4.sql" LogicalName="DKHLX.LiveV4.sql" />
+    <EmbeddedResource Include="../../Start-Live.cmd" LogicalName="DKHLX.ConnectorKit/Start-Live.cmd" />
+    <EmbeddedResource Include="../../connector/Start-Live.ps1;../../connector/community-live.mjs;../../connector/TikFinity.cmd;../../connector/TikFinity.ps1;../../connector/tikfinity.mjs"
+                      LogicalName="DKHLX.ConnectorKit/connector/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../docs/sample-live-qa.json" LogicalName="DKHLX.ConnectorKit/sample-live-qa.json" />
+    <EmbeddedResource Include="../../connector/HUONG-DAN.txt" LogicalName="DKHLX.ConnectorKit/HUONG-DAN.txt" />
   </ItemGroup>
 </Project>

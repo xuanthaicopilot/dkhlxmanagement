@@ -1,0 +1,81 @@
+"""Real API and Edge smoke test for the help and connector bundle."""
+from io import BytesIO
+import json
+from pathlib import Path
+import tempfile
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+import windows_acceptance as qa
+
+
+def guide_check(folder):
+    with qa.server(folder), sync_playwright() as pw:
+        admin = qa.api.Client()
+        admin.login("admin")
+        qa.api.Client().get("/integrations/connector-kit", expected=401)
+        sample_lead = admin.post("/leads", {"name":"QA học viên", "phone":"0900000777",
+                                             "service":"A1", "source":"QA"})
+        admin.post("/admin/users", {"username":"qa_guide_student", "displayName":"QA học viên",
+                                   "password":qa.api.PASS, "role":"Student", "contactId":sample_lead["contactId"]})
+        student = qa.api.Client()
+        student.login("qa_guide_student")
+        student.get("/integrations/connector-kit", expected=403)
+
+        browser = pw.chromium.launch(channel="msedge")
+        page = browser.new_page(viewport={"width":390,"height":844})
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
+
+        def sign_in(target,name):
+            target.goto(qa.api.BASE+"/Login")
+            target.get_by_label("Tên đăng nhập").fill(name)
+            target.get_by_label("Mật khẩu").fill(qa.api.PASS)
+            target.get_by_role("button", name="Đăng nhập", exact=True).click()
+
+        def mobile_nav(target, name):
+            target.get_by_role("button",name="Mở menu").click()
+            target.get_by_role("button",name=name,exact=True).click()
+
+        sign_in(page,"admin")
+        mobile_nav(page,"Hướng dẫn sử dụng")
+        find = page.get_by_label("Tìm chức năng hoặc thao tác")
+        find.fill("kiem tra live dien thoai")
+        find.press("Enter")
+        page.get_by_role("button", name="Kết nối LIVE từ Windows", exact=True).click()
+        expect(page.get_by_role("heading", name="Kết nối LIVE từ Windows")).to_be_visible()
+        expect(page.get_by_role("heading",name="Kiểm tra LIVE điện thoại")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        png = Path(tempfile.gettempdir())/"dkhlx-huong-dan-390.png"
+        page.screenshot(path=str(png),full_page=True)
+
+        page.get_by_role("button",name="Mở Ứng dụng tích hợp").click()
+        with page.expect_download() as transfer:
+            page.get_by_role("link",name="Tải bộ kết nối Windows").click()
+        download = transfer.value
+        assert download.suggested_filename == "DKHLX-Connector-Windows.zip"
+        with ZipFile(BytesIO(Path(download.path()).read_bytes())) as archive:
+            assert archive.testzip() is None
+            assert set(archive.namelist()) == {"Start-Live.cmd","connector/Start-Live.ps1",
+                "connector/community-live.mjs","connector/TikFinity.cmd","connector/TikFinity.ps1",
+                "connector/tikfinity.mjs","sample-live-qa.json","HUONG-DAN.txt"}
+            assert "Kiểm tra LIVE điện thoại" in archive.read("connector/Start-Live.ps1").decode("utf-8-sig")
+            assert len(json.loads(archive.read("sample-live-qa.json"))["events"])==3
+
+        mobile_nav(page,"TikTok LIVE")
+        page.get_by_role("button",name="Hướng dẫn kết nối",exact=True).click()
+        expect(page.get_by_role("heading",name="Kết nối LIVE từ Windows")).to_be_visible()
+        other=browser.new_page(viewport={"width":390,"height":844})
+        sign_in(other,"qa_guide_student")
+        mobile_nav(other,"Hướng dẫn sử dụng")
+        expect(other.get_by_role("button",name="Cổng học viên và đối tác")).to_be_visible()
+        expect(other.get_by_role("button",name="Kết nối LIVE từ Windows",exact=True)).to_have_count(0)
+        assert not errors,errors
+        browser.close()
+        print("PASS: Edge 390px help, accent-insensitive search, two entry points, scoped download, ZIP integrity and student isolation")
+        print("Screenshot:",png)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="dkhlx-guide-qa-") as d:
+        guide_check(Path(d))

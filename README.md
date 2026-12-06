@@ -59,3 +59,5 @@ Không sử dụng Bootstrap/Chart.js/SortableJS CDN: CSS và JS thuần để g
 Các màn hình TikTok LIVE, Lead, Hộp thư, Tự động hóa, Ứng dụng tích hợp và Hiệu quả LIVE dùng chung SQLite. Bản build local có đường nhập tệp và adapter TikFinity Desktop. Vận hành và tình trạng phát hành được ghi ở [hồ sơ V2.2](docs/V22.md). Xem [API](docs/API.md#dkhlx-v22), [mô hình](docs/MODEL.md#cấu-trúc-schema-4), [nâng cấp và quay lui](docs/DEPLOY.md#nâng-cấp-v22) và [QA](docs/QA.md#nghiệm-thu-v22).
 
 Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 4 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách.
+
+Trong ứng dụng, mở **Hướng dẫn sử dụng** để xem các bước theo vai trò. Quản trị vào **Ứng dụng tích hợp** để tải **Bộ kết nối Windows** và mở hướng dẫn cho cả hai cách nhận TikTok LIVE.

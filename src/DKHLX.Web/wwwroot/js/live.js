@@ -79,6 +79,7 @@ async function liveScreen(token) {
     show(el('div','metrics',metric('Kênh nhận sự kiện',channels.filter(c=>c.enabled).length),metric('Đang chờ xử lý',info.pending),
         metric('Sự kiện lỗi',info.failed),metric('Nguồn tiếp nhận',label(info.mode))),
         panel('Kênh TikTok',el('div','row',btn('Thêm kênh',channelForm,'primary'),btn('Làm mới',()=>navigate('live')),
+            btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             info.mode!=='Disabled' && channels.some(x=>x.enabled)?btn('Nhập tệp JSON',()=>importFile(channels)):null),
             table([['Kênh',c=>c.displayName],['Username',c=>c.username],['Nhận gần nhất',c=>date(c.lastReceivedAt)],['Tiếp nhận',c=>btn(c.enabled?'Dừng nhận':'Cho phép nhận',async()=>{
                 await api('/live/channels/'+c.id,'PUT',{enabled:!c.enabled});await navigate('live');
@@ -124,7 +125,9 @@ async function integrationScreen(token) {
                 f('days','Thời hạn (ngày)','number',30,{min:1,max:365,required:true}),f('live','Ghi sự kiện LIVE','checkbox'),f('messages','Ghi tin nhắn đến','checkbox'),f('status','Đọc trạng thái','checkbox')],
                 async v=>{const scopes=[v.live&&'live.events.write',v.messages&&'messaging.events.write',v.status&&'integration.status.read'].filter(Boolean);
                     const r=await api('/integrations/clients','POST',{...v,scopes});reveal(r.token);});
-        },'primary'),btn('Làm mới',()=>navigate('integrations'))),secret,
+        },'primary'),btn('Làm mới',()=>navigate('integrations')),
+            btn('Hướng dẫn kết nối',()=>openGuide('connector')),
+            link('Tải bộ kết nối Windows','/api/integrations/connector-kit')),secret,
         table([['Ứng dụng',c=>c.name],['Scope',c=>c.scopes],['Hết hạn',c=>date(c.expiresAt)],['Lần cuối',c=>date(c.lastUsedAt)],
             ['Trạng thái',c=>c.enabled?'Có hiệu lực':'Đã tắt'],['Thao tác',c=>c.enabled?el('div','row',btn('Đổi khóa',async()=>{if(confirm('Đổi khóa và thu hồi khóa cũ?'))reveal((await api('/integrations/clients/'+c.id+'/rotate','POST')).token);}),
                 btn('Thu hồi',async()=>{if(confirm('Thu hồi credential của ứng dụng này?')){await api('/integrations/clients/'+c.id+'/revoke','POST');await navigate('integrations');}})):null]],s.clients)));

@@ -32,6 +32,18 @@
 .work-actions { flex-wrap: wrap; }
 .assignment-preview { margin-bottom: 14px; }
 .care-tools { flex-wrap: wrap; margin: 10px 0 16px; }
+.guide-controls { flex-wrap: wrap; }
+.guide-controls .search-form { max-width: 480px; }
+.guide-catalog { align-items: start; }
+.guide-list { list-style: none; padding: 0; margin: 0; }
+.guide-list li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.guide-list li:last-child { border-bottom: 0; }
+.guide-topic { justify-self: start; text-align: left; }
+.guide-steps { padding-left: 1.4rem; max-width: 82ch; line-height: 1.6; }
+.guide-steps li + li { margin-top: 8px; }
+.guide-section { margin: 20px 0; }
+.guide-section h3 { margin: 0 0 6px; font-size: 1rem; }
+.guide-section .guide-steps { margin-top: 6px; }
 .credential { display:block; overflow-wrap:anywhere; margin: 8px 0; }
 .panel td { overflow-wrap: anywhere; }
 .ledger-list { margin: 0; padding-left: 1.1rem; min-width: 160px; }

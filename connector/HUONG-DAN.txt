@@ -1,0 +1,29 @@
+DKHLX · BỘ KẾT NỐI WINDOWS
+
+Giải nén toàn bộ ZIP vào một thư mục riêng trước khi chạy.
+Máy Windows cần Node.js 24. Bộ ZIP không chứa credential, thư viện tiktok-live-connector
+hay chương trình TikFinity Desktop.
+
+THỬ HAI CÁCH
+- Mở Start-Live.cmd, giữ Chế độ thử và thêm lần lượt các username giả.
+- Để kiểm tra đúng một bình luận thử trên phiên LIVE thật được phép, mở LIVE trên
+  điện thoại, nhập @username rồi bấm Kiểm tra LIVE điện thoại. Gửi mã DKHLX hiển thị
+  từ tài khoản thử. Cách này thử đường kết nối và không nhập bình luận vào DKHLX.
+
+NHẬN VÀO DKHLX
+- Trong DKHLX, vào TikTok LIVE để tạo kênh, sau đó vào Ứng dụng tích hợp để cấp
+  credential Ghi sự kiện LIVE cho đúng kênh.
+- Start-Live.cmd nhận trực tiếp bằng thư viện tiktok-live-connector 2.5.0 đã cài
+  cùng game bản đồ hoặc thư mục do quản trị chọn. Cấu hình HTTPS, credential và thư
+  mục thư viện một lần trên máy đang dùng. Nhập @username và thêm kênh khi phiên đang phát.
+- connector/TikFinity.cmd dùng TikFinity Desktop đang mở trên cùng máy. Cấu hình HTTPS,
+  credential, Room ID dạng số và giờ bắt đầu của phiên. Bấm Kiểm tra TikFinity Desktop
+  để kiểm tra cổng local rồi bấm Bắt đầu nhận cho phiên này.
+- Chỉ bật tiếp nhận thật sau khi quản trị xác nhận môi trường và kênh được phép sử dụng.
+
+TỆP THỬ DKHLX
+Trong môi trường Dữ liệu thử, tạo kênh, bấm Cho phép nhận rồi nhập sample-live-qa.json
+ở màn hình TikTok LIVE. Tệp chứa 3 bình luận giả từ 2 khách. Nhập lại đúng tệp và kênh
+để xác nhận chống trùng.
+
+Xem các bước chi tiết và xử lý sự cố trong Hướng dẫn sử dụng của DKHLX.
