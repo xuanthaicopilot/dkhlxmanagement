@@ -41,3 +41,54 @@ HTTP header `Authorization: Bearer <server-secret>`. Retry with same stable exte
 ## Google Calendar
 
 ICS export works without external credentials if app works. Optional `publish` is admin-initiated one-way upsert of active tasks and course sessions, only generic titles with internal IDs. No names/phones/notes. OAuth setup requires approved Google account/calendar, OAuth client and refresh token with authorized calendar event scope, calendar ID, stable unique instance ID per environment. Fill `.env` fields; test on a dedicated calendar only. Refresh token is a secret. Do not use production calendar during QA. No automatic event deletion, no event import/two-way sync. Live OAuth not tested. Use ICS fallback if disabled. Do not include personal data in calendar event titles.
+
+## Công việc, lịch sử giao CTV và quy công thử
+
+| Đường dẫn | Quy tắc |
+|---|---|
+| `GET /activities?queue=today\|overdue\|closing\|unassigned\|waiting` | Danh sách theo quyền và người xử lý. Hàng `unassigned` dành cho quản trị. Kết quả có người tạo, xử lý, thực hiện, chốt và dấu thời gian. |
+| `POST /activities` | Tạo việc độc lập hoặc gắn một hồ sơ; có thể đề xuất hoặc giao người xử lý phù hợp. Loại `Appointment` cần giờ hẹn. |
+| `POST /activities/{id}/action` | Gửi phiên bản và thao tác `Complete`, `Reschedule`, `Wait`, `Resume`, `Assign`, `Reopen` hoặc `Cancel`. Hẹn có kết quả xác nhận và giờ thực tế. Dời lịch lưu cuộc hẹn kế tiếp. |
+| `GET /activities/{id}/history` | Trả các mốc thay đổi cho người có quyền trên việc. |
+| `GET /assignments/unassigned` | Hồ sơ mở có CTV thiếu hoặc đã vô hiệu hóa, chỉ quản trị. |
+| `GET /assignments/Lead/{id}`, `GET /assignments/Enrollment/{id}` | Quản trị xem danh sách việc sẽ chuyển, việc giữ người xử lý và lịch sử. |
+| `POST /assignments/{scope}/{id}` | Quản trị xác nhận phiên bản hồ sơ và danh sách `items` gồm `id` và `version`, cùng `ownerId` mới và lý do. Xung đột trả 409. |
+| `GET /reports/attribution` | Quản trị/tài chính xem kê thử theo `from`, `to`, `page`, `size`; trả nguồn, sự kiện, lần phân công và sổ thu/hoàn gắn với hồ sơ. |
+
+Tất cả thao tác ghi tiếp tục sử dụng cookie Identity và antiforgery. Xem
+[quy tắc dùng thử](BA-OPERATIONS.md) để đối chiếu phạm vi vai trò và mốc thời gian.
+
+## DKHLX V2.2
+
+### API cho ứng dụng tích hợp
+
+| Phương thức và đường dẫn | Scope và hành vi |
+|---|---|
+| POST /api/intake/live/sessions | live.events.write. Mở hoặc lấy phiên theo Room ID và thời điểm bắt đầu. |
+| POST /api/intake/live/interactions/batch | live.events.write. Nhận tối đa 100 sự kiện trong mỗi lô. Trả accepted và duplicates khi đã ghi bền vững. |
+| POST /api/intake/live/sessions/{id}/end | live.events.write. Nhận endedAt, bảo toàn sự kiện đến trễ có timestamp trong phiên. |
+| POST /api/intake/live/sessions/{id}/gaps | live.events.write. Nhận externalId, startedAt và endedAt của gián đoạn đã quan sát được. |
+| POST /api/intake/messaging/events | messaging.events.write. Chỉ nhận vào hội thoại đã liên kết thủ công bằng bằng chứng. |
+| GET /api/intake/status | integration.status.read. Kiểm tra credential và phạm vi kênh. |
+
+Dùng HTTPS, Authorization Bearer với chuỗi nhận từ Integration Center và X-Request-Time là Unix seconds. Cửa sổ 300 giây theo đồng hồ máy chủ. Intake giới hạn 180 yêu cầu/phút/IP và thân HTTP tối đa 1 MiB. Credential giới hạn theo kênh và không dùng cookie nhân viên. Khóa phiên, sự kiện, gián đoạn và tin nhắn bảo vệ nghiệp vụ khi phát lại. Cùng khóa với dữ liệu thay đổi trả 409. Header thời gian là kiểm tra độ mới của yêu cầu đã xác thực bằng HTTPS, chưa có chữ ký webhook của nhà cung cấp.
+
+Ví dụ một lô cho Sandbox local
+
+```json
+{"sessionId":1,"events":[{"sourceEventId":"sample-01","externalUserId":"9876543210123456789","username":"qa_user","displayName":"Khách thử","kind":"Comment","content":"Học bằng A1 bao nhiêu tiền?","occurredAt":"2026-12-06T09:30:00Z","origin":"QA"}]}
+```
+
+Tạo phiên trước bằng externalRoomId và startedAt. Dùng mốc UTC thật của phiên và payload đã được phép trong ApprovedImport, với origin Authorized. Các loại nhận gồm Comment, Follow, Share, Like, Gift, Join. API tin đến nhận externalConversationId, provider, externalMessageId, content, occurredAt và origin. TikTok LIVE ID và ID hội thoại thuộc các phạm vi riêng.
+
+### Giao diện nhân viên
+
+- Quản trị quản lý /api/live/channels, /api/live/sessions, /api/live/analytics, /api/live/import, /api/live/identities, /api/integrations/status, /api/integrations/clients và /api/automations. Kết quả cấp/đổi credential là lần duy nhất trả khóa gốc.
+- Tư vấn viên có quyền Lead mới truy cập /api/leads/{id}/care, /api/leads/{id}/interactions và /api/conversations. Timeline Contact lọc theo quyền trên từng Lead. Danh sách phiên LIVE toàn kênh dành cho Admin.
+- /api/leads hỗ trợ các bộ lọc phone, permission, provider, grade, consulted, messaging, returning, service, source, area, session, owner, from, to, enrolled và sort. /api/leads/bulk-tasks xác thực phiên bản và xử lý toàn lô trong giao dịch.
+- Hộp thư có draft, approve, trạng thái đọc/tiếp quản và xác minh điện thoại bằng chứng. /api/conversations/{id}/messages/send trả 503 cho người được phép mở hội thoại khi adapter gửi đang tắt.
+- Staff API mutations vẫn cần cookie, vai trò, quyền hồ sơ và X-CSRF-TOKEN. WordPress intake giữ yêu cầu consent và credential riêng.
+
+### Kiểm tra kênh cho launcher theo username
+
+GET /api/intake/live/channel dùng cùng credential live.events.write và header thời gian như các endpoint LIVE khác. Chỉ trả id và username của kênh gắn với credential còn hiệu lực. Launcher so sánh username trước khi kết nối nguồn LIVE để tránh dùng credential của kênh khác.

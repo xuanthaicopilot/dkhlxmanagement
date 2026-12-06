@@ -1,6 +1,6 @@
 namespace DKHLX.Web.Api;
-public record LeadInput(string? Name, string? Phone, string? Email, string? Area, string? Service, string? Source, string? Campaign, string? Notes, string? OwnerId, DateTime? FollowUpAt, int? ContactId, bool ConfirmSeparateContact, bool Consent, string? ConsentEvidence);
-public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version);
+public record LeadInput(string? Name, string? Phone, string? Email, string? Area, string? Service, string? Source, string? Campaign, string? Notes, string? OwnerId, DateTime? FollowUpAt, int? ContactId, bool ConfirmSeparateContact, bool Consent, string? ConsentEvidence, string? ReferralSource = null);
+public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version, string? ReferralSource = null);
 public record ContactEdit(string? Name, string? Phone, string? Email, string? Area, bool Consent, string? ConsentEvidence);
 public record EnrollmentInput(int? LeadId, int? ContactId, int TemplateId, int? PartnerId, int? CourseId, string? OwnerId, long TuitionAgreed, long ReferralAgreed);
 public record EnrollmentEdit(int? PartnerId, int? CourseId, string? OwnerId, string? Status, string? HandoverStatus, string? HandoverEvidence, Guid Version);
@@ -11,7 +11,7 @@ public record CourseInput(string? Name, string? Service, int PartnerId, DateTime
 public record SessionInput(int CourseId, string? Title, string? Location, DateTime StartAt, DateTime EndAt);
 public record TemplateStepInput(string? Title, int? DueDays);
 public record TemplateInput(string? Name, string? Service, List<TemplateStepInput>? Steps, int? PreviousId);
-public record ActivityInput(int? LeadId, int? EnrollmentId, string? Title, string? Kind, string? Notes, DateTime? DueAt);
+public record ActivityInput(int? LeadId, int? EnrollmentId, string? Title, string? Kind, string? Notes, DateTime? DueAt, string? OwnerId = null);
 public record ActivityEdit(bool Done, Guid Version);
 public record PaymentInput(int EnrollmentId, string? Kind, string? Recipient, long Amount, string? Reference, string? Notes, DateTime PaidAt, string? OperationId);
 public record DocInput(string? Title, bool Complete);

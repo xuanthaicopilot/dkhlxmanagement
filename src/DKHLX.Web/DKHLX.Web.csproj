@@ -7,5 +7,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
+    <EmbeddedResource Include="Data/LiveV4.sql" LogicalName="DKHLX.LiveV4.sql" />
   </ItemGroup>
 </Project>

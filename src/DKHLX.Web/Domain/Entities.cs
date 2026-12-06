@@ -22,6 +22,7 @@ public class Contact
     public string Email { get; set; } = "";
     public string Area { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastInteractionAt { get; set; }
     public DateTime? ConsentAt { get; set; }
     public string ConsentEvidence { get; set; } = "";
 }
@@ -33,6 +34,11 @@ public class Lead
     public string Service { get; set; } = "";
     public string Source { get; set; } = "";
     public string Campaign { get; set; } = "";
+    public int Score { get; set; }
+    public string Grade { get; set; } = "Unqualified";
+    public bool ManualGrade { get; set; }
+    public DateTime? LastInteractionAt { get; set; }
+    public string ReferralSource { get; set; } = "";
     public string Status { get; set; } = "New";
     public string Notes { get; set; } = "";
     public string OwnerId { get; set; } = "";
@@ -140,6 +146,18 @@ public class Activity
     public string Notes { get; set; } = "";
     public DateTime? DueAt { get; set; }
     public bool Done { get; set; }
+    public string State { get; set; } = "Open";
+    public string? CreatedBy { get; set; }
+    public string? PerformedBy { get; set; }
+    public string? ClosedBy { get; set; }
+    public DateTime? OriginalDueAt { get; set; }
+    public DateTime? ActualAt { get; set; }
+    public DateTime? ReviewAt { get; set; }
+    public string Reason { get; set; } = "";
+    public string NextStep { get; set; } = "";
+    public string? Outcome { get; set; }
+    public string? SourceKey { get; set; }
+    public int? PreviousActivityId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
@@ -180,5 +198,6 @@ public class AuditLog
 public class SchemaInfo
 {
     public int Id { get; set; } = 1;
-    public int Version { get; set; } = 2;
+    public const int CurrentVersion = 4;
+    public int Version { get; set; } = CurrentVersion;
 }

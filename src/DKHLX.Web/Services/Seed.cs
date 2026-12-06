@@ -11,7 +11,7 @@ public static class Seed
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
         await db.Database.EnsureCreatedAsync();
         if (!await db.Schema.AnyAsync()) { db.Schema.Add(new SchemaInfo()); await db.SaveChangesAsync(); }
-        if (await db.Schema.SingleAsync() is not { Version: 2 }) throw new InvalidOperationException("Unsupported database schema; migrate offline.");
+        if (await db.Schema.SingleAsync() is not { Version: SchemaInfo.CurrentVersion }) throw new InvalidOperationException("Unsupported database schema. Stop writers. For schema 2 run migrate-operations, then for schema 3 run migrate-live. Use distinct new backup files.");
         var rm = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         foreach (var r in Roles.All) if (!await rm.RoleExistsAsync(r)) Check(await rm.CreateAsync(new IdentityRole(r)));
@@ -20,7 +20,7 @@ public static class Seed
         {
             var name = cfg["Bootstrap:Username"] ?? "admin";
             var password = cfg["Bootstrap:Password"];
-            if (string.IsNullOrWhiteSpace(password)) throw new InvalidOperationException("Set Bootstrap__Password (12+ characters, unique) for first startup.");
+            if (string.IsNullOrWhiteSpace(password)) throw new BootstrapPasswordRequiredException();
             var u = await um.FindByNameAsync(name);
             if (u != null) throw new InvalidOperationException("Bootstrap username already exists; recover administrator offline.");
             u = new AppUser { UserName = name, DisplayName = "Quản trị viên" };
@@ -43,4 +43,10 @@ public static class Seed
         }
     }
     public static void Check(IdentityResult result) { if (!result.Succeeded) throw new RuleException(string.Join("; ", result.Errors.Select(x => x.Description))); }
+}
+
+internal sealed class BootstrapPasswordRequiredException()
+    : InvalidOperationException("Set Bootstrap__Password (12+ characters, unique) to create the first administrator.")
+{
+    public const int StartupExitCode = 23;
 }

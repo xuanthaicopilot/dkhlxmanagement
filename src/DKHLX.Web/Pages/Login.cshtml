@@ -6,7 +6,10 @@
     <div class="brand-mark">DK</div><p class="eyebrow">DANGKYHOCLAIXE.VN</p>
     <h1>Student Manager</h1><p class="muted">Đăng nhập vào hệ thống quản lý học viên nội bộ.</p>
     <form method="post" class="login-form">
-      <div asp-validation-summary="All" class="error"></div>
+      @if (!ViewData.ModelState.IsValid)
+      {
+        <div asp-validation-summary="All" class="error" role="alert"></div>
+      }
       <label for="username">Tên đăng nhập</label><input id="username" name="Username" value="@Model.Username" autocomplete="username" required maxlength="100" />
       <label for="password">Mật khẩu</label><input id="password" name="Password" type="password" autocomplete="current-password" required maxlength="200" />
       <button type="submit" class="primary">Đăng nhập</button>

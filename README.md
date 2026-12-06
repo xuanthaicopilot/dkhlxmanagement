@@ -7,12 +7,15 @@
 1. Cài **.NET 10 SDK**: https://dotnet.microsoft.com/download/dotnet/10.0 (không chỉ Runtime). Máy cần truy cập NuGet trong lần build đầu.
 2. Giải nén toàn bộ ZIP vào thư mục riêng, ví dụ `D:\DKHLX\StudentManager`. Không đặt trong WordPress.
 3. Nhấp đúp `Run-Local.cmd`. Tạo mật khẩu admin riêng >=12 ký tự, có hoa, thường, số và ký tự đặc biệt. Không có mật khẩu mặc định trong source.
-4. Khi console báo `Now listening on...`, mở `http://127.0.0.1:5085`, đăng nhập `admin` với mật khẩu đã tạo. Giữ cửa sổ console mở. Ctrl+C để dừng. Nếu lần khởi tạo admin thất bại, dùng `powershell -File Run-Local.ps1 -Bootstrap` để nhập lại mật khẩu khởi tạo; không xóa dữ liệu.
+4. Khi console báo `Now listening on...`, mở `http://127.0.0.1:5085`, đăng nhập `admin` với mật khẩu đã tạo. Giữ cửa sổ console mở. Ctrl+C để dừng. Nếu lần khởi tạo trước đã tạo SQLite nhưng chưa có quản trị viên, mở lại `Run-Local.cmd` để được hỏi mật khẩu khởi tạo.
 5. Dữ liệu nằm ở `local-data/dkhlx.db`, khóa bảo vệ cookie ở `local-data/keys`. Hệ thống chỉ bind localhost ở Development. Không mở port public.
 
 Khởi tạo chỉ có các mẫu lộ trình nghiệp vụ, không có hồ sơ học viên hoặc thanh toán giả được ghi vào database. Các ảnh trong `docs/preview` là dữ liệu mô phỏng UI offline.
 
 ## 2. Trải nghiệm luồng nghiệp vụ
+
+Xem [kịch bản nghiệm thu Công việc, CTV và tài chính](docs/BA-OPERATIONS.md),
+bao gồm hướng dẫn nâng cấp bản sao SQLite schema 2 và các quyết định còn chờ.
 
 - Tạo đối tác → tạo lớp → thêm buổi học.
 - Tạo Lead (dùng dữ liệu giả), chọn nguồn và hạng bằng, ghi nhận lịch hẹn. Số điện thoại trùng sẽ chặn tạo hồ sơ mới; quản trị viên có thể xác nhận khác người dùng chung số. Tạo nhu cầu khác từ hồ sơ cá nhân có sẵn.
@@ -49,4 +52,10 @@ src/DKHLX.Web/     Razor Pages, API, EF Core, Identity, UI tiếng Việt
  AGENTS.md          project rules for Codex
 ```
 
-Không sử dụng Bootstrap/Chart.js/SortableJS CDN: CSS và JS thuần để giảm dependency và hoạt động offline. Razor Pages vẫn là vỏ ứng dụng, API nội bộ được bảo vệ bằng cookie và antiforgery. Chưa triển khai AI, đồng bộ hai chiều, đối soát ngân hàng, CRM, quản lý bài ôn thi, tải file giấy tờ nhạy cảm, tự phục vụ yêu cầu xóa dữ liệu, MFA, hoặc migration nâng cấp từ hệ thống cũ. SQLite `EnsureCreated` dùng cho DB mới, có schema gate; cần migration được review cho thay đổi schema về sau. **Không chạy với DB cũ hoặc dữ liệu thật trước nghiệm thu.**
+Không sử dụng Bootstrap/Chart.js/SortableJS CDN: CSS và JS thuần để giảm dependency và hoạt động offline. Razor Pages vẫn là vỏ ứng dụng, API nội bộ được bảo vệ bằng cookie và antiforgery. Chưa triển khai AI, đồng bộ hai chiều, đối soát ngân hàng, CRM, quản lý bài ôn thi, tải file giấy tờ nhạy cảm, tự phục vụ yêu cầu xóa dữ liệu, MFA, hoặc migration nâng cấp từ hệ thống cũ. SQLite `EnsureCreated` dùng cho DB mới. Bản này có lệnh nâng cấp offline từ schema 2 sang schema 3 trên bản sao QA. **Không chạy với DB cũ hoặc dữ liệu thật trước nghiệm thu.**
+
+## DKHLX Management V2.2
+
+Các màn hình TikTok LIVE, Lead, Hộp thư, Tự động hóa, Ứng dụng tích hợp và Hiệu quả LIVE dùng chung SQLite. Bản build local có đường nhập tệp và adapter TikFinity Desktop. Vận hành và tình trạng phát hành được ghi ở [hồ sơ V2.2](docs/V22.md). Xem [API](docs/API.md#dkhlx-v22), [mô hình](docs/MODEL.md#cấu-trúc-schema-4), [nâng cấp và quay lui](docs/DEPLOY.md#nâng-cấp-v22) và [QA](docs/QA.md#nghiệm-thu-v22).
+
+Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 4 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách.

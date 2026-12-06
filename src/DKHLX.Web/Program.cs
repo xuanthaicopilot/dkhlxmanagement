@@ -12,12 +12,24 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "migrate-operations" or "migrate-live" or "upgrade-staging") ? Array.Empty<string>() : args);
+// Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
 Directory.CreateDirectory(dataDir);
 var dbPath = Path.Combine(dataDir, "dkhlx.db");
-if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return; }
+if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-operations") { OperationsMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-live") { LiveMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "upgrade-staging")
+{
+    if (!args.SequenceEqual(["upgrade-staging", "--confirm-offline"]))
+        throw new ArgumentException("upgrade-staging --confirm-offline");
+    StagingUpgrade.RunIfApproved(dbPath);
+    return 0;
+}
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 15 }.ToString();
+builder.Services.AddHostedService<LiveWorker>();
 builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs));
 builder.Services.AddIdentity<AppUser, IdentityRole>(o => {
     o.Password.RequiredLength = 12; o.Password.RequireDigit = true; o.Password.RequireUppercase = true; o.Password.RequireLowercase = true; o.Password.RequireNonAlphanumeric = true;
@@ -45,6 +57,7 @@ builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.S
 builder.Services.AddRazorPages(o => { o.Conventions.AuthorizePage("/Index"); o.Conventions.AuthorizePage("/Logout"); o.Conventions.AllowAnonymousToPage("/Login"); });
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
+    o.AddPolicy("live-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
@@ -52,7 +65,17 @@ builder.Services.AddHttpClient<CalendarPublisher>(client => client.Timeout = Tim
 builder.Services.Configure<ForwardedHeadersOptions>(o => { o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto; o.ForwardLimit = 1; var ip = builder.Configuration["Proxy:TrustedIp"]; if (System.Net.IPAddress.TryParse(ip, out var address)) o.KnownProxies.Add(address); });
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 1024 * 1024);
 var app = builder.Build();
-await Seed.Initialize(app.Services, app.Configuration);
+try
+{
+    if (app.Environment.IsProduction()) StagingUpgrade.RunIfApproved(dbPath);
+    await Seed.Initialize(app.Services, app.Configuration);
+    await LiveEnvironment.Initialize(app.Services,app.Configuration,app.Environment);
+}
+catch (BootstrapPasswordRequiredException error) when (app.Environment.IsDevelopment())
+{
+    Console.Error.WriteLine(error.Message);
+    return BootstrapPasswordRequiredException.StartupExitCode;
+}
 app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.Use(async (ctx, next) => {
@@ -82,4 +105,6 @@ app.MapRazorPages();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
+app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapLeadViews();
 app.Run();
+return 0;

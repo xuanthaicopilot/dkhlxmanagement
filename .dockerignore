@@ -4,5 +4,8 @@
 **/obj
 local-data
 **/data
+!src/DKHLX.Web/Data/
+!src/DKHLX.Web/Data/**
+.dotnet
 **/*.db
 **/*.zip

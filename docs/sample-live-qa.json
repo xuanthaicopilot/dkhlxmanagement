@@ -1,0 +1,36 @@
+{
+  "externalRoomId": "qa-live-demo-01",
+  "startedAt": "2026-12-05T01:00:00Z",
+  "events": [
+    {
+      "sourceEventId": "qa-comment-01",
+      "externalUserId": "9876543210123456789",
+      "username": "qa_lan",
+      "displayName": "Lan QA",
+      "kind": "Comment",
+      "content": "Em muốn học bằng A1. Học phí bao nhiêu ạ?",
+      "occurredAt": "2026-12-05T01:01:00Z",
+      "origin": "QA"
+    },
+    {
+      "sourceEventId": "qa-comment-02",
+      "externalUserId": "9876543210123456789",
+      "username": "qa_lan",
+      "displayName": "Lan QA",
+      "kind": "Comment",
+      "content": "Bên mình có lịch học cuối tuần không?",
+      "occurredAt": "2026-12-05T01:02:00Z",
+      "origin": "QA"
+    },
+    {
+      "sourceEventId": "qa-comment-03",
+      "externalUserId": "9876543210123456790",
+      "username": "qa_minh",
+      "displayName": "Minh QA",
+      "kind": "Comment",
+      "content": "Cho mình hỏi đăng ký bằng C1 cần hồ sơ gì?",
+      "occurredAt": "2026-12-05T01:03:00Z",
+      "origin": "QA"
+    }
+  ]
+}

@@ -10,6 +10,8 @@ services:
       Bootstrap__Username: ${BOOTSTRAP_USERNAME:-admin}
       Bootstrap__Password: ${BOOTSTRAP_PASSWORD:-}
       Intake__Token: ${INTAKE_TOKEN:-}
+      Live__Mode: ${LIVE_MODE:-Disabled}
+      Live__OwnerUsername: ${LIVE_OWNER:-}
       Intake__OwnerUsername: ${INTAKE_OWNER:-admin}
       Proxy__TrustedIp: ${TRUSTED_PROXY_IP:-}
       GoogleCalendar__ClientId: ${GOOGLE_CLIENT_ID:-}

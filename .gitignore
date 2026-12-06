@@ -1,6 +1,7 @@
 .env
 local-data/
-data/
+/data/
+/.dotnet/
 **/bin/
 **/obj/
 *.db
