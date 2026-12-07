@@ -1,0 +1,10 @@
+{
+  "name": "dkhlx-live-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Direct TikTok LIVE connector worker for DKHLX Management",
+  "dependencies": {
+    "tiktok-live-connector": "2.5.0"
+  }
+}

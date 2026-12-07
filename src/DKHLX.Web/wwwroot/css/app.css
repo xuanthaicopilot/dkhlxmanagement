@@ -47,3 +47,6 @@
 .credential { display:block; overflow-wrap:anywhere; margin: 8px 0; }
 .panel td { overflow-wrap: anywhere; }
 .ledger-list { margin: 0; padding-left: 1.1rem; min-width: 160px; }
+.live-connect-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.live-connect-form input { flex: 1 1 240px; min-width: 0; }
+.live-log { margin-top: 10px; padding: 10px 12px; background: #142230; color: #dbe6f2; border-radius: 8px; font-family: ui-monospace, Consolas, monospace; font-size: .78rem; line-height: 1.5; max-height: 120px; overflow-y: auto; white-space: pre-wrap; }

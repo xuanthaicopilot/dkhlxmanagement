@@ -62,6 +62,20 @@ function channelForm() {
 }
 let sessionPage=1;
 let liveRefresh;
+let directPoll;
+function liveBadge(st) {
+    const s = st?.status || 'idle';
+    const uid = st?.uniqueId ? '@' + st.uniqueId : '';
+    const map = {
+        idle: ['', 'Chưa kết nối'],
+        connecting: ['blue', `Đang kết nối ${uid}…`],
+        connected: ['good', `● Đang live ${uid}`],
+        disconnected: ['warn', `Mất kết nối ${uid}, đang thử lại…`],
+        error: ['bad', `Lỗi: ${st?.error || 'không kết nối được'}`]
+    };
+    const [cls, msg] = map[s] || ['', s];
+    return el('span', 'status ' + cls, msg);
+}
 function refreshWhileViewing(token, reload) {
     clearTimeout(liveRefresh);
     liveRefresh=setTimeout(async()=>{
@@ -73,20 +87,101 @@ function refreshWhileViewing(token, reload) {
         try { await reload(); } catch(e) { if(token===loadId)notice(e.message,true); }
     },10000);
 }
+function pollDirectStatus(token, badgeWrap, logWrap, initialStatus) {
+    clearTimeout(directPoll);
+    let lastStatus = initialStatus;
+    const tick = async () => {
+        if (token !== loadId) return;
+        if (!document.hidden && !modal.open) {
+            try {
+                const st = await api('/live/direct-status');
+                if (token !== loadId) return;
+                badgeWrap.replaceChildren(liveBadge(st.active));
+                if (logWrap) {
+                    logWrap.hidden = !st.logs?.length;
+                    logWrap.textContent = (st.logs || []).slice(-8).join('\n');
+                }
+                const nextStatus = st.active?.status || 'idle';
+                if (nextStatus !== lastStatus && (nextStatus === 'connected' || lastStatus === 'connected') && !content.contains(document.activeElement)) {
+                    await liveScreen(token);
+                    return;
+                }
+                lastStatus = nextStatus;
+            } catch {}
+        }
+        directPoll = setTimeout(tick, 2000);
+    };
+    directPoll = setTimeout(tick, 2000);
+}
 async function liveScreen(token) {
-    const [channels,sessions,info]=await Promise.all([api('/live/channels'),api('/live/sessions?page='+sessionPage),api('/integrations/status')]);
+    clearTimeout(directPoll);
+    const [channels,sessions,info,direct]=await Promise.all([api('/live/channels'),api('/live/sessions?page='+sessionPage),api('/integrations/status'),api('/live/direct-status')]);
     if(token!==loadId)return;
+    const key = 'dkhlx.lastLiveChannel';
+    const uidInput = el('input', '');
+    uidInput.type = 'text';
+    uidInput.placeholder = 'tên kênh TikTok (không cần @, hoặc dán link)';
+    uidInput.setAttribute('aria-label', 'Tên kênh TikTok LIVE');
+    uidInput.value = direct.active?.uniqueId || localStorage.getItem(key) || '';
+    const connectBtn = el('button', 'primary', 'Kết nối');
+    connectBtn.type = 'submit';
+    connectBtn.disabled = info.mode === 'Disabled';
+    const disconnectBtn = btn('Ngắt', async () => {
+        const target = uidInput.value.trim() || direct.active?.uniqueId || '';
+        await api('/live/disconnect', 'POST', { uniqueId: target || null });
+        notice('Đã ngắt kết nối TikTok LIVE.');
+        await liveScreen(token);
+    });
+    const badgeWrap = el('span', '', liveBadge(direct.active));
+    const connectForm = el('form', 'live-connect-form', uidInput, connectBtn, disconnectBtn, badgeWrap);
+    connectForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (connectBtn.disabled) return;
+        const raw = uidInput.value.trim();
+        if (!raw) { notice('Nhập @username hoặc link kênh TikTok LIVE.', true); return; }
+        connectBtn.disabled = true;
+        try {
+            const res = await api('/live/connect', 'POST', { uniqueId: raw });
+            localStorage.setItem(key, res.uniqueId);
+            uidInput.value = res.uniqueId;
+            notice(`Đang kết nối tới @${res.uniqueId}…`);
+            await liveScreen(token);
+        } catch (e) {
+            notice(e.message, true);
+        } finally {
+            connectBtn.disabled = info.mode === 'Disabled';
+        }
+    });
+    const logBox = el('div', 'live-log', (direct.logs || []).slice(-8).join('\n'));
+    logBox.hidden = !direct.logs?.length;
+    const channelState = c => direct.channels?.find(x => x.channelId === c.id || x.uniqueId === c.username.toLowerCase());
+
     show(el('div','metrics',metric('Kênh nhận sự kiện',channels.filter(c=>c.enabled).length),metric('Đang chờ xử lý',info.pending),
         metric('Sự kiện lỗi',info.failed),metric('Nguồn tiếp nhận',label(info.mode))),
+        panel('Kết nối TikTok LIVE',
+            connectForm,
+            el('p', 'muted small', info.mode === 'Disabled'
+                ? 'Nguồn tiếp nhận đang tắt (Live:Mode = Disabled). Bật Sandbox hoặc ApprovedImport trước khi kết nối.'
+                : 'Đang live mới kết nối được. Hệ thống tự kết nối lại khi mất mạng / mở lại.'),
+            logBox),
         panel('Kênh TikTok',el('div','row',btn('Thêm kênh',channelForm,'primary'),btn('Làm mới',()=>navigate('live')),
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             info.mode!=='Disabled' && channels.some(x=>x.enabled)?btn('Nhập tệp JSON',()=>importFile(channels)):null),
-            table([['Kênh',c=>c.displayName],['Username',c=>c.username],['Nhận gần nhất',c=>date(c.lastReceivedAt)],['Tiếp nhận',c=>btn(c.enabled?'Dừng nhận':'Cho phép nhận',async()=>{
-                await api('/live/channels/'+c.id,'PUT',{enabled:!c.enabled});await navigate('live');
-            })]],channels)),
+            table([['Kênh',c=>c.displayName],['Username',c=>c.username],['Nhận gần nhất',c=>date(c.lastReceivedAt)],
+                ['Trạng thái LIVE',c=>liveBadge(channelState(c))],
+                ['Tiếp nhận',c=>el('div','row',
+                    btn(c.enabled?'Dừng nhận':'Cho phép nhận',async()=>{
+                        await api('/live/channels/'+c.id,'PUT',{enabled:!c.enabled});await navigate('live');
+                    }),
+                    info.mode!=='Disabled'
+                        ? (['connected','connecting','disconnected'].includes(channelState(c)?.status)
+                            ? btn('Ngắt',async()=>{await api('/live/disconnect','POST',{uniqueId:c.username});await liveScreen(token);})
+                            : btn('Kết nối',async()=>{await api('/live/connect','POST',{uniqueId:c.username});localStorage.setItem(key,c.username);await liveScreen(token);}))
+                        : null)]],channels)),
         panel('Phiên LIVE',table([['Phòng',s=>btn(s.externalRoomId,()=>sessionDetail(s.id))],['Kênh',s=>channels.find(c=>c.id===s.liveChannelId)?.displayName],
             ['Bắt đầu',s=>date(s.startedAt)],['Kết thúc',s=>s.endedAt?date(s.endedAt):'Đang mở'],['Thời lượng',s=>Math.max(0,Math.floor(((dt(s.endedAt)||new Date())-dt(s.startedAt))/60000))+' phút'],['Bình luận',s=>s.comments],['Khách',s=>s.contacts],['Lead mới',s=>s.newLeads]],sessions),
             morePages(sessionPage,sessions,30,async p=>{sessionPage=p;await navigate('live');})));
+    pollDirectStatus(token, badgeWrap, logBox, direct.active?.status || 'idle');
     refreshWhileViewing(token,()=>liveScreen(token));
 }
 function importFile(channels) {
