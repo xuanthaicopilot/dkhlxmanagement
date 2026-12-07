@@ -12,6 +12,8 @@ internal record IdentityBinding(int ContactId,int ChannelId,string ExternalUserI
 internal record ChannelInput(string ChannelExternalId,string Username,string DisplayName);
 internal record SwitchInput(bool Enabled);
 internal record ClientInput(int ChannelId,string Name,string[] Scopes,int Days);
+internal record DirectConnectInput(string UniqueId);
+internal record DirectDisconnectInput(string? UniqueId);
 internal record LiveImportInput(int ClientChannelId,string ExternalRoomId,DateTime StartedAt,EventInput[] Events);
 internal static class LiveCenter
 {
@@ -64,9 +66,39 @@ internal static class LiveCenter
             db.LiveChannels.Add(channel);Audit(db,UserId(user),"Create","LiveChannel",channel.ChannelExternalId);
             await db.SaveChangesAsync();return Results.Ok(new {channel.Id});
         });
-        admin.MapPut("/live/channels/{id:int}",async(int id,SwitchInput input,AppDb db,ClaimsPrincipal user)=>{
+        admin.MapPut("/live/channels/{id:int}",async(int id,SwitchInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
             var c=await db.LiveChannels.FindAsync(id);if(c==null)return Results.NotFound();c.Enabled=input.Enabled;
+            if(!input.Enabled)await direct.DisconnectAsync(c.Username);
             Audit(db,UserId(user),input.Enabled?"StartIntake":"StopIntake","LiveChannel",id);await db.SaveChangesAsync();return Results.Ok();
+        });
+        admin.MapGet("/live/direct-status",(DirectLiveService direct)=>Results.Ok(direct.GetSnapshot()));
+        admin.MapPost("/live/connect",async(DirectConnectInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
+            if(!LiveIntake.Open(app.Configuration,app.Environment))
+                return Results.Json(new { error = "Chức năng thu thập TikTok LIVE đang tắt (Live:Mode chưa bật Sandbox hoặc ApprovedImport)." }, statusCode: 503);
+            var handle=DirectLiveService.NormalizeHandle(input.UniqueId);
+            var channel=await db.LiveChannels.FirstOrDefaultAsync(x=>x.Username.ToLower()==handle || x.ChannelExternalId.ToLower()==handle);
+            if(channel==null){
+                channel=new LiveChannel {ChannelExternalId=handle,Username=handle,DisplayName="@"+handle,Enabled=true};
+                db.LiveChannels.Add(channel);
+                await db.SaveChangesAsync();
+                Audit(db,UserId(user),"Create","LiveChannel",channel.ChannelExternalId);
+            }else if(!channel.Enabled){
+                channel.Enabled=true;
+            }
+            var clientId="direct/"+channel.Id;
+            if(await db.IntegrationClients.FindAsync(clientId)==null){
+                db.IntegrationClients.Add(new IntegrationClient {Id=clientId,LiveChannelId=channel.Id,Name="Kết nối trực tiếp TikTok LIVE",Enabled=false,ExpiresAt=DateTime.UtcNow});
+            }
+            Audit(db,UserId(user),"DirectConnect","LiveChannel",channel.Id);
+            await db.SaveChangesAsync();
+            var state=await direct.ConnectAsync(channel.Id,handle);
+            return Results.Ok(new { channelId=channel.Id, uniqueId=state.UniqueId, status=state.Status, roomId=state.RoomId });
+        });
+        admin.MapPost("/live/disconnect",async(DirectDisconnectInput? input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
+            await direct.DisconnectAsync(input?.UniqueId);
+            Audit(db,UserId(user),"DirectDisconnect","LiveChannel",input?.UniqueId ?? "all");
+            await db.SaveChangesAsync();
+            return Results.Ok(new { status="idle" });
         });
         admin.MapPost("/live/import",async(LiveImportInput input,AppDb db,ClaimsPrincipal user)=>{
             if(!LiveIntake.Open(app.Configuration,app.Environment))return Results.StatusCode(503);

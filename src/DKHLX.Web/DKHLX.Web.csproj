@@ -13,5 +13,8 @@
                       LogicalName="DKHLX.ConnectorKit/connector/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/sample-live-qa.json" LogicalName="DKHLX.ConnectorKit/sample-live-qa.json" />
     <EmbeddedResource Include="../../connector/HUONG-DAN.txt" LogicalName="DKHLX.ConnectorKit/HUONG-DAN.txt" />
+    <Content Include="../../live-worker/index.mjs;../../live-worker/package.json;../../live-worker/package-lock.json"
+             Link="live-worker/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
