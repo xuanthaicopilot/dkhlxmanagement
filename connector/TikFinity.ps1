@@ -36,7 +36,6 @@ function ActionButton($title,$click) {
     $button.Text = $title
     $button.Add_Click($click)
     $layout.Controls.Add($button)
-    return $button
 }
 $destination = InputField 'Máy chủ DKHLX (HTTPS)' 'https://managed.daotaolaixe.ggff.net'
 $credential = InputField 'Credential ứng dụng giới hạn kênh' ''
@@ -50,7 +49,7 @@ $layout.Controls.Add($started)
 $null = Label 'Chỉ bắt đầu khi kênh, phạm vi thu thập và chi phí đã được duyệt.'
 $status = Label 'Chưa kết nối.'
 $state = @{ Process = $null }
-$check = ActionButton 'Kiểm tra TikFinity Desktop' {
+ActionButton 'Kiểm tra TikFinity Desktop' {
     $tcp = New-Object Net.Sockets.TcpClient
     try {
         $tcp.Connect('127.0.0.1',21213)
@@ -58,7 +57,7 @@ $check = ActionButton 'Kiểm tra TikFinity Desktop' {
     } catch { $status.Text = 'Chưa kết nối được TikFinity Desktop ở cổng 21213.' }
     finally { $tcp.Dispose() }
 }
-$start = ActionButton 'Bắt đầu nhận cho phiên này' {
+ActionButton 'Bắt đầu nhận cho phiên này' {
     try {
         if ($state.Process -and -not $state.Process.HasExited) { return }
         $url = [Uri]$destination.Text
@@ -84,7 +83,7 @@ $start = ActionButton 'Bắt đầu nhận cho phiên này' {
         $status.Text = 'Adapter đang chạy. Xem phiên và số sự kiện trong TikTok LIVE của DKHLX.'
     } catch { $status.Text = 'Chưa khởi động được. Kiểm tra địa chỉ, credential, Room ID và Node 24.' }
 }
-$stop = ActionButton 'Dừng nhận' {
+ActionButton 'Dừng nhận' {
     if ($state.Process -and -not $state.Process.HasExited) {
         $state.Process.StandardInput.WriteLine('stop')
         $status.Text = 'Đang đóng kết nối. Sự kiện chưa đồng bộ được giữ trong hàng đợi.'

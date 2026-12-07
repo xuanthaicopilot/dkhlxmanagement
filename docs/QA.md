@@ -149,3 +149,19 @@ py -3.12 tests/operations_migration.py
 ```
 
 UI tests dùng Playwright Python và Edge đã cài. Bộ test tự tạo SQLite riêng và credential thử trong bộ nhớ. LIVE thật, quyền nhắn của tài khoản, giao tin thật, chữ ký webhook, kiểm thử bảo mật độc lập và triển khai Coolify vẫn chờ nghiệm thu.
+
+## Rà soát trước deploy — 07/12/2026
+
+| Lệnh | Kết quả |
+|---|---|
+| `dotnet build src/DKHLX.Web/DKHLX.Web.csproj -c Release` | 0 lỗi, 0 cảnh báo. |
+| `dotnet format style src/DKHLX.Web/DKHLX.Web.csproj --no-restore --verify-no-changes --severity info --diagnostics IDE0005 IDE0051 IDE0052 IDE0059 IDE0060` | Không còn phát hiện trong nhóm kiểm tra mã thừa đã chọn. |
+| `py -3.12 tests/smoke_api.py` | Đạt 20 kiểm tra API với dữ liệu giả. |
+| `py -3.12 tests/windows_acceptance.py` | Đạt 29 kiểm tra, gồm lỗi menu Đối tác đã tái hiện trên bản trước sửa và luồng thêm, sửa đối tác sau sửa. |
+| `py -3.12 tests/direct_live_acceptance.py` và `py -3.12 tests/guide_acceptance.py` | Đạt trên Edge với backend localhost; worker LIVE dùng nguồn giả lập. |
+| `node --check` trên các tệp JS/MJS và `node --test tests/community-live.test.mjs tests/tikfinity.test.mjs tests/live-worker.test.mjs` | Cú pháp hợp lệ; đạt 8 kiểm tra. Bộ phân tích PowerShell cũng xác nhận cú pháp của `connector/TikFinity.ps1`. |
+| `dotnet publish src/DKHLX.Web/DKHLX.Web.csproj -c Release --no-build -o <thư-mục-tạm>` | Có đủ script và hai tệp manifest của worker. |
+| `npm ci --omit=dev`, `node --input-type=module -e "await import('tiktok-live-connector')"` và `npm audit --omit=dev --audit-level=high` trong thư mục worker tạm | Cài và nạp dependency thành công trên Windows; registry không báo lỗ hổng. |
+| `dotnet list src/DKHLX.Web/DKHLX.Web.csproj package --vulnerable --include-transitive --no-restore` | Nguồn NuGet không báo gói có lỗ hổng. |
+
+Máy kiểm thử thiếu Docker CLI. Bản build container Linux ARM64 và smoke test trên Coolify vẫn cần xác minh trước khi triển khai.

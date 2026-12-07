@@ -254,6 +254,18 @@ screens.attribution = async id => {
         pager(report,p=>{attributionPage=p;navigate('attribution');})));
 };
 
+screens.partners=async id=>{
+    const rows=await api('/partners');
+    if(id!==loadId)return;
+    const canManage=admin();
+    const columns=[
+        ['Tên',r=>r.name],['Điện thoại',r=>r.phone],['Địa chỉ',r=>el('div','text-wrap',r.address)],
+        ['Trạng thái',r=>el('span','status '+(r.active?'good':'bad'),r.active?'Đang hoạt động':'Ngừng hoạt động')]
+    ];
+    if(canManage)columns.push(['Thao tác',r=>btn('Sửa',()=>partnerForm(r))]);
+    show(panel('Đơn vị ghi danh / đào tạo',
+        canManage?btn('+ Thêm đối tác',()=>partnerForm(),'primary'):null,table(columns,rows)));
+};
 function partnerForm(x={active:true}){formDialog(x.id?'Chỉnh sửa đối tác':'Thêm đối tác',[f('name','Tên đơn vị','text',x.name,{required:true}),f('phone','Điện thoại','text',x.phone),f('address','Địa chỉ','text',x.address,{wide:true}),f('notes','Ghi chú nội bộ','textarea',x.notes,{wide:true}),f('active','Đang hoạt động','checkbox',x.active)],async v=>{await api('/partners'+(x.id?'/'+x.id:''),x.id?'PUT':'POST',v);await navigate('partners');});}
 screens.courses=async id=>{const [rows,sessions]=await Promise.all([api('/courses'),api('/sessions')]);if(id!==loadId)return;show(panel('Khóa / lớp đào tạo',coord()?btn('+ Tạo lớp',()=>courseForm(),'primary'):null,table([['Lớp',r=>r.name],['Hạng bằng',r=>r.service],['Đối tác',r=>r.partner],['Bắt đầu',r=>date(r.startAt)],['Sức chứa',r=>`${r.enrolled}/${r.capacity}`],['Hoạt động',r=>status(r.active?'Active':'Cancelled')],['Thao tác',r=>coord()?el('div','row',btn('Sửa',()=>courseForm(r)),btn('+ Lịch',()=>sessionForm({courseId:r.id}))):'—']],rows)),panel('Lịch đào tạo',coord()?btn('+ Tạo lịch',()=>sessionForm(),'primary'):null,table([['Lớp',r=>r.course],['Nội dung',r=>r.title],['Bắt đầu',r=>date(r.startAt)],['Kết thúc',r=>date(r.endAt)],['Địa điểm',r=>r.location],['Thao tác',r=>coord()?btn('Sửa',()=>sessionForm(r)):'—']],sessions)));};
 async function courseForm(x={active:true,capacity:20}){await refs();if(!partnerCache.some(p=>p.active))throw new Error('Tạo đối tác đang hoạt động trước.');formDialog(x.id?'Chỉnh sửa lớp':'Tạo lớp',[f('name','Tên lớp / mã lớp','text',x.name,{required:true}),serviceField(x.service),select('partnerId','Đối tác',partnerCache.filter(p=>p.active).map(p=>[p.id,p.name]),x.partnerId||partnerCache.find(p=>p.active).id,false,true),f('capacity','Số học viên tối đa','number',x.capacity,{required:true,min:1,max:10000}),f('startAt','Bắt đầu (giờ VN)','datetime-local',local(x.startAt)||vnNow(),{required:true}),f('endAt','Kết thúc dự kiến','datetime-local',local(x.endAt)),f('active','Đang nhận học viên','checkbox',x.active)],async v=>{await api('/courses'+(x.id?'/'+x.id:''),x.id?'PUT':'POST',v);await navigate('courses');});}

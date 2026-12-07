@@ -114,6 +114,18 @@ def browser_and_backup(folder):
         expect(page.get_by_text("Lead tháng này", exact=True)).to_be_visible()
         api.check("Live Edge: clean login page, visible invalid-password error, dashboard after login")
 
+        page.get_by_role("button", name="Đối tác", exact=True).click()
+        expect(page.get_by_role("heading", name="Đơn vị ghi danh / đào tạo", exact=True)).to_be_visible()
+        page.get_by_role("button", name="+ Thêm đối tác", exact=True).click()
+        page.get_by_label("Tên đơn vị", exact=True).fill("QA Đối tác")
+        save()
+        partner = page.get_by_role("row").filter(has_text="QA Đối tác")
+        partner.get_by_role("button", name="Sửa", exact=True).click()
+        page.get_by_label("Địa chỉ", exact=True).fill("Địa chỉ thử")
+        save()
+        expect(partner.get_by_text("Địa chỉ thử", exact=True)).to_be_visible()
+        api.check("Live Edge: partner navigation loads and Admin can create and edit a partner")
+
         page.get_by_role("button", name="Lead", exact=True).click()
         search = page.get_by_placeholder("Tìm tên, số điện thoại...")
         submit = page.get_by_role("button", name="Tìm", exact=True)

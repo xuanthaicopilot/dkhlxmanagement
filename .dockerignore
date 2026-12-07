@@ -2,6 +2,7 @@
 .env
 **/bin
 **/obj
+**/node_modules
 local-data
 **/data
 !src/DKHLX.Web/Data/

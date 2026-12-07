@@ -166,7 +166,7 @@ internal sealed class DirectLiveService(
         throw new RuleException("Không tìm thấy module live-worker/index.mjs.");
     }
 
-    private async Task EnsureProcessStartedAsync(CancellationToken ct)
+    private void EnsureProcessStarted()
     {
         if (_process is { HasExited: false } && _stdin != null) return;
 
@@ -202,7 +202,6 @@ internal sealed class DirectLiveService(
         _stdin.AutoFlush = true;
         _stdoutTask = Task.Run(() => ReadStdoutLoopAsync(proc, _shutdownCts.Token), CancellationToken.None);
         _stderrTask = Task.Run(() => ReadStderrLoopAsync(proc, _shutdownCts.Token), CancellationToken.None);
-        await Task.CompletedTask;
     }
 
     private async Task SendCommandAsync(object payload, CancellationToken ct)
@@ -210,7 +209,7 @@ internal sealed class DirectLiveService(
         await _procLock.WaitAsync(ct);
         try
         {
-            await EnsureProcessStartedAsync(ct);
+            EnsureProcessStarted();
             var json = JsonSerializer.Serialize(payload);
             await _stdin!.WriteLineAsync(json.AsMemory(), ct);
             await _stdin.FlushAsync(ct);

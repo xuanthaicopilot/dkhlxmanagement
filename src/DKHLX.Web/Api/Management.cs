@@ -68,7 +68,7 @@ public static partial class Management
         contacts.MapPut("/{id:int}", async (int id,ContactEdit input,AppDb db,ClaimsPrincipal u) => {
             var c=await VisibleContacts(db,u).SingleOrDefaultAsync(x=>x.Id==id);if(c==null)return Results.NotFound(); if(!IsAdmin(u)) return Results.Forbid(); c.Name=Required(input.Name);c.Phone=string.IsNullOrWhiteSpace(input.Phone) && c.Phone=="" ? "" : Phone(input.Phone);c.Email=Email(input.Email);c.Area=Text(input.Area);if(input.Consent){c.ConsentAt=Now;c.ConsentEvidence=Required(input.ConsentEvidence,500);}else{c.ConsentAt=null;c.ConsentEvidence="";}Audit(db,Actor(u),"Update","Contact",id);await db.SaveChangesAsync();return Results.Ok();
         });
-        MapWorkManagement(a); MapEnrollment(a,staff); MapOperations(a,staff); MapFinance(a); MapAdmin(a); MapReports(a,staff);
+        MapWorkManagement(a); MapEnrollment(staff); MapOperations(a,staff); MapFinance(a); MapAdmin(a); MapReports(a,staff);
     }
     private record ChangePassword(string? Current,string? New);
     private static IQueryable<Contact> VisibleContacts(AppDb db,ClaimsPrincipal u) => IsAdmin(u)?db.Contacts:db.Contacts.Where(c=>db.Leads.Any(l=>l.ContactId==c.Id&&l.OwnerId==Actor(u))||db.Enrollments.Any(e=>e.ContactId==c.Id&&e.OwnerId==Actor(u)));
@@ -84,7 +84,7 @@ public static partial class Management
         if(partnerId.HasValue)Need(await db.Partners.AnyAsync(p=>p.Id==partnerId&&p.Active),"Đối tác không hoạt động hoặc không tồn tại.");
         if(courseId.HasValue){var c=await db.Courses.SingleOrDefaultAsync(c=>c.Id==courseId&&c.Active);Need(c!=null&&c.PartnerId==partnerId&&c.Service==service,"Lớp không phù hợp với đối tác/hạng bằng.");Need(await db.Enrollments.CountAsync(e=>e.CourseId==courseId&&e.Id!=except&&e.Status!="Cancelled")<c!.Capacity,"Lớp đã đủ số lượng.");}
     }
-    private static void MapEnrollment(RouteGroupBuilder a,RouteGroupBuilder staff)
+    private static void MapEnrollment(RouteGroupBuilder staff)
     {
         var e=staff.MapGroup("/enrollments");
         e.MapGet("",async(AppDb db,ClaimsPrincipal u,string? q,string? status,int? page,int? size)=>{
