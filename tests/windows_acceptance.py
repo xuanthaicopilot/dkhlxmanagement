@@ -170,6 +170,7 @@ def browser_and_backup(folder):
         expect(page.get_by_role("heading", name="Hồ sơ tài chính")).to_be_visible()
         expect(page.locator("#page-title")).to_have_text("Tài chính")
         page.get_by_role("button", name="+ Giao dịch").click()
+        page.get_by_label("Phương thức", exact=True).select_option("Cash")
         page.get_by_label("Số tiền (VND)").fill("400000")
         page.get_by_label("Mã chứng từ / giao dịch").fill("QA-WIN-01")
         save()
@@ -182,7 +183,7 @@ def browser_and_backup(folder):
         assert row["tuitionPaid"] == 400000 and row["tuitionRemaining"] == 600000
         enrollment = row["id"]
         record = {
-            "enrollmentId": enrollment, "kind": "TuitionReceipt", "recipient": "DKHLX",
+            "enrollmentId": enrollment, "kind": "TuitionReceipt", "recipient": "DKHLX", "method": "Cash",
             "amount": 200000, "paidAt": api.NOW, "operationId": str(uuid.uuid4()),
             "reference": "QA-WIN-02", "notes": "Synthetic Windows QA",
         }

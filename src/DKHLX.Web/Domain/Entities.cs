@@ -25,6 +25,9 @@ public class Contact
     public DateTime? LastInteractionAt { get; set; }
     public DateTime? ConsentAt { get; set; }
     public string ConsentEvidence { get; set; } = "";
+    public string ConsentChannel { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? IdentityFingerprint { get; set; }
 }
 public class Lead
 {
@@ -34,6 +37,7 @@ public class Lead
     public string Service { get; set; } = "";
     public string Source { get; set; } = "";
     public string Campaign { get; set; } = "";
+    public string LostReason { get; set; } = "";
     public int Score { get; set; }
     public string Grade { get; set; } = "Unqualified";
     public bool ManualGrade { get; set; }
@@ -77,6 +81,9 @@ public class CourseSession
     public string Location { get; set; } = "";
     public DateTime StartAt { get; set; }
     public DateTime EndAt { get; set; }
+    public int? InstructorId { get; set; }
+    public Instructor? Instructor { get; set; }
+    public string Format { get; set; } = "Theory";
 }
 public class JourneyTemplate
 {
@@ -105,6 +112,7 @@ public class Enrollment
     public int? PartnerId { get; set; }
     public Partner? Partner { get; set; }
     public int? CourseId { get; set; }
+    public int? RequestedCourseId { get; set; }
     public Course? Course { get; set; }
     public int JourneyTemplateId { get; set; }
     public JourneyTemplate JourneyTemplate { get; set; } = null!;
@@ -116,6 +124,10 @@ public class Enrollment
     public DateTime? HandoverAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public long TuitionAgreed { get; set; }
+    public long? BaseCostAgreed { get; set; }
+    public DateOnly? TuitionDueOn { get; set; }
+    public DateOnly? LeaveUntil { get; set; }
+    public string LeaveReason { get; set; } = "";
     public long ReferralAgreed { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
     public List<StudentStep> Steps { get; set; } = [];
@@ -169,6 +181,8 @@ public class Payment
     public Enrollment Enrollment { get; set; } = null!;
     public string Kind { get; set; } = "TuitionReceipt";
     public string Recipient { get; set; } = "DKHLX";
+    public string Method { get; set; } = "Unclassified";
+    public int? ExamAttemptId { get; set; }
     public long Amount { get; set; }
     public string Reference { get; set; } = "";
     public string Notes { get; set; } = "";
@@ -183,6 +197,8 @@ public class DocumentCheck
     public int EnrollmentId { get; set; }
     public Enrollment Enrollment { get; set; } = null!;
     public string Title { get; set; } = "";
+    public string Code { get; set; } = "";
+    public bool Required { get; set; }
     public bool Complete { get; set; }
     public DateTime? CompletedAt { get; set; }
 }
@@ -193,11 +209,12 @@ public class AuditLog
     public string Action { get; set; } = "";
     public string Entity { get; set; } = "";
     public string RecordId { get; set; } = "";
+    public string Detail { get; set; } = "";
     public DateTime At { get; set; } = DateTime.UtcNow;
 }
 public class SchemaInfo
 {
     public int Id { get; set; } = 1;
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 7;
     public int Version { get; set; } = CurrentVersion;
 }

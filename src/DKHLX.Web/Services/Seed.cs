@@ -11,7 +11,7 @@ public static class Seed
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
         await db.Database.EnsureCreatedAsync();
         if (!await db.Schema.AnyAsync()) { db.Schema.Add(new SchemaInfo()); await db.SaveChangesAsync(); }
-        if (await db.Schema.SingleAsync() is not { Version: SchemaInfo.CurrentVersion }) throw new InvalidOperationException("Unsupported database schema. Stop writers. For schema 2 run migrate-operations, then for schema 3 run migrate-live. Use distinct new backup files.");
+        if (await db.Schema.SingleAsync() is not { Version: SchemaInfo.CurrentVersion }) throw new InvalidOperationException("Unsupported database schema. Stop writers. Apply migrate-operations, migrate-live, migrate-live-channels and migrate-office starting from the applicable schema. Use distinct new backup files.");
         var rm = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         foreach (var r in Roles.All) if (!await rm.RoleExistsAsync(r)) Check(await rm.CreateAsync(new IdentityRole(r)));

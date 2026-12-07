@@ -19,8 +19,8 @@ bao gồm hướng dẫn nâng cấp bản sao SQLite schema 2 và các quyết 
 
 - Tạo đối tác → tạo lớp → thêm buổi học.
 - Tạo Lead (dùng dữ liệu giả), chọn nguồn và hạng bằng, ghi nhận lịch hẹn. Số điện thoại trùng sẽ chặn tạo hồ sơ mới; quản trị viên có thể xác nhận khác người dùng chung số. Tạo nhu cầu khác từ hồ sơ cá nhân có sẵn.
-- Ghi danh từ Lead: chọn mẫu đúng hạng bằng, đối tác, lớp (tùy chọn). Lead chuyển Converted, giữ lịch sử. Sức chứa lớp được kiểm tra khi ghi danh/xếp lớp.
-- Tại hồ sơ học viên, cập nhật công đoạn, checklist và công việc. Để bàn giao, cần căn cứ chia sẻ dữ liệu được ghi nhận; đặt Sent. Khi tất cả công đoạn Done/Skipped, có thể hoàn thành hồ sơ.
+- Ghi danh từ Lead, chọn mẫu đúng hạng bằng, đối tác và lớp dự kiến. Lead chuyển sang Đã ghi danh và giữ lịch sử. Xác nhận lớp sau khi hoàn thành các giấy tờ bắt buộc. Khi xếp lớp, hệ thống kiểm tra sức chứa.
+- Tại hồ sơ học viên, cập nhật công đoạn, checklist và công việc. Chọn lịch học với giáo viên, ghi điểm danh, quản lý lượt thi và nhập thông tin cấp bằng, bàn giao. Để bàn giao, cần căn cứ chia sẻ dữ liệu được ghi nhận; đặt Sent. Khi tất cả công đoạn Done/Skipped, có thể hoàn thành hồ sơ.
 - Tạo phiên bản mới mẫu lộ trình; hồ sơ cũ giữ bản sao bước cũ. Mẫu seed chỉ là quy trình vận hành gợi ý, cần đối chiếu quy định và đối tác.
 - Vào Tài chính: thiết lập học phí và phí giới thiệu, ghi nhận thu/hoàn bằng VND. Học phí thu hộ và doanh thu phí giới thiệu tách riêng. Giao dịch không có sửa/xóa; đối soát chứng từ bên ngoài trước khi nhập. Đây không phải phần mềm kế toán hoặc chứng từ thuế.
 - Tạo tài khoản Student liên kết mã Contact, hoặc Partner liên kết mã Partner. Học viên chỉ xem hồ sơ của mình; đối tác chỉ xem hồ sơ đã bàn giao hợp lệ, xác nhận tiếp nhận và cập nhật bước. Tài khoản không tự đăng ký.
@@ -58,6 +58,6 @@ Không sử dụng Bootstrap/Chart.js/SortableJS CDN: CSS và JS thuần để g
 
 Các màn hình TikTok LIVE, Lead, Hộp thư, Tự động hóa, Ứng dụng tích hợp và Hiệu quả LIVE dùng chung SQLite. Bản build local có đường nhập tệp và adapter TikFinity Desktop. Vận hành và tình trạng phát hành được ghi ở [hồ sơ V2.2](docs/V22.md). Xem [API](docs/API.md#dkhlx-v22), [mô hình](docs/MODEL.md#cấu-trúc-schema-4), [nâng cấp và quay lui](docs/DEPLOY.md#nâng-cấp-v22) và [QA](docs/QA.md#nghiệm-thu-v22).
 
-Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 4 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách.
+Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 7 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách. [Nâng cấp SQLite](docs/DEPLOY.md#nâng-cấp-nghiệp-vụ-đào-tạo)
 
 Trong ứng dụng, mở **Hướng dẫn sử dụng** để xem các bước theo vai trò. Quản trị vào **Ứng dụng tích hợp** để tải **Bộ kết nối Windows** và mở hướng dẫn cho cả hai cách nhận TikTok LIVE.

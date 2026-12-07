@@ -12,14 +12,14 @@ public static class Rules
     public static readonly string[] EnrollmentStates = ["Pending", "Active", "Completed", "Cancelled"];
     public static readonly string[] StepStates = ["Pending", "InProgress", "Done", "Skipped", "Blocked"];
     public static readonly string[] HandoverStates = ["NotSent", "Sent", "Accepted", "Rejected"];
-    public static readonly string[] PaymentKinds = ["TuitionReceipt", "TuitionRefund", "ReferralReceipt", "ReferralRefund"];
+    public static readonly string[] PaymentKinds = ["TuitionReceipt", "TuitionRefund", "ReferralReceipt", "ReferralRefund", "ExamReceipt", "ExamRefund"];
     public static string Text(string? s, int max = 200) => (s ?? "").Trim().Length <= max ? (s ?? "").Trim() : throw new RuleException($"Nội dung tối đa {max} ký tự.");
     public static string Required(string? s, int max = 200) { var x = Text(s, max); return x.Length > 0 ? x : throw new RuleException("Thiếu thông tin bắt buộc."); }
     public static string Phone(string? s)
     {
         var x = Regex.Replace(s ?? "", @"[\s().-]", "");
         if (x.StartsWith("+84")) x = "0" + x[3..];
-        else if (x.StartsWith("84") && x.Length == 11) x = "0" + x[2..];
+        else if (x.StartsWith("84") && x.Length is 11 or 12) x = "0" + x[2..];
         if (!Regex.IsMatch(x, @"^0[0-9]{9,10}$")) throw new RuleException("Số điện thoại Việt Nam không hợp lệ.");
         return x;
     }
@@ -41,7 +41,7 @@ public static class Rules
     }
     public static IQueryable<Lead> Leads(AppDb db, ClaimsPrincipal user) => user.IsInRole(Roles.Admin) ? db.Leads : db.Leads.Where(x => x.OwnerId == UserId(user));
     public static IQueryable<Enrollment> Enrollments(AppDb db, ClaimsPrincipal user) => user.IsInRole(Roles.Admin) || user.IsInRole(Roles.Finance) ? db.Enrollments : db.Enrollments.Where(x => x.OwnerId == UserId(user));
-    public static IQueryable<Enrollment> PortalEnrollments(AppDb db, AppUser user, bool student) => student ? db.Enrollments.Where(x => user.ContactId != null && x.ContactId == user.ContactId) : db.Enrollments.Where(x => x.Status != "Cancelled" && user.PartnerId != null && x.PartnerId == user.PartnerId && (x.HandoverStatus == "Sent" || x.HandoverStatus == "Accepted") && x.Contact.ConsentAt != null && x.Partner != null && x.Partner.Active);
+    public static IQueryable<Enrollment> PortalEnrollments(AppDb db, AppUser user, bool student) => student ? db.Enrollments.Where(x => user.ContactId != null && x.ContactId == user.ContactId) : db.Enrollments.Where(x => x.Status != "Cancelled" && user.PartnerId != null && x.PartnerId == user.PartnerId && (x.HandoverStatus == "Sent" || x.HandoverStatus == "Accepted") && x.Contact.ConsentAt != null && x.Contact.ConsentEvidence.Trim() != "" && x.Partner != null && x.Partner.Active);
     public static int Progress(IEnumerable<StudentStep> steps) { var xs = steps.ToList(); return xs.Count == 0 ? 0 : (int)Math.Round(100.0 * xs.Count(x => x.Status is "Done" or "Skipped") / xs.Count); }
     public static long Net(IEnumerable<Payment> items, string prefix, string? recipient = null) => items.Where(x => x.Kind.StartsWith(prefix, StringComparison.Ordinal) && (recipient == null || x.Recipient == recipient)).Sum(x => x.Kind.EndsWith("Refund", StringComparison.Ordinal) ? -x.Amount : x.Amount);
 }

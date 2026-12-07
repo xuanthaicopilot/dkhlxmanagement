@@ -74,7 +74,7 @@ function eventIdOf(d, kind, externalUserId, occurredAt, content) {
 }
 
 export function normalizeLiveEvent(kind, d, roomId, uniqueId) {
-  if (!d || typeof d !== 'object' || isSynthetic(d)) return null;
+  if (kind !== 'Comment' || !d || typeof d !== 'object' || isSynthetic(d)) return null;
   const common = d?.common ?? {};
   const eventRoom = d?.roomId ?? common.roomId;
   if (roomId && eventRoom != null && String(eventRoom) !== '0' && safeId(eventRoom) && safeId(eventRoom) !== roomId) {
@@ -85,22 +85,8 @@ export function normalizeLiveEvent(kind, d, roomId, uniqueId) {
   if (!externalUserId) return null;
 
   const occurredAt = toIsoTime(d.createTime ?? common.createTime ?? d.timestamp);
-  let content = '';
-  if (kind === 'Comment') {
-    content = String(d.comment ?? d.content ?? d.text ?? '').trim();
-    if (!content || content.length > 3000) return null;
-  } else if (kind === 'Like') {
-    const count = Math.max(1, Number(d.count ?? d.likeCount ?? 1) || 1);
-    content = `Thả ${count} tim`;
-  } else if (kind === 'Gift') {
-    const count = Math.max(1, Number(d._comboCount ?? d.repeatCount ?? d.comboCount ?? 1) || 1);
-    const giftName = String(
-      d.giftDetails?.giftName || d.extendedGiftInfo?.name || d.giftName || (d.giftId ? `quà mã ${d.giftId}` : 'quà')
-    ).trim();
-    content = `Tặng ${count}x ${giftName}`.slice(0, 3000);
-  } else if (kind === 'Join') {
-    content = 'Vào phòng LIVE';
-  }
+  const content = String(d.comment ?? d.content ?? d.text ?? '').trim();
+  if (!content || content.length > 3000) return null;
 
   const sourceEventId = eventIdOf(d, kind, externalUserId, occurredAt, content);
   return {
@@ -126,44 +112,10 @@ async function defaultConnectFactory(uniqueId, handlers) {
     processInitialData: false
   });
 
-  const pendingGifts = new Map();
-  const clearPendingGifts = () => {
-    for (const pg of pendingGifts.values()) clearTimeout(pg.timer);
-    pendingGifts.clear();
-  };
-
   conn.on(WebcastEvent.CHAT, (d) => handlers.onChat(d));
-  conn.on(WebcastEvent.LIKE, (d) => handlers.onLike(d));
-  conn.on(WebcastEvent.MEMBER, (d) => handlers.onJoin(d));
-  conn.on(WebcastEvent.GIFT, (d) => {
-    const isEnd = d.repeatEnd === 1 || d.repeatEnd === true || d.repeat_end === 1 || d.repeat_end === true;
-    const cnt = Math.max(1, Number(d.repeatCount ?? d.comboCount ?? 1) || 1);
-    const key = `${userIdOf(d) || 'u'}|${d.giftId ?? 'g'}`;
-    let pg = pendingGifts.get(key);
-    if (!isEnd) {
-      if (!pg) {
-        pg = { d, cnt };
-        pendingGifts.set(key, pg);
-      }
-      pg.d = d;
-      pg.cnt = Math.max(pg.cnt, cnt);
-      clearTimeout(pg.timer);
-      pg.timer = setTimeout(() => {
-        pendingGifts.delete(key);
-        handlers.onGift({ ...pg.d, _comboCount: pg.cnt });
-      }, 8000);
-      return;
-    }
-    if (pg) {
-      clearTimeout(pg.timer);
-      pendingGifts.delete(key);
-    }
-    handlers.onGift({ ...d, _comboCount: Math.max(cnt, pg?.cnt || 0) });
-  });
 
   conn.on(WebcastEvent.STREAM_END, () => handlers.onStreamEnd());
   conn.on(ControlEvent.DISCONNECTED, () => {
-    clearPendingGifts();
     handlers.onDisconnected();
   });
   conn.on(ControlEvent.ERROR, (err) => handlers.onError(err));
@@ -174,7 +126,6 @@ async function defaultConnectFactory(uniqueId, handlers) {
     roomId: String(state?.roomId ?? ''),
     startTime: info.start_time ?? info.startTime ?? null,
     disconnect: async () => {
-      clearPendingGifts();
       try {
         await conn.disconnect();
       } catch {}
@@ -261,9 +212,6 @@ export function createWorker({
     try {
       const conn = await connectFactory(entry.uniqueId, {
         onChat: (d) => emitNormalized('Comment', d),
-        onLike: (d) => emitNormalized('Like', d),
-        onGift: (d) => emitNormalized('Gift', d),
-        onJoin: (d) => emitNormalized('Join', d),
         onStreamEnd: () => {
           if (entry.attemptId !== attemptId || endedHandled) return;
           endedHandled = true;

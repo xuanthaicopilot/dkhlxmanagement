@@ -344,14 +344,18 @@ public static partial class Management
         return Results.Ok(new { transferred = items.Count });
     }
 
-    private static async Task<IResult> AttributionReport(AppDb db, DateTime? from, DateTime? to, int? page, int? size)
+    private static async Task<IResult> AttributionReport(AppDb db, DateTime? from, DateTime? to, int? page, int? size,
+        string? creditedTo,string? sort)
     {
         var (p, s) = Paging(page, size);
         var query = db.AttributionEvents.AsNoTracking();
         if (from.HasValue) query = query.Where(x => x.OccurredAt >= Utc(from.Value));
         if (to.HasValue) query = query.Where(x => x.OccurredAt < Utc(to.Value));
+        if (!string.IsNullOrWhiteSpace(creditedTo)) query=query.Where(x=>x.CreditedTo==creditedTo);
         var total = await query.CountAsync();
-        var events = await query.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id).Skip((p - 1) * s).Take(s).ToListAsync();
+        var order=sort=="oldest"?query.OrderBy(x=>x.OccurredAt).ThenBy(x=>x.Id)
+            :query.OrderByDescending(x=>x.OccurredAt).ThenByDescending(x=>x.Id);
+        var events = await order.Skip((p - 1) * s).Take(s).ToListAsync();
         var leads = events.Where(x => x.LeadId.HasValue).Select(x => x.LeadId).Distinct().ToList();
         var converted = await db.Enrollments.Where(x => x.LeadId != null && leads.Contains(x.LeadId))
             .ToDictionaryAsync(x => x.LeadId!.Value, x => x.Id);

@@ -122,8 +122,136 @@ Cổng triển khai ngày 06/12/2026 còn thiếu xác nhận subscription áp d
 
 Ứng dụng staging dùng Dockerfile với tên container cố định và đã tắt automatic deployment. Người vận hành chịu trách nhiệm nhấn **Redeploy**. Trước khi bấm, kiểm tra **Configuration → Git Source → Commit SHA** khớp commit bàn giao. Một SHA được ghim ở bản cũ sẽ tiếp tục build bản cũ dù main đã có cập nhật.
 
-Bản phát hành hỗ trợ lệnh nâng cấp một lần thông qua marker riêng trong volume staging, cần được chuẩn bị bởi người có quyền trên máy chủ. Khi container cũ đã dừng, ứng dụng kiểm tra SQLite còn bận hay không, tạo bản sao trước từng migration, nâng cấp lên schema 4 và tạo kênh thử ở trạng thái tắt. /data và /backups phải giữ các mount hiện tại. Chuỗi credential gốc ở Windows, còn phía ứng dụng chỉ lưu hash và ngày hết hạn. Trên bản cài khác hoặc khi thiếu marker, tiếp tục dùng các lệnh migration offline ở trên.
+Bản phát hành hỗ trợ lệnh nâng cấp một lần thông qua marker riêng trong volume staging, cần được chuẩn bị bởi người có quyền trên máy chủ. Khi container cũ đã dừng, ứng dụng kiểm tra SQLite còn bận hay không, tạo bản sao trước từng migration, nâng cấp lên schema 7 và tạo kênh thử ở trạng thái tắt. /data và /backups phải giữ các mount hiện tại. Chuỗi credential gốc ở Windows, còn phía ứng dụng chỉ lưu hash và ngày hết hạn. Trên bản cài khác hoặc khi thiếu marker, chạy các lệnh migration offline tương ứng.
 
 Không chọn deployment song song cho lần nâng cấp. Nếu lỗi xảy ra sau thay đổi schema, lưu bản sao lỗi để đối chiếu, phục hồi DB schema 2 khi dừng writers rồi chạy lại image 278f3ce. Giữ cấu hình staging và khóa dữ liệu. Dừng thu thập dữ liệu nếu chưa duyệt nguồn và quyền sử dụng. Dùng nút **Kiểm tra LIVE điện thoại** trong Start-Live.cmd để thử một bình luận có mã mà không lưu dữ liệu khách.
 
 [Hướng dẫn Coolify về rolling update](https://coolify.io/docs/applications/deployments/rolling-updates)
+
+## Nâng cấp xóa kết nối LIVE
+
+Với SQLite đang ở schema 4, dừng ứng dụng và các tiến trình ghi khác. Từ image mới, chạy lệnh sau bằng
+container chạy một lần có cùng `DataDir=/data`, volume `/data` và volume `/backups`. Dùng tên bản sao chưa tồn tại.
+
+```sh
+dotnet DKHLX.Web.dll migrate-live-channels /backups/before-live-channels-v5.db --confirm-offline
+```
+
+Lệnh lưu bản sao schema 4 rồi thêm thời điểm xóa kết nối cho kênh LIVE. Sau khi khởi động, xác nhận các
+phiên, Lead và thông tin kênh cũ còn xem được. Nếu quay về image schema 4, dừng writers, giữ bản sao để
+đối chiếu thay đổi sau nâng cấp và khôi phục snapshot schema 4 trước khi chạy image cũ.
+
+## Nâng cấp nghiệp vụ văn phòng
+
+Chụp bản sao và xác định schema hiện tại trước khi nâng cấp. Với schema 2 hoặc 3, chạy các bước
+còn thiếu trong [Nâng cấp V2.2](#nâng-cấp-v22). Với schema 4, chạy bước
+[Xóa kết nối LIVE](#nâng-cấp-xóa-kết-nối-live) để lên schema 5. Dừng ứng dụng và các tiến trình ghi
+trong suốt thời gian nâng cấp. Từ schema 5, chạy lệnh sau **bên trong container chạy một lần từ image
+mới**, thư mục chứa DLL và cùng các mount `/data`, `/backups`. Dùng tên tệp sao lưu chưa tồn tại.
+
+```sh
+dotnet DKHLX.Web.dll migrate-office /backups/before-office-v6.db --confirm-offline
+```
+
+Sau khi khởi động, kiểm tra tổng thu và hoàn phí trước/sau nâng cấp. Các giao dịch cũ hiển thị ở
+nhóm **Chưa phân loại** trong đối soát. Rà soát hồ sơ thiếu thông tin đồng ý trước khi tiếp tục xử lý.
+Nếu cần quay lại bản schema 5, dừng các tiến trình ghi, giữ một bản sao schema 6 để đối chiếu
+giao dịch phát sinh và khôi phục snapshot schema 5 trước khi chạy lại image cũ.
+
+Trong Coolify, đặt `Backup__Directory=/backups` và `Backup__HourVietnam=2` để tạo bản sao mỗi ngày
+từ 02:00 giờ Việt Nam khi ứng dụng đang chạy. Với Docker Compose, dùng `BACKUP_DIRECTORY=/backups`
+và `BACKUP_HOUR_VIETNAM=2`. Thư mục cần được mount riêng, có quyền ghi cho container và nằm ngoài
+thư mục phục vụ tệp web. Admin xem lần sao lưu gần nhất trong **Sao lưu**. Copy bản sao đã kiểm tra
+ra nơi lưu trữ được mã hóa, đặt thời hạn lưu và diễn tập phục hồi theo mục
+[Backup and restore](#backup-and-restore) trên bản cài cô lập.
+
+Để bật kiểm tra trùng CCCD, đặt `Privacy__CccdKey` trong Coolify hoặc `CCCD_KEY` trong Compose.
+Dùng giá trị Base64 của 32 byte ngẫu nhiên. Giữ khóa ổn định và lưu bí mật riêng để có thể dùng lại
+sau khi phục hồi. Hệ thống lưu mã đối chiếu có khóa và Admin mới được nhập, tra cứu CCCD.
+
+## Nâng cấp nghiệp vụ đào tạo
+
+Sau khi lên schema 6, giữ các tiến trình ghi đã dừng. Chạy trong container một lần từ image mới,
+với cùng `DataDir=/data` và hai mount `/data`, `/backups`. Dùng tên bản sao mới.
+
+```sh
+dotnet DKHLX.Web.dll migrate-training /backups/before-training-v7.db --confirm-offline
+```
+
+Hồ sơ đã xếp lớp giữ nguyên lớp. Hồ sơ cũ có nút **Tạo checklist chuẩn** để bổ sung giấy tờ trước lần
+xếp lớp mới hoặc đăng ký thi. Sau nâng cấp, kiểm tra tổng giao dịch, lớp đang học và quyền đối tác
+trên staging. Quay lại schema 6 bằng bản sao trước nâng cấp khi đã dừng ứng dụng, sau đó chạy lại image schema 6.
+Giữ một bản sao schema 7 để đối chiếu dữ liệu phát sinh.
+
+Đặt `OfficeAutomation__Enabled=true` để quét điều kiện mỗi 10 phút. Ban đầu có thể thử từ mục **Nhắc việc
+vận hành**. Các tác vụ này tạo công việc nội bộ. Nhật ký ghi lượt đã tạo, đã có việc và lỗi khi bộ lập lịch chạy.
+
+Để gửi Zalo OA, SMS hoặc email, quản trị cấu hình cổng đã được đơn vị phê duyệt qua
+`Notices__Enabled`, `Notices__RelayUrl` (HTTPS) và `Notices__RelayToken` (bí mật tối thiểu 32 ký tự).
+Cổng nhận POST JSON `id`, `channel`, `recipient`, `template`, `text` cùng `Authorization: Bearer`
+và `Idempotency-Key`. Yêu cầu cổng giữ khóa idempotency và dùng đúng nhà cung cấp theo kênh. Với Zalo OA,
+địa chỉ nhận là ID đã xác minh ở hội thoại liên kết. Tài khoản Admin xác nhận từng bản nháp.
+Môi trường Development chỉ soạn thử. HTTP 2xx xác nhận cổng đã nhận, còn trạng thái phát thực tế cần đối chiếu
+tại nhà cung cấp. Kiểm tra tài khoản, điều kiện mẫu, chi phí và quyền gửi tại staging trước khi bật.
+
+## Triển khai thủ công bản schema 7 trên Coolify
+
+Bản phát hành nằm trên nhánh `release/dkhlx-schema7`. Giữ **Manual deployments only**
+trong phần Auto deploy. Khi sẵn sàng chạy, chọn nhánh phát hành và ghim SHA đã nghiệm thu trong
+**Git Source**. Build pack là **Dockerfile**, Base Directory là `/`, Dockerfile Location là
+`deploy/Dockerfile` và cổng nội bộ là `8080`. Giữ một replica, tên container cố định,
+cùng hai mount ghi được `/data` và `/backups`. Ghi lại SHA hoặc image digest đang chạy để quay lui.
+[Cấu hình deploy thủ công của Coolify](https://coolify.io/docs/applications/deployments/automatic-deployments)
+
+Trên staging ARM64, kiểm tra chi phí và dung lượng theo quy trình trước khi build hoặc thay đổi
+cấu hình. Dùng checkout đúng SHA phát hành và xác nhận container đang chạy là ứng dụng DKHLX.
+Các lệnh dưới đây chạy qua Docker trên máy chủ. `dotnet` chạy trong image của ứng dụng.
+
+```bash
+docker ps --format '{{.Names}}\t{{.Image}}'
+# Điền tên container đã xác nhận.
+app_container='TEN_CONTAINER_DKHLX'
+docker inspect --format '{{.Image}}{{println}}{{range .Mounts}}{{println .Destination .Type .RW}}{{end}}' "$app_container"
+release_sha="$(git rev-parse --short=12 HEAD)"
+release_image="dkhlx:verify-${release_sha}"
+docker build -f deploy/Dockerfile -t "$release_image" .
+backup_stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+docker exec -w /app "$app_container" dotnet DKHLX.Web.dll backup "/backups/dkhlx-before-redeploy-${backup_stamp}.db"
+```
+
+Kiểm tra lệnh backup trả về `Backup verified`. Giữ bản sao đã kiểm tra ở nơi lưu trữ được bảo vệ.
+Trong cửa sổ bảo trì, dừng riêng container DKHLX và mọi tiến trình đang ghi vào cùng SQLite.
+Giữ container cũ để lấy cấu hình mount. Chỉ dùng `--volumes-from` sau khi đã xác nhận container này
+có hai mount của DKHLX và các mount đi kèm phù hợp cho container kiểm tra.
+
+```bash
+docker stop "$app_container"
+docker run --rm --network none --volumes-from "${app_container}:ro" "$release_image" schema-version
+```
+
+Kết quả là số schema hiện hành. Chạy từng bước còn thiếu theo thứ tự dưới đây. Dừng khi một lệnh
+trả lỗi hoặc báo WAL/SHM còn tồn tại để kiểm tra tiến trình ghi và checkpoint.
+
+| Schema hiện tại | Lệnh migration và tên bản sao |
+|---|---|
+| 2 | `migrate-operations /backups/before-schema3-<stamp>.db --confirm-offline` |
+| 3 | `migrate-live /backups/before-schema4-<stamp>.db --confirm-offline` |
+| 4 | `migrate-live-channels /backups/before-schema5-<stamp>.db --confirm-offline` |
+| 5 | `migrate-office /backups/before-schema6-<stamp>.db --confirm-offline` |
+| 6 | `migrate-training /backups/before-schema7-<stamp>.db --confirm-offline` |
+| 7 | Đã ở schema đích. |
+
+Ví dụ khi lệnh kiểm tra trả về 6:
+
+```bash
+docker run --rm --network none --volumes-from "$app_container" "$release_image" \
+  migrate-training "/backups/before-schema7-${backup_stamp}.db" --confirm-offline
+docker run --rm --network none --volumes-from "${app_container}:ro" "$release_image" schema-version
+```
+
+Khi đã xác nhận schema 7, người vận hành chọn **Redeploy** với SHA phát hành đã ghim. Kiểm tra
+`/health` qua HTTPS, đăng nhập theo vai trò, mở phiên LIVE cũ và đối chiếu số hồ sơ, số thu/hoàn
+trước khi mở lại nghiệp vụ. Giữ các cổng gửi tin và lịch nhắc việc ở trạng thái đã được duyệt.
+Nếu phải quay lui, dừng các tiến trình ghi, giữ bản sao sau nâng cấp để đối chiếu, dùng lệnh
+`restore <snapshot-trước-nâng-cấp> --confirm-offline` trong image mới với cùng hai mount,
+rồi chạy lại image hoặc Git SHA cũ tương ứng với snapshot.

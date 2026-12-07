@@ -1,6 +1,33 @@
 'use strict';
 
 const topics = [
+    {id:'training-flow',route:'courses',group:'Đào tạo',title:'Xếp lớp, lịch học và điểm danh',
+        summary:'Hoàn tất checklist, phân giáo viên và ghi giờ lý thuyết/thực hành.',
+        screenshot:'/images/huong-dan-diem-danh.png',
+        steps:[
+            'Mở hồ sơ học viên. Xác nhận các mục bắt buộc trong Checklist hồ sơ rồi bấm Chỉnh sửa để xác nhận lớp đã chọn dự kiến.',
+            'Mở Giáo viên để bổ sung người dạy. Ở Lớp & lịch học, chọn lớp, loại buổi, giáo viên, địa điểm và thời gian.',
+            'Mở Điểm danh trong dòng lịch. Dùng QR trong khung giờ cho phép hoặc nhập trạng thái thủ công. Sau buổi, xác nhận số phút thực tế.',
+            'Gõ vào Lọc trong bảng để thu hẹp các dòng đang xem. Chọn Sắp xếp bảng hoặc bấm tên cột trên máy tính.'
+        ]},
+    {id:'exams',group:'Đào tạo',title:'Thi, thi lại và trả bằng',summary:'Tạo đợt, theo dõi kết quả và ghi ký nhận.',
+        steps:[
+            'Tạo đợt thi theo hạng bằng, lịch và đối tác. Ghi danh dự thi từ hồ sơ đã đủ giấy tờ hoặc từ danh sách thí sinh.',
+            'Sau giờ bắt đầu, ghi kết quả. Khi chưa đạt, chọn đợt mới để tạo lượt thi lại, nhập phí thỏa thuận trước khi thu.',
+            'Sau khi đạt, mở Cấp và bàn giao bằng trong hồ sơ, ghi ngày/số bằng và căn cứ người nhận đã ký.'
+        ]},
+    {id:'tuition-plan',route:'finance',group:'Tài chính',title:'Chia đợt học phí, hoàn tiền và biên nhận',
+        summary:'Theo dõi khoản phải thu theo từng hạn và lưu chứng từ nội bộ.',
+        steps:[
+            'Mở hồ sơ tài chính và kiểm tra học phí thỏa thuận. Đặt các đợt theo ngày tăng dần với tổng bằng học phí.',
+            'Ghi khoản thu hoặc hoàn, chọn phương thức và nhập mã chứng từ. Số thu ròng được phân bổ theo thứ tự đợt.',
+            'Bấm Biên nhận ở dòng giao dịch để xem và in. Mở Đối soát quỹ để so lại tiền mặt, ngân hàng theo ngày.'
+        ]},
+    {id:'funnel',group:'Phân tích',title:'Phễu ghi danh',summary:'So sánh nguồn, người phụ trách và đối tác theo khoảng ngày.',
+        steps:[
+            'Mở Báo cáo ghi danh và chọn khoảng ngày, đối tác hoặc nguồn. Dùng cột đã đóng và hoàn thành để kiểm tra từng nhóm.',
+            'Mở Chi phí & doanh thu LIVE để nhập chi phí phiên. Báo cáo quy một Lead về phiên đầu tiên có bình luận đã ghi nhận.'
+        ]},
     {id:'dashboard', group:'Bắt đầu', title:'Tổng quan', summary:'Xem số liệu và chọn việc cần xử lý.',
         steps:[
             'Mở Tổng quan. Đọc các ô Lead tháng này, Đã ghi danh, Học viên đang học và Công việc chưa xong.',
@@ -204,9 +231,18 @@ async function guideScreen(token) {
             active.id==='connector'?el('div','row',link('Tải bộ kết nối Windows','/api/integrations/connector-kit')):null,
             active.sections?active.sections.map(section=>el('section','guide-section',el('h3','',section.title),stepList(section.steps)))
                 :stepList(active.steps),
+            active.screenshot?guideScreenshot(active):null,
             el('div','row guide-controls',
                 btn('Mở '+target[1],()=>navigate(target[0]),'primary'),
                 previous?btn('Bài trước',()=>openGuide(previous.id)):null,
                 next?btn('Bài tiếp theo',()=>openGuide(next.id)):null))
             :sections.length?el('div','grid guide-catalog',sections):el('p','empty','Không tìm thấy chức năng phù hợp.'));
+}
+
+function guideScreenshot(topic) {
+    const image=el('img','guide-screenshot');
+    image.src=topic.screenshot;
+    image.alt='Màn hình điểm danh trên điện thoại với dữ liệu minh họa';
+    image.loading='lazy';
+    return el('figure','guide-example',image,el('figcaption','muted small','Màn hình điểm danh với dữ liệu minh họa.'));
 }

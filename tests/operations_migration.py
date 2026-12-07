@@ -1,4 +1,4 @@
-"""Rehearse schema 2 -> 3 and both rollback directions on a disposable database."""
+"""Rehearse schema 2 through 7 and rollback on a disposable database."""
 from contextlib import closing
 from datetime import datetime, timezone
 from io import BytesIO
@@ -31,6 +31,14 @@ def verify(path, version, amounts=(400000,)):
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute("SELECT Version FROM Schema").fetchone() == (version,)
         assert tuple(row[0] for row in db.execute("SELECT Amount FROM Payments ORDER BY Id")) == amounts
+
+
+def verify_schema_command(path, env, version):
+    fingerprint = hashlib.sha256(path.read_bytes()).digest()
+    result = subprocess.run([*qa.APP, "schema-version"], cwd=qa.WEB, env=env, capture_output=True, check=True, timeout=30)
+    assert result.stdout.strip() == str(version).encode("ascii")
+    assert hashlib.sha256(path.read_bytes()).digest() == fingerprint
+    assert not Path(str(path)+"-wal").exists() and not Path(str(path)+"-shm").exists()
 
 
 def old_release(folder):
@@ -69,6 +77,7 @@ def rehearse_startup_upgrade(root, snapshot, env):
         assert reader.execute("PRAGMA journal_mode=WAL").fetchone()==("wal",)
         reader.execute("BEGIN")
         assert reader.execute("SELECT Version FROM Schema").fetchone()==(2,)
+        qa.backup_command({**env,"DataDir": str(data)},"schema-version",error="checkpoint SQLite")
         qa.backup_command({**env,"DataDir": str(data)},"upgrade-staging","--confirm-offline",error="database is locked")
         assert reader.execute("SELECT Version FROM Schema").fetchone()==(2,)
     assert marker.exists() and not list(backup.glob("*.db"))
@@ -77,7 +86,9 @@ def rehearse_startup_upgrade(root, snapshot, env):
     # The Production entry point applies the provisioned marker before serving health.
     with qa.server(staging, environment="Production"):
         with closing(sqlite3.connect(db_path)) as db:
-            assert db.execute("SELECT Version FROM Schema").fetchone()==(4,)
+            assert db.execute("SELECT Version FROM Schema").fetchone()==(7,)
+            assert "ArchivedAt" in {row[1] for row in db.execute("PRAGMA table_info(LiveChannels)")}
+            assert db.execute("SELECT Method FROM Payments").fetchone()==("Unclassified",)
             assert db.execute("SELECT SUM(Amount) FROM Payments").fetchone()==(400000,)
             values=db.execute("""SELECT c.Username,c.Enabled,i.Id,i.KeyHash,i.Scopes,i.Enabled
                 FROM LiveChannels c JOIN IntegrationClients i ON c.Id=i.LiveChannelId""").fetchall()
@@ -85,10 +96,13 @@ def rehearse_startup_upgrade(root, snapshot, env):
         assert not marker.exists()
     verify(next(backup.glob("staging-before-schema-3-*.db")),2)
     verify(next(backup.glob("staging-before-schema-4-*.db")),3)
+    verify(next(backup.glob("staging-before-schema-5-*.db")),4)
+    verify(next(backup.glob("staging-before-schema-6-*.db")),5)
+    verify(next(backup.glob("staging-before-schema-7-*.db")),6)
     with qa.server(staging, environment="Production"):
         with closing(sqlite3.connect(db_path)) as db:
             assert db.execute("SELECT COUNT(*) FROM IntegrationClients").fetchone()==(1,)
-    print("PASS: startup rejects a busy WAL, migrates a stopped schema 2 to 4, keeps the ledger and prepares the disabled channel once.")
+    print("PASS: startup rejects a busy WAL and migrates a stopped schema 2 to 7 with backups.")
 
 
 def rehearse(folder, legacy, web):
@@ -96,8 +110,11 @@ def rehearse(folder, legacy, web):
     appdir.mkdir()
     database=appdir/"data"/"dkhlx.db"
     old_backup=folder/"pre-upgrade-v2.db"
-    new_backup=folder/"post-upgrade-v4.db"
+    new_backup=folder/"post-upgrade-v7.db"
+    v6_backup=folder/"pre-training-v6.db"
     v3_backup=folder/"pre-live-v3.db"
+    v4_backup=folder/"pre-live-channels-v4.db"
+    v5_backup=folder/"pre-office-v5.db"
     now=datetime.now(timezone.utc).isoformat()
     with patch.object(qa,"APP",legacy), patch.object(qa,"WEB",web), qa.server(appdir) as env:
         admin=login()
@@ -115,6 +132,7 @@ def rehearse(folder, legacy, web):
 
     checkpoint(database)
     verify(database,2)
+    verify_schema_command(database,env,2)
     qa.backup_command(env,"migrate-operations",old_backup,error="confirm-offline")
     verify(database,2)
     qa.backup_command(env,"migrate-operations",old_backup,"--confirm-offline")
@@ -137,6 +155,26 @@ def rehearse(folder, legacy, web):
     verify(database,3)
     assert counts()==before
     qa.backup_command(env,"migrate-live",folder/"second-v3.db","--confirm-offline")
+    qa.backup_command(env,"migrate-live-channels",v4_backup,"--confirm-offline")
+    verify(v4_backup,4)
+    verify(database,5)
+    assert counts()==before
+    qa.backup_command(env,"restore",v4_backup,"--confirm-offline")
+    verify(database,4)
+    qa.backup_command(env,"migrate-live-channels",folder/"second-v4.db","--confirm-offline")
+    qa.backup_command(env,"migrate-office",v5_backup,"--confirm-offline")
+    verify(v5_backup,5)
+    verify(database,6)
+    qa.backup_command(env,"restore",v5_backup,"--confirm-offline")
+    verify(database,5)
+    qa.backup_command(env,"migrate-office",folder/"second-v5.db","--confirm-offline")
+    qa.backup_command(env,"migrate-training",v6_backup,"--confirm-offline")
+    verify(v6_backup,6)
+    verify(database,7)
+    verify_schema_command(database,env,7)
+    qa.backup_command(env,"restore",v6_backup,"--confirm-offline")
+    verify(database,6)
+    qa.backup_command(env,"migrate-training",folder/"second-v6.db","--confirm-offline")
     with qa.server(appdir):
         admin=login()
         owner=admin.get(f"/assignments/Lead/{lead}")["history"][0]
@@ -154,17 +192,17 @@ def rehearse(folder, legacy, web):
         assert admin.get(f"/finance/{enrollment}")["payments"][0]["amount"] == 400000
         qa.backup_command(env,"backup",new_backup)
     checkpoint(database)
-    verify(new_backup,4)
+    verify(new_backup,7)
     qa.backup_command(env,"restore",old_backup,"--confirm-offline")
     verify(database,2)
     with patch.object(qa,"APP",legacy), patch.object(qa,"WEB",web), qa.server(appdir):
         assert login().get(f"/finance/{enrollment}")["payments"][0]["amount"] == 400000
     checkpoint(database)
     qa.backup_command(env,"restore",new_backup,"--confirm-offline")
-    verify(database,4)
+    verify(database,7)
     with qa.server(appdir):
         assert login().get("/reports/attribution")["total"] == 1
-    print("PASS: schema 2 backup, migration and deduplication; version 2 rollback and schema 3 rollback and schema 4 restore preserve ledger data.")
+    print("PASS: schema 2 through 7 migrations and restores preserve ledger data.")
 
 
 if __name__=="__main__":

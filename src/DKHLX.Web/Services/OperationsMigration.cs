@@ -23,7 +23,7 @@ internal static class OperationsMigration
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT Version FROM Schema WHERE Id=1";
-        if (Convert.ToInt32(command.ExecuteScalar()) is 3 or SchemaInfo.CurrentVersion)
+        if (Convert.ToInt32(command.ExecuteScalar()) is >=3 and <=SchemaInfo.CurrentVersion)
         {
             Console.WriteLine("Database already at the current schema version.");
             return;

@@ -65,6 +65,13 @@ def guide_check(folder):
         mobile_nav(page,"TikTok LIVE")
         page.get_by_role("button",name="Hướng dẫn kết nối",exact=True).click()
         expect(page.get_by_role("heading",name="Kết nối LIVE từ Windows")).to_be_visible()
+        mobile_nav(page,"Hướng dẫn sử dụng")
+        page.get_by_role("button",name="Mục lục",exact=True).click()
+        page.get_by_role("button",name="Xếp lớp, lịch học và điểm danh",exact=True).click()
+        demo=page.get_by_role("img",name="Màn hình điểm danh trên điện thoại với dữ liệu minh họa")
+        expect(demo).to_be_visible()
+        demo.scroll_into_view_if_needed()
+        assert demo.evaluate("image => image.decode().then(() => image.naturalWidth)") == 390
         other=browser.new_page(viewport={"width":390,"height":844})
         sign_in(other,"qa_guide_student")
         mobile_nav(other,"Hướng dẫn sử dụng")

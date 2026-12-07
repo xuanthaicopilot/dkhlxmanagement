@@ -11,6 +11,7 @@ public class LiveChannel
     public string DisplayName { get; set; } = "";
     public bool Enabled { get; set; }
     public DateTime? LastReceivedAt { get; set; }
+    public DateTime? ArchivedAt { get; set; }
 }
 
 [Index(nameof(LiveChannelId), nameof(ExternalRoomId), IsUnique = true)]

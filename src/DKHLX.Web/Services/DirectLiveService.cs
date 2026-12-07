@@ -137,6 +137,15 @@ internal sealed class DirectLiveService(
         AppendLog($"Đã gửi lệnh ngắt kết nối @{uniqueId}.");
     }
 
+    internal async Task RemoveChannelAsync(int channelId)
+    {
+        foreach (var state in _states.Values.Where(s => s.ChannelId == channelId).ToArray())
+        {
+            await DisconnectAsync(state.UniqueId);
+            _states.TryRemove(state.UniqueId, out _);
+        }
+    }
+
     private string ResolveWorkerScript()
     {
         if (env.IsDevelopment())
@@ -291,12 +300,12 @@ internal sealed class DirectLiveService(
                 {
                     if (kv.Value.Status is "connecting" or "connected" or "disconnected")
                     {
-                        _states[kv.Key] = kv.Value with
+                        _states.TryUpdate(kv.Key, kv.Value with
                         {
                             Status = "error",
                             Error = "Tiến trình kết nối LIVE đã dừng đột ngột.",
                             UpdatedAt = DateTime.UtcNow
-                        };
+                        }, kv.Value);
                     }
                 }
             }
@@ -338,7 +347,8 @@ internal sealed class DirectLiveService(
                 var status = root.TryGetProperty("status", out var sEl) ? (sEl.GetString() ?? "idle") : "idle";
                 var roomId = root.TryGetProperty("roomId", out var rEl) ? (rEl.GetString() ?? "") : "";
                 var error = root.TryGetProperty("error", out var eEl) ? (eEl.GetString() ?? "") : "";
-                var cur = _states.GetValueOrDefault(uniqueId) ?? new DirectChannelState(0, uniqueId, "idle", "", "", DateTime.UtcNow);
+                if (!_states.TryGetValue(uniqueId, out var cur)) return;
+                if (cur.Status == "idle" && status != "idle") return;
                 var next = cur with
                 {
                     Status = status,
@@ -346,7 +356,7 @@ internal sealed class DirectLiveService(
                     Error = error,
                     UpdatedAt = DateTime.UtcNow
                 };
-                _states[uniqueId] = next;
+                if (!_states.TryUpdate(uniqueId, next, cur)) return;
 
                 if (status == "connected" && !string.IsNullOrWhiteSpace(next.RoomId))
                 {
@@ -357,7 +367,9 @@ internal sealed class DirectLiveService(
             }
             case "event":
             {
-                await IngestEventAsync(root, uniqueId, ct);
+                if (_states.TryGetValue(uniqueId, out var state) && state.Status != "idle" &&
+                    root.TryGetProperty("kind", out var kind) && kind.GetString() == "Comment")
+                    await IngestEventAsync(root, uniqueId, ct);
                 break;
             }
             case "end":
@@ -394,6 +406,7 @@ internal sealed class DirectLiveService(
         if (!LiveIntake.Open(cfg, env)) return;
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var channel = await ResolveChannelAsync(db, channelId, uniqueId, ct);
         if (channel == null || !channel.Enabled) return;
 
@@ -409,6 +422,7 @@ internal sealed class DirectLiveService(
             StartedAt = start
         });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     private async Task IngestEventAsync(JsonElement root, string uniqueId, CancellationToken ct)
@@ -467,7 +481,7 @@ internal sealed class DirectLiveService(
             ExternalUserId: root.TryGetProperty("externalUserId", out var eu) ? eu.GetString() : null,
             Username: root.TryGetProperty("username", out var un) ? un.GetString() : null,
             DisplayName: root.TryGetProperty("displayName", out var dn) ? dn.GetString() : null,
-            Kind: root.GetProperty("kind").GetString() ?? "Comment",
+            Kind: "Comment",
             Content: root.TryGetProperty("content", out var co) ? co.GetString() : "",
             OccurredAt: occurredAt,
             Origin: LiveIntake.Sandbox(cfg, env) ? "QA" : "Authorized"
@@ -491,7 +505,7 @@ internal sealed class DirectLiveService(
         var session = await db.LiveSessions.SingleOrDefaultAsync(s => s.LiveChannelId == channel.Id && s.ExternalRoomId == roomId, ct);
         if (session == null) return;
 
-        var maxEvent = await db.LiveInteractions
+        var maxEvent = await db.LiveComments
             .Where(x => x.LiveSessionId == session.Id)
             .MaxAsync(x => (DateTime?)x.OccurredAt, ct);
         var end = endedAt > DateTime.UtcNow ? DateTime.UtcNow : endedAt;

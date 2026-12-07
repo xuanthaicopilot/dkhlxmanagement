@@ -22,6 +22,10 @@ for await (const line of rl) {
     const uid = msg.uniqueId;
     emit({ t: 'status', uniqueId: uid, status: 'connecting', roomId: '', error: '' });
     emit({ t: 'status', uniqueId: uid, status: 'connected', roomId: '7999000111222', startTime: Math.floor(Date.now() / 1000) - 5, error: '' });
+    for (const [kind, content] of [['Join', 'Vào phòng LIVE'], ['Like', 'Thả 6 tim'], ['Gift', 'Tặng quà']]) {
+      emit({ t: 'event', uniqueId: uid, roomId: '7999000111222', kind, content,
+        sourceEventId: 'event-' + kind, occurredAt: new Date().toISOString() });
+    }
     emit({
       t: 'event',
       uniqueId: uid,
@@ -86,7 +90,7 @@ def check_sandbox_flow(folder):
         poll(lambda: admin.get("/live/direct-status").get("active", {}).get("status") == "connected")
         poll(lambda: (
             admin.get("/integrations/status")["pending"] == 0
-            and any(s["comments"] == 1 for s in admin.get("/live/sessions"))
+            and any(s["comments"] == 1 and s["newLeads"] == 1 for s in admin.get("/live/sessions"))
         ))
 
         sessions = admin.get("/live/sessions")
@@ -98,14 +102,41 @@ def check_sandbox_flow(folder):
         assert lead["service"] == "B tự động"
         assert lead["source"] == "TikTok LIVE"
 
-        admin.post("/live/disconnect", {"uniqueId": "kenh_thu"})
-        poll(lambda: admin.get("/live/direct-status").get("active", {}).get("status") == "idle")
-
+        with closing(sqlite3.connect(folder / "data" / "dkhlx.db")) as db:
+            assert db.execute("SELECT Kind FROM LiveInteractions").fetchall() == [("Comment",)]
+            db.execute("""INSERT INTO LiveInteractions
+                (LiveSessionId,ClientId,SourceEventId,ExternalUserId,Username,DisplayName,Kind,Content,OccurredAt,
+                 ReceivedAt,State,Attempts,NextAttemptAt,ErrorCode,Reason,CreatedContact,CreatedLead,Answered)
+                SELECT LiveSessionId,ClientId,'legacy-gift','','','','Gift','Tặng quà',OccurredAt,
+                 ReceivedAt,'DeadLetter',0,NextAttemptAt,'','',0,0,0 FROM LiveInteractions""")
+            db.commit()
+        session_id=sessions[0]["id"]
+        history=admin.get(f"/live/sessions/{session_id}")
+        assert [x["kind"] for x in history["rows"]]==["Comment"] and history["failed"]==0
+        channel_id=res["channelId"]
+        credential=admin.post("/integrations/clients",{"channelId":channel_id,"name":"QA","scopes":["live.events.write"],"days":1})
+        route=f"/api/live/channels/{channel_id}"
+        advisor.request(route,"DELETE",expected=403)
+        admin.request(route,"DELETE",csrf=False,expected=400)
+        admin.request(route,"DELETE",expected=204)
+        admin.request(route,"DELETE",expected=204)
+        assert not admin.get("/live/channels") and not admin.get("/live/direct-status")["channels"]
+        assert admin.get("/live/sessions")[0]["channelName"]=="@kenh_thu"
+        assert admin.get(f"/live/sessions/{session_id}")["rows"]==history["rows"]
+        assert admin.get("/leads")["total"]==1
+        headers={"Authorization":"Bearer "+credential["token"],"X-Request-Time":str(int(time.time()))}
+        intake=qa.api.Client()
+        intake.get("/intake/live/channel",headers=headers,expected=401)
+        restored=admin.post("/live/channels",{"channelExternalId":"kenh_thu","username":"kenh_thu","displayName":"@kenh_thu"})
+        assert restored["id"]==channel_id
+        admin.put(f"/live/channels/{channel_id}",{"enabled":True})
+        intake.get("/intake/live/channel",headers=headers,expected=401)
         with closing(sqlite3.connect(folder / "data" / "dkhlx.db")) as db:
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-            assert db.execute("SELECT Enabled FROM IntegrationClients WHERE Id=?", (f"direct/{res['channelId']}",)).fetchone()[0] == 0
+            assert db.execute("SELECT Enabled FROM IntegrationClients WHERE Id=?", (credential["id"],)).fetchone()==(0,)
+            assert db.execute("SELECT COUNT(*) FROM LiveInteractions WHERE Kind='Gift'").fetchone()==(1,)
 
-        qa.api.check("Direct live connect creates channel, room session, contact & lead via Node pipe, and disconnects cleanly")
+        qa.api.check("LIVE lists only comments; deleting the connection revokes credentials and preserves session and lead history")
 
 
 def check_browser_connect(folder):
@@ -138,9 +169,18 @@ def check_browser_connect(folder):
 
         page.get_by_role("button", name="Ngắt", exact=True).first.click()
         expect(page.get_by_text("Chưa kết nối", exact=True).first).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Xóa kết nối", exact=True).click()
+        expect(page.get_by_role("button", name="Xóa kết nối", exact=True)).to_have_count(0)
+        room=page.get_by_role("button", name="7999000111222", exact=True)
+        expect(room).to_be_visible()
+        room.click()
+        expect(page.get_by_role("columnheader", name="Bình luận", exact=True)).to_be_visible()
+        expect(page.get_by_text("Học bằng B tự động học phí bao nhiêu?", exact=True)).to_be_visible()
+        expect(page.get_by_text("Tặng quà", exact=True)).to_have_count(0)
         assert not errors, errors
         browser.close()
-        qa.api.check("Live Edge: one-click connect/disconnect in TikTok LIVE UI without overflow or JS errors")
+        qa.api.check("Live Edge: connect, disconnect, remove the channel and reopen its comment history")
 
 
 if __name__ == "__main__":

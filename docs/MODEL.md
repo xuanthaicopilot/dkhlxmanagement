@@ -2,18 +2,45 @@
 
 Contacts 1:N Leads; Contacts 1:N Enrollments; Lead 0:1 Enrollment (unique LeadId); Partner 1:N Courses; Course 1:N Sessions and Enrollments. Enrollment N:1 versioned JourneyTemplate; its StudentSteps are snapshots of TemplateSteps. Enrollment 1:N DocumentChecks, Payments, Activities. Lead 1:N Activities; activity may also stand alone, but not simultaneously Lead and Enrollment. Users map to roles and optional portal contact/partner. Audit log holds actor/action/entity/id/time, not full PII snapshots.
 
-| Role | Scope |
+| Vai trò | Dữ liệu và quyền thao tác |
 |---|---|
-| Admin | all staff data, configuration, accounts, audit, finance, export/import |
-| Advisor | assigned leads and enrollments, visible contacts; read catalogs, no finance |
-| Coordinator | assigned enrollments and visible contacts; class/session management, no finance |
-| Finance | finance and limited enrollment/partner display fields; no lead, contact CRUD or audit |
-| Student | enrollments of linked ContactId, steps, checklist, class sessions, own tuition only |
-| Partner | linked active PartnerId, consent still active, handover Sent/Accepted; confirmation and accepted active journey updates; no referral or internal notes |
+| Admin · Quản trị | Xem và quản lý dữ liệu nhân viên, hồ sơ, tài khoản, đối tác và danh mục. Xem SĐT đầy đủ, đối chiếu CCCD, nhập/xuất dữ liệu, quản lý tài chính và xem nhật ký, sao lưu. |
+| Advisor · Tư vấn/CTV | Làm việc với Lead và học viên được giao, xem danh mục. SĐT được che trong danh sách, mở chi tiết Lead được giao để liên hệ. |
+| Coordinator · Điều phối | Theo dõi hồ sơ ghi danh được giao, cập nhật lớp và lịch đào tạo. SĐT được che trong danh sách và chi tiết ghi danh. |
+| Finance · Tài chính | Xem tên và thông tin ghi danh phục vụ thu phí. Quản lý thỏa thuận, ghi nhận thu/hoàn, đối soát quỹ và xuất sổ giao dịch. |
+| Student · Học viên | Xem hồ sơ cá nhân được liên kết, lộ trình, giấy tờ, lịch lớp và học phí của mình. |
+| Partner · Đối tác | Xem hồ sơ do đúng đơn vị tiếp nhận, đã bàn giao và còn đồng ý chia sẻ. Có quyền xác nhận tiếp nhận, cập nhật các bước đang thực hiện trong phạm vi hồ sơ. |
+
+CSV Lead và học viên dành cho Admin. CSV giao dịch dành cho Admin và Finance. Mỗi lần xuất CSV
+đều yêu cầu lý do và ghi tài khoản, thời điểm, loại dữ liệu và số dòng vào nhật ký. Kiểm tra trùng
+CCCD của Admin dùng mã đối chiếu có khóa. Nhân viên có thể chọn lại hồ sơ trong phạm vi được cấp
+khi phát hiện trùng, và Admin có thể xác nhận ngoại lệ cho hai người dùng chung số.
+
+### Phân quyền đào tạo và nhắc khách
+
+| Nghiệp vụ | Quyền |
+|---|---|
+| Tạo giáo viên, lập lịch, xem danh sách lớp và chấm giờ | Admin, Điều phối. Tư vấn được xem lịch lớp gắn với hồ sơ phụ trách. |
+| Đăng ký thi, ghi kết quả và bàn giao bằng | Admin hoặc Điều phối trong phạm vi hồ sơ. Admin được sửa mốc đã ký nhận. |
+| Checklist, bảo lưu, lộ trình | Admin, Tư vấn hoặc Điều phối theo quyền hồ sơ. Học viên và đối tác được cấp quyền chỉ thấy phần thông tin bàn giao tương ứng. |
+| Chia đợt học phí, đặt giá gốc và mức riêng CTV, phí thi lại | Admin/Tài chính. Tư vấn thấy giá mặc định hoặc giá riêng của mình. Giá gốc được chốt lúc lập hồ sơ khi có bảng giá. |
+| Nhắc khách bằng mẫu | Nhân viên được quyền trên hồ sơ lưu căn cứ tư vấn theo kênh và soạn nháp. Admin xác nhận chuyển bản nháp đến cổng gửi đã cấu hình. |
+| Phễu, chi phí LIVE và nhật ký nhắc việc | Admin/Tài chính xem báo cáo tiền. Admin chạy thử, lập công việc và xem nhật ký nhắc việc. |
+
+Số giờ học là số phút thực tế đã xác nhận, chia theo lý thuyết và thực hành.
+Mã QR ghi nhận có mặt cho tài khoản học viên đã liên kết. Nhân viên chốt phút học sau buổi.
+Checklist mặc định gồm CCCD, giấy khám sức khỏe và ảnh. Bằng hiện có là bắt buộc khi nâng hạng.
+Các mục giấy tờ chỉ lưu trạng thái. Phần lưu scan cần chính sách truy cập tệp, mã hóa và thời hạn xóa riêng.
+
+Đối soát CTV vẫn dựa trên sổ giao dịch và lịch sử phân công. Mức giá báo CTV là mức báo giá
+dịch vụ. Lịch trả hoa hồng CTV cần căn cứ thoả thuận của từng đơn vị.
 
 Design choices: no hard delete endpoints; closed enrollment restricts ordinary updates, admin can reopen. A phone is indexed but not unique; shared numbers require explicit admin acknowledgement. Use contact selection to create more leads. Payment ledger uses receipt/refund, prevents exceeding agreed total/refunding more than recipient net, GUID operation idempotency, no edit/delete. Do not treat accounting values as verified bank balances. Course counts all non-cancelled enrollments including completed. Template versions immutable, older steps retained. Progress = Done or Skipped / total steps, not statutory training-hour percentage.
 
-Known next steps: full change-diff audit, retention/deletion/anonymization workflow, field-level access review, MFA/SSO, automated reminders, bank webhook reconciliation, richer financial reports by period/partner, migration baseline, staff handoff of task ownership and scoped catalog permissions, real load tests. Internal staff have read access to catalogs and course schedule; restrict if required. Consent evidence currently a timestamp + text, not legally sufficient on its own. No sensitive documents or student images are stored by design.
+Các hạng mục còn lại gồm xem thay đổi trước/sau, quy trình lưu giữ và ẩn danh, MFA/SSO, nhắc lịch,
+đối soát qua webhook ngân hàng và kiểm thử tải. Ghi nhận đồng ý của nhân viên gồm thời điểm, kênh và
+căn cứ. Hồ sơ lịch sử phải có thời điểm và căn cứ để hiển thị cho đối tác. Hệ thống lưu trạng thái
+checklist giấy tờ.
 
 ## Bổ sung nghiệp vụ schema 3
 

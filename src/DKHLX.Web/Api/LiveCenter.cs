@@ -29,20 +29,21 @@ internal static class LiveCenter
         admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
             mode=LiveIntake.Sandbox(app.Configuration,app.Environment)?"Sandbox":LiveIntake.Open(app.Configuration,app.Environment)?"ApprovedImport":"Disabled",
-            sendingEnabled=false, pending=await db.LiveInteractions.CountAsync(x=>x.State=="Pending"),
-            failed=await db.LiveInteractions.CountAsync(x=>x.State=="DeadLetter"),
-            clients=await db.IntegrationClients.OrderByDescending(x=>x.CreatedAt).Take(100).Select(x=>new {x.Id,x.Name,x.LiveChannelId,x.Scopes,x.Enabled,x.CreatedAt,x.LastUsedAt,x.ExpiresAt}).ToListAsync() }));
+            sendingEnabled=false, pending=await db.LiveComments.CountAsync(x=>x.State=="Pending"),
+            failed=await db.LiveComments.CountAsync(x=>x.State=="DeadLetter"),
+            clients=await db.IntegrationClients.Where(x=>db.LiveChannels.Any(c=>c.Id==x.LiveChannelId && c.ArchivedAt==null)).OrderByDescending(x=>x.CreatedAt).Take(100).Select(x=>new {x.Id,x.Name,x.LiveChannelId,x.Scopes,x.Enabled,x.CreatedAt,x.LastUsedAt,x.ExpiresAt}).ToListAsync() }));
         admin.MapPost("/integrations/clients",async(ClientInput input,AppDb db,ClaimsPrincipal user)=>{
-            Need(await db.LiveChannels.AnyAsync(x=>x.Id==input.ChannelId),"Chọn kênh đã đăng ký.");
+            await using var tx=await db.Database.BeginTransactionAsync();
+            Need(await db.LiveChannels.AnyAsync(x=>x.Id==input.ChannelId && x.ArchivedAt==null),"Chọn kênh đã đăng ký.");
             Need(input.Days is >0 and <=365 && input.Scopes is { Length: >0 and <=3 },"Scope hoặc thời hạn không hợp lệ.");
             var scopes=input.Scopes.Select(x=>Choice(x,[LiveIntake.LiveScope,LiveIntake.MessageScope,LiveIntake.StatusScope])).Distinct();
             var client=new IntegrationClient {Id=Guid.NewGuid().ToString("N"),LiveChannelId=input.ChannelId,Name=Required(input.Name,120),
                 Scopes=string.Join(" ",scopes),ExpiresAt=DateTime.UtcNow.AddDays(input.Days)};
             var token=Rotate(client); db.IntegrationClients.Add(client); Audit(db,UserId(user),"Issue","IntegrationClient",client.Id);
-            await db.SaveChangesAsync(); return Results.Ok(new {client.Id,token});
+            await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new {client.Id,token});
         });
         admin.MapPost("/integrations/clients/{id}/{action}",async(string id,string action,AppDb db,ClaimsPrincipal user)=>{
-            var client=await db.IntegrationClients.FindAsync(id); if(client==null)return Results.NotFound();
+            var client=await db.IntegrationClients.SingleOrDefaultAsync(x=>x.Id==id && db.LiveChannels.Any(c=>c.Id==x.LiveChannelId && c.ArchivedAt==null)); if(client==null)return Results.NotFound();
             string? token=null;
             if(action=="revoke")client.Enabled=false;
             else if(action=="rotate" && client.Enabled && client.ExpiresAt>DateTime.UtcNow)token=Rotate(client);
@@ -60,29 +61,61 @@ internal static class LiveCenter
             db.SocialIdentities.Add(identity);Audit(db,UserId(u),"VerifyLiveIdentity","Contact",input.ContactId);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{identity.Id});
         });
-        admin.MapGet("/live/channels",async(AppDb db)=>await db.LiveChannels.OrderBy(x=>x.Id).Select(x=>new {x.Id,x.DisplayName,x.Username,x.ChannelExternalId,x.Enabled,x.LastReceivedAt}).ToListAsync());
+        admin.MapGet("/live/channels",async(AppDb db)=>await db.LiveChannels.Where(x=>x.ArchivedAt==null)
+            .OrderBy(x=>x.Id).Select(x=>new {x.Id,x.DisplayName,x.Username,x.ChannelExternalId,x.Enabled,x.LastReceivedAt}).ToListAsync());
         admin.MapPost("/live/channels",async(ChannelInput input,AppDb db,ClaimsPrincipal user)=>{
-            var channel=new LiveChannel {ChannelExternalId=Required(input.ChannelExternalId,160),Username=Required(input.Username,100),DisplayName=Required(input.DisplayName,160)};
-            db.LiveChannels.Add(channel);Audit(db,UserId(user),"Create","LiveChannel",channel.ChannelExternalId);
-            await db.SaveChangesAsync();return Results.Ok(new {channel.Id});
+            var externalId=Required(input.ChannelExternalId,160);
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var channel=await db.LiveChannels.SingleOrDefaultAsync(x=>x.ChannelExternalId==externalId);
+            if(channel!=null && channel.ArchivedAt==null)return Results.Conflict();
+            var action=channel==null?"Create":"Restore";
+            if(channel==null){
+                channel=new LiveChannel {ChannelExternalId=externalId};
+                db.LiveChannels.Add(channel);
+            }
+            channel.Username=Required(input.Username,100);
+            channel.DisplayName=Required(input.DisplayName,160);
+            channel.ArchivedAt=null;
+            Audit(db,UserId(user),action,"LiveChannel",externalId);
+            await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new {channel.Id});
         });
         admin.MapPut("/live/channels/{id:int}",async(int id,SwitchInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
-            var c=await db.LiveChannels.FindAsync(id);if(c==null)return Results.NotFound();c.Enabled=input.Enabled;
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var c=await db.LiveChannels.SingleOrDefaultAsync(x=>x.Id==id && x.ArchivedAt==null);
+            if(c==null)return Results.NotFound();c.Enabled=input.Enabled;
             if(!input.Enabled)await direct.DisconnectAsync(c.Username);
-            Audit(db,UserId(user),input.Enabled?"StartIntake":"StopIntake","LiveChannel",id);await db.SaveChangesAsync();return Results.Ok();
+            Audit(db,UserId(user),input.Enabled?"StartIntake":"StopIntake","LiveChannel",id);
+            await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
+        });
+        admin.MapDelete("/live/channels/{id:int}",async(int id,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var channel=await db.LiveChannels.FindAsync(id);
+            if(channel==null)return Results.NotFound();
+            if(channel.ArchivedAt!=null)return Results.NoContent();
+            await direct.RemoveChannelAsync(id);
+            channel.Enabled=false;
+            channel.ArchivedAt=DateTime.UtcNow;
+            await db.IntegrationClients.Where(x=>x.LiveChannelId==id && x.Enabled)
+                .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
+            Audit(db,UserId(user),"ArchiveConnection","LiveChannel",id);
+            await db.SaveChangesAsync();await tx.CommitAsync();return Results.NoContent();
         });
         admin.MapGet("/live/direct-status",(DirectLiveService direct)=>Results.Ok(direct.GetSnapshot()));
         admin.MapPost("/live/connect",async(DirectConnectInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
             if(!LiveIntake.Open(app.Configuration,app.Environment))
                 return Results.Json(new { error = "Chức năng thu thập TikTok LIVE đang tắt (Live:Mode chưa bật Sandbox hoặc ApprovedImport)." }, statusCode: 503);
             var handle=DirectLiveService.NormalizeHandle(input.UniqueId);
-            var channel=await db.LiveChannels.FirstOrDefaultAsync(x=>x.Username.ToLower()==handle || x.ChannelExternalId.ToLower()==handle);
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var channel=await db.LiveChannels.Where(x=>x.Username.ToLower()==handle || x.ChannelExternalId.ToLower()==handle)
+                .OrderBy(x=>x.ArchivedAt!=null).ThenBy(x=>x.Id).FirstOrDefaultAsync();
             if(channel==null){
                 channel=new LiveChannel {ChannelExternalId=handle,Username=handle,DisplayName="@"+handle,Enabled=true};
                 db.LiveChannels.Add(channel);
                 await db.SaveChangesAsync();
                 Audit(db,UserId(user),"Create","LiveChannel",channel.ChannelExternalId);
-            }else if(!channel.Enabled){
+            }else{
+                if(channel.ArchivedAt!=null)Audit(db,UserId(user),"Restore","LiveChannel",channel.Id);
+                channel.ArchivedAt=null;
                 channel.Enabled=true;
             }
             var clientId="direct/"+channel.Id;
@@ -91,7 +124,9 @@ internal static class LiveCenter
             }
             Audit(db,UserId(user),"DirectConnect","LiveChannel",channel.Id);
             await db.SaveChangesAsync();
-            var state=await direct.ConnectAsync(channel.Id,handle);
+            DirectChannelState state;
+            try { state=await direct.ConnectAsync(channel.Id,handle); }
+            finally { await tx.CommitAsync(); }
             return Results.Ok(new { channelId=channel.Id, uniqueId=state.UniqueId, status=state.Status, roomId=state.RoomId });
         });
         admin.MapPost("/live/disconnect",async(DirectDisconnectInput? input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
@@ -103,7 +138,7 @@ internal static class LiveCenter
         admin.MapPost("/live/import",async(LiveImportInput input,AppDb db,ClaimsPrincipal user)=>{
             if(!LiveIntake.Open(app.Configuration,app.Environment))return Results.StatusCode(503);
             await using var tx=await db.Database.BeginTransactionAsync();
-            var ch=await db.LiveChannels.SingleOrDefaultAsync(x=>x.Id==input.ClientChannelId && x.Enabled);
+            var ch=await db.LiveChannels.SingleOrDefaultAsync(x=>x.Id==input.ClientChannelId && x.Enabled && x.ArchivedAt==null);
             if(ch==null)return Results.NotFound();
             var internalId="import/"+ch.Id;
             var client=await db.IntegrationClients.FindAsync(internalId);
@@ -121,21 +156,21 @@ internal static class LiveCenter
             return Results.Ok(new {session.Id,result});
         });
         admin.MapGet("/live/sessions",async(AppDb db,int? page)=>await db.LiveSessions.OrderByDescending(x=>x.StartedAt).ThenByDescending(x=>x.Id)
-            .Skip((Math.Clamp(page??1,1,100000)-1)*30).Take(30).Select(s=>new{s.Id,s.LiveChannelId,s.ExternalRoomId,s.StartedAt,s.EndedAt,
-                comments=db.LiveInteractions.Count(x=>x.LiveSessionId==s.Id && x.Kind=="Comment"),
-                contacts=db.LiveInteractions.Where(x=>x.LiveSessionId==s.Id && x.ContactId!=null).Select(x=>x.ContactId).Distinct().Count(),
-                newLeads=db.LiveInteractions.Count(x=>x.LiveSessionId==s.Id && x.CreatedLead)}).ToListAsync());
+            .Skip((Math.Clamp(page??1,1,100000)-1)*30).Take(30).Select(s=>new{s.Id,s.LiveChannelId,channelName=db.LiveChannels.Where(c=>c.Id==s.LiveChannelId).Select(c=>c.DisplayName).FirstOrDefault(),s.ExternalRoomId,s.StartedAt,s.EndedAt,
+                comments=db.LiveComments.Count(x=>x.LiveSessionId==s.Id),
+                contacts=db.LiveComments.Where(x=>x.LiveSessionId==s.Id && x.ContactId!=null).Select(x=>x.ContactId).Distinct().Count(),
+                newLeads=db.LiveComments.Count(x=>x.LiveSessionId==s.Id && x.CreatedLead)}).ToListAsync());
         admin.MapGet("/live/sessions/{id:int}",async(int id,int? page,AppDb db)=>{
             var s=await db.LiveSessions.FindAsync(id);if(s==null)return Results.NotFound();
-            var q=db.LiveInteractions.Where(x=>x.LiveSessionId==id);
+            var q=db.LiveComments.Where(x=>x.LiveSessionId==id);
             return Results.Ok(new {session=s,gaps=await db.LiveGaps.Where(x=>x.LiveSessionId==id).OrderByDescending(x=>x.StartedAt).Take(30).Select(x=>new{x.StartedAt,x.EndedAt}).ToListAsync(),comments=await q.CountAsync(x=>x.Kind=="Comment"),pending=await q.CountAsync(x=>x.State=="Pending"),
                 failed=await q.CountAsync(x=>x.State=="DeadLetter"),rows=await q.OrderByDescending(x=>x.OccurredAt).ThenByDescending(x=>x.Id)
                 .Skip((Math.Clamp(page??1,1,100000)-1)*50).Take(50).Select(x=>new{x.Id,x.OccurredAt,x.Content,x.DisplayName,x.State,x.Reason,x.LeadId,x.Answered,x.Kind,x.ErrorCode}).ToListAsync()});
         });
-        admin.MapGet("/live/sessions/{id:int}/leads",async(int id,AppDb db,int? page)=>await db.Leads.Where(l=>db.LiveInteractions.Any(x=>x.LiveSessionId==id && x.LeadId==l.Id))
+        admin.MapGet("/live/sessions/{id:int}/leads",async(int id,AppDb db,int? page)=>await db.Leads.Where(l=>db.LiveComments.Any(x=>x.LiveSessionId==id && x.LeadId==l.Id))
             .OrderBy(l=>l.Id).Skip((Math.Clamp(page??1,1,100000)-1)*100).Take(100).Select(l=>new{l.Id,l.Contact.Name,l.Service,l.Score,l.Grade}).ToListAsync());
         admin.MapPost("/live/interactions/{id:long}/{action}",async(long id,string action,AppDb db,ClaimsPrincipal user)=>{
-            var ev=await db.LiveInteractions.FindAsync(id);if(ev==null)return Results.NotFound();
+            var ev=await db.LiveComments.SingleOrDefaultAsync(x=>x.Id==id);if(ev==null)return Results.NotFound();
             if(action=="answered")ev.Answered=true;
             else if(action=="retry" && ev.State=="DeadLetter"){ev.State="Pending";ev.NextAttemptAt=DateTime.UtcNow;ev.Attempts=0;}
             else return Results.BadRequest();
@@ -145,7 +180,7 @@ internal static class LiveCenter
     }
     private static async Task<IResult> Analytics(AppDb db,int? channel,int? session,string? service,string? owner)
     {
-        var events=from ev in db.LiveInteractions join s in db.LiveSessions on ev.LiveSessionId equals s.Id
+        var events=from ev in db.LiveComments join s in db.LiveSessions on ev.LiveSessionId equals s.Id
             where (!channel.HasValue || s.LiveChannelId==channel) && (!session.HasValue || s.Id==session) select ev;
         if(!string.IsNullOrEmpty(service) || !string.IsNullOrEmpty(owner))
             events=events.Where(x=>db.Leads.Any(l=>l.Id==x.LeadId && (service==null || l.Service==service) && (owner==null || l.OwnerId==owner)));

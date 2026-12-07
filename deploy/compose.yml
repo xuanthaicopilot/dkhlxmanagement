@@ -12,6 +12,13 @@ services:
       Intake__Token: ${INTAKE_TOKEN:-}
       Live__Mode: ${LIVE_MODE:-Disabled}
       Live__OwnerUsername: ${LIVE_OWNER:-}
+      Backup__Directory: ${BACKUP_DIRECTORY:-}
+      Backup__HourVietnam: ${BACKUP_HOUR_VIETNAM:-2}
+      Privacy__CccdKey: ${CCCD_KEY:-}
+      OfficeAutomation__Enabled: ${OFFICE_AUTOMATION_ENABLED:-false}
+      Notices__Enabled: ${NOTICES_ENABLED:-false}
+      Notices__RelayUrl: ${NOTICES_RELAY_URL:-}
+      Notices__RelayToken: ${NOTICES_RELAY_TOKEN:-}
       Intake__OwnerUsername: ${INTAKE_OWNER:-admin}
       Proxy__TrustedIp: ${TRUSTED_PROXY_IP:-}
       GoogleCalendar__ClientId: ${GOOGLE_CLIENT_ID:-}

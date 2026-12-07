@@ -8,23 +8,29 @@ All staff and portal routes use ASP.NET Identity cookie plus `X-CSRF-TOKEN` for 
 |---|---|
 | GET /me, /meta | identity and enum data |
 | GET/POST /leads; GET/PUT /leads/{id} | leads, pagination, update version |
-| GET /contacts; PUT /contacts/{id} | visible contacts, admin edits |
+| GET /contacts; GET/PUT /contacts/{id}; POST /contacts/check-identity | danh sách theo phạm vi, Admin xem/sửa hồ sơ gốc và kiểm tra trùng CCCD khi đã đặt khóa |
 | GET/POST /enrollments; GET/PUT /enrollments/{id} | enrollments |
 | PUT /enrollments/{id}/steps/{stepId} | step status/due/notes and concurrency |
 | POST/PUT /enrollments/{id}/documents[/{docId}] | checklist, no uploads |
 | GET/POST/PUT /partners, /courses, /sessions | catalogs and schedule by permission |
 | GET/POST /templates | immutable template versioning |
 | GET/POST /activities; PUT /activities/{id} | follow-up/task log |
-| GET /finance; GET /finance/{id}; PUT /finance/{id}/fees; POST /finance/payments | finance/admin only |
+| GET /finance; GET /finance/{id}; PUT /finance/{id}/fees; POST /finance/payments | Admin/Tài chính, tổng hợp trên tập đã lọc, hạn thu và giao dịch |
+| GET /finance/partners, /finance/reconciliation | đối tác dùng trong bộ lọc và tổng thu/hoàn theo ngày giao dịch, phương thức |
 | GET /portal/enrollments[/{id}] | student or partner scoped |
 | PUT /portal/enrollments/{id}/handover, /steps/{stepId} | partner scoped updates |
 | GET/POST /admin/users; POST /admin/users/{id}/disable, /enable, /reset-password | account admin |
-| GET /dashboard, /admin/audit | reporting |
+| GET /dashboard, /admin/audit, /admin/backups/status | tổng quan, nhật ký và trạng thái sao lưu cho Admin |
 | POST /reports/import-leads | admin, dryRun true then false |
-| GET /reports/leads.csv, /reports/enrollments.csv, /finance/payments.csv | export |
+| POST /reports/leads.csv, /reports/enrollments.csv, /finance/payments.csv | xuất CSV, bắt buộc `reason` trong JSON và ghi nhật ký xuất |
 | GET /calendar/export.ics; POST /calendar/publish | calendar |
 
 Use current `version` GUID from GET when modifying concurrent records. HTTP 400 business validation, 401 auth, 403 role, 404 scope/missing, 409 conflict. Reload on conflicts. Money integer VND; UTC ISO date input, UI shows Vietnam UTC+7.
+
+Với hồ sơ đồng ý xử lý dữ liệu, yêu cầu nhập `consentEvidence`, `consentChannel` và `consentAt`.
+API thu hoặc hoàn tiền mới yêu cầu `method` là `Cash` hoặc `Bank`. Bộ lọc ngày của `/finance`
+áp dụng theo ngày ghi danh và công nợ tính đến hiện tại. `/finance/reconciliation` và CSV giao dịch
+dùng ngày hạch toán theo giờ Việt Nam.
 
 ## WordPress intake
 
@@ -65,7 +71,7 @@ Tất cả thao tác ghi tiếp tục sử dụng cookie Identity và antiforger
 | Phương thức và đường dẫn | Scope và hành vi |
 |---|---|
 | POST /api/intake/live/sessions | live.events.write. Mở hoặc lấy phiên theo Room ID và thời điểm bắt đầu. |
-| POST /api/intake/live/interactions/batch | live.events.write. Nhận tối đa 100 sự kiện trong mỗi lô. Trả accepted và duplicates khi đã ghi bền vững. |
+| POST /api/intake/live/interactions/batch | live.events.write. Nhận tối đa 100 sự kiện trong mỗi lô. Trả accepted, duplicates và ignored khi lô có sự kiện ngoài bình luận. |
 | POST /api/intake/live/sessions/{id}/end | live.events.write. Nhận endedAt, bảo toàn sự kiện đến trễ có timestamp trong phiên. |
 | POST /api/intake/live/sessions/{id}/gaps | live.events.write. Nhận externalId, startedAt và endedAt của gián đoạn đã quan sát được. |
 | POST /api/intake/messaging/events | messaging.events.write. Chỉ nhận vào hội thoại đã liên kết thủ công bằng bằng chứng. |
@@ -79,9 +85,11 @@ Ví dụ một lô cho Sandbox local
 {"sessionId":1,"events":[{"sourceEventId":"sample-01","externalUserId":"9876543210123456789","username":"qa_user","displayName":"Khách thử","kind":"Comment","content":"Học bằng A1 bao nhiêu tiền?","occurredAt":"2026-12-06T09:30:00Z","origin":"QA"}]}
 ```
 
-Tạo phiên trước bằng externalRoomId và startedAt. Dùng mốc UTC thật của phiên và payload đã được phép trong ApprovedImport, với origin Authorized. Các loại nhận gồm Comment, Follow, Share, Like, Gift, Join. API tin đến nhận externalConversationId, provider, externalMessageId, content, occurredAt và origin. TikTok LIVE ID và ID hội thoại thuộc các phạm vi riêng.
+Tạo phiên trước bằng externalRoomId và startedAt. Dùng mốc UTC thật của phiên và payload đã được phép trong ApprovedImport, với origin Authorized. Chỉ Comment được lưu trong luồng LIVE. Các sự kiện Follow, Share, Like, Gift và Join được bỏ qua, kể cả khi gửi chung lô với bình luận. API tin đến nhận externalConversationId, provider, externalMessageId, content, occurredAt và origin. TikTok LIVE ID và ID hội thoại thuộc các phạm vi riêng.
 
 ### Giao diện nhân viên
+
+- `DELETE /api/live/channels/{id}` dành cho Admin. Lệnh ngắt luồng trực tiếp, thu hồi credential của kênh và ẩn kênh khỏi danh sách quản lý. Phiên, bình luận và Lead cũ vẫn giữ liên kết với kênh. Kết nối lại bằng username sẽ dùng lại hồ sơ kênh và credential đã thu hồi cần được cấp mới.
 
 - Quản trị quản lý /api/live/channels, /api/live/sessions, /api/live/analytics, /api/live/import, /api/live/identities, /api/integrations/status, /api/integrations/clients và /api/automations. Kết quả cấp/đổi credential là lần duy nhất trả khóa gốc.
 - Tư vấn viên có quyền Lead mới truy cập /api/leads/{id}/care, /api/leads/{id}/interactions và /api/conversations. Timeline Contact lọc theo quyền trên từng Lead. Danh sách phiên LIVE toàn kênh dành cho Admin.
@@ -92,3 +100,21 @@ Tạo phiên trước bằng externalRoomId và startedAt. Dùng mốc UTC thậ
 ### Kiểm tra kênh cho launcher theo username
 
 GET /api/intake/live/channel dùng cùng credential live.events.write và header thời gian như các endpoint LIVE khác. Chỉ trả id và username của kênh gắn với credential còn hiệu lực. Launcher so sánh username trước khi kết nối nguồn LIVE để tránh dùng credential của kênh khác.
+
+## Nghiệp vụ đào tạo
+
+| Nhóm API dưới `/api` | Quyền và chức năng |
+|---|---|
+| `/instructors`, `/sessions/{id}/attendance`, `/sessions/{id}/attendance-code` | Admin/Điều phối quản lý giáo viên, chấm buổi học và tạo mã ngắn hạn. |
+| `POST /portal/attendance` | Học viên đã xác thực và có đúng một ghi danh đang học của lớp. Mã chỉ có hiệu lực đến tối đa 10 phút. |
+| `/exam-rounds`, `/exam-rounds/{id}/attempts`, `/exam-attempts/{id}`, `PUT /enrollments/{id}/license` | Admin/Điều phối quản lý thi, thi lại và bàn giao theo quyền dữ liệu. |
+| `/enrollments/{id}/documents/standard`, `/enrollments/{id}/training`, `/enrollments/{id}/leave` | Nhân viên trong phạm vi hồ sơ quản lý giấy tờ, xem đào tạo và bảo lưu. Lớp chọn lúc ghi danh là lớp dự kiến. |
+| `/pricing`, `/pricing/quotes`, `/finance/{id}/details`, `/finance/{id}/installments` | Admin/Tài chính quản lý giá và chia đợt. Tư vấn/Điều phối được xem giá báo áp dụng. |
+| `/notices/{scope}/{id}`, `/notices/{scope}/{id}/permission`, `POST /notices`, `/notices/{id}/send` | Nhân viên xem, lưu quyền theo kênh và soạn theo phạm vi. Admin gửi khi đã cấu hình cổng. |
+| `/reports/funnel`, `/reports/live-finance`, `/reports/live-finance/{id}` | Admin/Tài chính xem báo cáo và nhập chi phí phiên LIVE. |
+| `/office-automation`, `/office-automation/run` | Admin thử điều kiện hoặc tạo việc, xem lịch sử. |
+| `/search`, `/admin/audit` | Tìm hồ sơ theo quyền. Admin lọc nhật ký theo ngày, hành động và đối tượng. |
+
+Thu/hoàn phí thi lại dùng `ExamReceipt`/`ExamRefund`, có `examAttemptId` của đúng ghi danh.
+Các đợt học phí có ngày tăng dần, tổng bằng học phí thỏa thuận. Hệ thống phân bổ số thu ròng theo thứ tự
+đến hạn. Các bộ lọc `partnerId`, `service`, `docs` và `sort` của danh sách học viên chạy trước phân trang.
