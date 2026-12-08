@@ -1,5 +1,7 @@
 # V2.0 RC — QA and limitations
 
+Hồ sơ V3.0 ghi bằng chứng kiểm thử trên dữ liệu giả, theo từng ID trong blueprint. [Đường cơ sở](v3/BASELINE.md) · [Ma trận 64 kịch bản](v3/QA-TRACEABILITY.md)
+
 ## Executed in authoring environment
 
 | Test | Result |

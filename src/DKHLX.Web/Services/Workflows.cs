@@ -157,12 +157,12 @@ internal static class Workflows
         return owners.Count == 1 ? owners[0] : "";
     }
 
-    internal static async Task SyncTuitionWork(AppDb db, Enrollment enrollment, long tuitionNet, string actor)
+    internal static async Task SyncTuitionWork(AppDb db, Enrollment enrollment, long tuitionNet, string actor, long? adjustedTuition = null)
     {
         if (enrollment.Status == "Cancelled") return;
         var key = $"tuition-follow-up:{enrollment.Id}";
         var open = await db.Activities.FirstOrDefaultAsync(x => x.SourceKey == key && !x.Done);
-        if (tuitionNet >= enrollment.TuitionAgreed)
+        if (tuitionNet >= (adjustedTuition ?? enrollment.TuitionAgreed))
         {
             if (open == null) return;
             Close(open, actor, "Completed", "Sổ học phí đã đủ theo thỏa thuận");

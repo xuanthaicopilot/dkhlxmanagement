@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace DKHLX.Web.Data;
-public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
+public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
 {
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
@@ -111,6 +111,7 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
         b.Entity<LiveSessionCost>().HasKey(x => x.LiveSessionId);
         b.Entity<OfficeAutomationRun>().HasIndex(x => x.Key).IsUnique();
         b.Entity<CustomerNotice>().HasIndex(x => new { x.ContactId, x.CreatedAt });
+        ConfigureV3(b);
         // Deliberately no delete API; preserve references and financial history.
     }
 }

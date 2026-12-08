@@ -1,5 +1,7 @@
 # DKHLX Student Manager V2.0 — Release Candidate
 
+Nhánh phát triển DKHLX Management V3.0 dùng chung project và SQLite của V2.x. Trạng thái triển khai, các cờ và kết quả trên dữ liệu giả được ghi trong hồ sơ V3. [Ghi chú bản phát triển](docs/v3/RELEASE-NOTES.md) · [Ma trận QA](docs/v3/QA-TRACEABILITY.md)
+
 Ứng dụng độc lập quản lý Lead, hồ sơ ghi danh, lộ trình, lớp học, tài chính cơ bản, cổng học viên và đối tác cho dangkyhoclaixe.vn. Không yêu cầu Dynamics 365, Dataverse, AI API hay plugin WordPress. **Đây là mã nguồn RC, chưa phải bản production đã nghiệm thu.**
 
 ## 1. Chạy thử trên Windows

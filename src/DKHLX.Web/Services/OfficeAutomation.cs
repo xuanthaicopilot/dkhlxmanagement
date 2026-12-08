@@ -4,9 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DKHLX.Web.Services;
 
-internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguration configuration,ILogger<OfficeAutomation> logger) : BackgroundService
+internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguration configuration,V3Features v3,ILogger<OfficeAutomation> logger) : BackgroundService
 {
     internal static readonly string[] Triggers = ["OverdueTuition","MissingDocuments","UpcomingExam"];
+    internal static readonly string[] V3Triggers = ["UpcomingCourse", "BlockedStep"];
     private sealed class Candidate
     {
         public int EnrollmentId { get; init; }
@@ -23,7 +24,7 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
         {
             await using var scope=scopes.CreateAsyncScope();
             var db=scope.ServiceProvider.GetRequiredService<AppDb>();
-            foreach(var trigger in Triggers)
+            foreach(var trigger in v3.Enabled("Operations") ? Triggers.Concat(V3Triggers) : Triggers)
             {
                 try { await Run(db,trigger,false,"system",stop); }
                 catch(Exception ex) when(!stop.IsCancellationRequested)
@@ -62,6 +63,12 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
                 join e in active on attempt.EnrollmentId equals e.Id
                 where attempt.Result=="Registered" && attempt.Round.StartsAt>=now && attempt.Round.StartsAt<=now.AddDays(3)
                 select new Candidate {EnrollmentId=e.Id,Owner=e.OwnerId,Key="exam:"+attempt.Id,DueAt=attempt.Round.StartsAt},
+            "UpcomingCourse" => active.Where(e=>e.Course!=null && e.Course.Active && e.Course.StartAt>=now && e.Course.StartAt<=now.AddDays(3)
+                && !db.V3CoursePolicies.Any(p=>p.CourseId==e.CourseId&&p.State=="Cancelled"))
+                .Select(e=>new Candidate { EnrollmentId=e.Id, Owner=e.OwnerId, Key="course:"+e.Id+":"+e.CourseId, DueAt=e.Course!.StartAt }),
+            "BlockedStep" => from step in db.StudentSteps join e in active on step.EnrollmentId equals e.Id
+                where step.Status=="Blocked" && step.DueAt<=now
+                select new Candidate { EnrollmentId=e.Id, Owner=e.OwnerId, Key="blocked:"+step.Id+":"+dayKey, DueAt=step.DueAt },
             _ => throw new RuleException("Chọn điều kiện tự động hóa.")
         };
         var rows=await candidates.Where(c=>!db.OfficeAutomationRuns.Any(x=>x.Key==c.Key))
@@ -71,7 +78,7 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
         foreach(var row in rows)
         {
             var docKey=$"document-checklist:{row.EnrollmentId}";
-            var noTask=trigger!="UpcomingExam" && await db.Activities.AnyAsync(x=>x.EnrollmentId==row.EnrollmentId&&!x.Done&&
+            var noTask=(trigger is "MissingDocuments" or "OverdueTuition") && await db.Activities.AnyAsync(x=>x.EnrollmentId==row.EnrollmentId&&!x.Done&&
                 (trigger=="MissingDocuments"?x.SourceKey==docKey:x.SourceKey!=null&&x.SourceKey.StartsWith("office:tuition:")),cancellationToken);
             if(!noTask)
             {
@@ -79,6 +86,8 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
                 {
                     "MissingDocuments"=>("Document","Bổ sung giấy tờ bắt buộc"),
                     "OverdueTuition"=>("Finance","Đối soát học phí quá hạn"),
+                    "UpcomingCourse"=>("Training","Nhắc lịch khai giảng"),
+                    "BlockedStep"=>("Training","Xử lý bước lộ trình đang vướng"),
                     _=>("Exam","Nhắc lịch thi trong 3 ngày tới")
                 };
                 var workKey=trigger=="MissingDocuments"?docKey:"office:"+row.Key;

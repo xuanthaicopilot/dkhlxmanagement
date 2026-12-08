@@ -15,7 +15,7 @@ import uuid
 import smoke_api as api
 
 WEB = api.ROOT / "src" / "DKHLX.Web"
-APP = ["dotnet", str(WEB / "bin" / "Release" / "net10.0" / "DKHLX.Web.dll")]
+APP = ["dotnet", os.getenv("DKHLX_TEST_DLL") or str(WEB / "bin" / "Release" / "net10.0" / "DKHLX.Web.dll")]
 
 
 @contextmanager

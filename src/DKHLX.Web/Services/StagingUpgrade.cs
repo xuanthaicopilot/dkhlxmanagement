@@ -40,7 +40,9 @@ internal static class StagingUpgrade
             version = Convert.ToInt32(command.ExecuteScalar());
             if (version is <2 or >DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
                 throw new InvalidOperationException("Unrecognized source schema for staging upgrade.");
-            if (version < DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
+            if (version >= DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
+                return;
+            if (version < DKHLX.Web.Domain.SchemaInfo.LegacyVersion)
             {
                 command.CommandText = "PRAGMA journal_mode=DELETE";
                 if (!string.Equals(command.ExecuteScalar()?.ToString(), "delete", StringComparison.OrdinalIgnoreCase))

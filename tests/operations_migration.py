@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import hashlib
 import json
+import os
 import shutil
 import uuid
 import sqlite3
@@ -203,6 +204,15 @@ def rehearse(folder, legacy, web):
     with qa.server(appdir):
         assert login().get("/reports/attribution")["total"] == 1
     print("PASS: schema 2 through 7 migrations and restores preserve ledger data.")
+    if os.environ.get("DKHLX_V3_TEST_DLL"):
+        checkpoint(database)
+        with patch.object(qa, "APP", ["dotnet", os.environ["DKHLX_V3_TEST_DLL"]]):
+            qa.backup_command(env, "migrate-v3", folder / "schema-7-final.db", "--confirm-offline")
+            verify(database, 8)
+            verify(folder / "schema-7-final.db", 7)
+            with qa.server(appdir):
+                assert login().get(f"/finance/{enrollment}")["payments"][0]["amount"] == 400000
+        print("QA-M01 PASS: historical schema 2 through schema 8, separate snapshots and preserved ledger.")
 
 
 if __name__=="__main__":

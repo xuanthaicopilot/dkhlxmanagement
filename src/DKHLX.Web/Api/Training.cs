@@ -19,18 +19,27 @@ public static partial class Management
 
     private static async Task AddStandardDocuments(AppDb db, Enrollment enrollment)
     {
+        if (await V3.SchemaAvailable(db) && await db.V3DocumentStates.AnyAsync(s => s.TemplateId != null
+            && db.Documents.Any(d => d.Id == s.DocumentId && d.EnrollmentId == enrollment.Id))) return;
         var codes = await db.Documents.Where(x => x.EnrollmentId == enrollment.Id).Select(x => x.Code).ToListAsync();
         foreach (var (code, title, required) in StandardDocuments.Where(x => !codes.Contains(x.Code)))
             db.Documents.Add(new DocumentCheck { EnrollmentId = enrollment.Id, Code = code, Title = title,
                 Required = required || code == "license" && enrollment.Service == "Nâng hạng" });
     }
 
-    private static async Task RequireDocuments(AppDb db, int enrollmentId)
+    internal static async Task RequireDocuments(AppDb db, int enrollmentId)
     {
         Need(await db.Documents.AnyAsync(d => d.EnrollmentId == enrollmentId && d.Required),
             "Khởi tạo checklist chuẩn trước khi xếp lớp hoặc đăng ký thi.");
         Need(!await db.Documents.AnyAsync(d => d.EnrollmentId == enrollmentId && d.Required && !d.Complete),
             "Hoàn thiện giấy tờ bắt buộc trước khi xếp lớp hoặc đăng ký thi.");
+        if (await V3.SchemaAvailable(db))
+        {
+            var today = LocalDay;
+            Need(!await db.V3DocumentStates.AnyAsync(s => s.ExpiresOn < today
+                && db.Documents.Any(d => d.Id == s.DocumentId && d.EnrollmentId == enrollmentId && d.Required)),
+                "Giấy tờ bắt buộc đã hết hạn.");
+        }
     }
 
     private record InstructorInput(string? Name, string? Specialty, bool Active);
@@ -175,6 +184,7 @@ public static partial class Management
         await using var tx = await db.Database.BeginTransactionAsync();
         var round = id.HasValue ? await db.ExamRounds.FindAsync(id.Value) : new ExamRound();
         if (round == null) return Results.NotFound();
+        if (id.HasValue && await V3.SchemaAvailable(db) && await db.V3ExamPolicies.AnyAsync(x => x.RoundId == id)) return Results.Conflict(new { error = "Quản lý đợt sát hạch này trong V3." });
         var service = Choice(input.Service, ServiceCodes);
         var startsAt = Utc(input.StartsAt);
         Need(startsAt.Year >= 2000, "Nhập lịch thi hợp lệ.");
@@ -213,6 +223,7 @@ public static partial class Management
         var round = await db.ExamRounds.FindAsync(id);
         var enrollment = await Enrollments(db, user).SingleOrDefaultAsync(x => x.Id == input.EnrollmentId);
         if (round == null || enrollment == null) return Results.NotFound();
+        if (await V3.SchemaAvailable(db) && await db.V3ExamPolicies.AnyAsync(x => x.RoundId == id)) return Results.Conflict(new { error = "Đăng ký đợt sát hạch này trong V3." });
         Need(enrollment.Status is "Pending" or "Active", "Hồ sơ đã đóng.");
         Need(enrollment.LeaveUntil == null || enrollment.LeaveUntil < DateOnly.FromDateTime(round.StartsAt.AddHours(7)), "Hồ sơ bảo lưu đến ngày thi.");
         Need(round.StartsAt >= Now, "Đợt thi đã bắt đầu.");
@@ -238,6 +249,8 @@ public static partial class Management
         var row = await db.ExamAttempts.Include(x => x.Round).SingleOrDefaultAsync(x => x.Id == id &&
             Enrollments(db, user).Any(e => e.Id == x.EnrollmentId && (e.Status == "Active" || e.Status == "Pending")));
         if (row == null) return Results.NotFound();
+        if (await V3.SchemaAvailable(db) && await db.V3ExamRegistrations.AnyAsync(x => x.AttemptId == id))
+            return Results.Conflict(new { error = "Ghi kết quả xác minh trong V3." });
         Version(row.Version, input.Version);
         var result = Choice(input.Result, ["Passed", "Failed", "Absent", "Withdrawn"]);
         Need(result == "Withdrawn" || Now >= row.Round.StartsAt, "Chỉ nhập kết quả khi đợt thi đã bắt đầu.");
@@ -259,6 +272,9 @@ public static partial class Management
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         if (!await Enrollments(db, user).AnyAsync(x => x.Id == id && x.Status != "Cancelled")) return Results.NotFound();
+        if (await V3.SchemaAvailable(db) && await db.ExamAttempts.AnyAsync(x => x.EnrollmentId == id
+            && db.V3ExamRegistrations.Any(r => r.AttemptId == x.Id)))
+            return Results.Conflict(new { error = "Dùng chức năng theo dõi GPLX bằng mã tham chiếu trong V3." });
         var passAt = await db.ExamAttempts.Where(x => x.EnrollmentId == id && x.Result == "Passed").MaxAsync(x => x.ResultAt);
         Need(passAt.HasValue, "Cần có kết quả đạt trước khi ghi nhận cấp bằng.");
         Need(input.IssuedOn >= DateOnly.FromDateTime(passAt!.Value.AddHours(7)) && input.IssuedOn <= LocalDay, "Ngày cấp bằng không hợp lệ.");
@@ -307,7 +323,7 @@ public static partial class Management
         db.AuditLogs.Add(new AuditLog { ActorId = Actor(user), Entity = entity, Action = "Update",
             RecordId = id.ToString() ?? "", Detail = System.Text.Json.JsonSerializer.Serialize(new { before, after }) });
 
-    private static async Task SyncDocuments(AppDb db, Enrollment row, string actor)
+    internal static async Task SyncDocuments(AppDb db, Enrollment row, string actor)
     {
         var key = $"document-checklist:{row.Id}";
         var task = await db.Activities.FirstOrDefaultAsync(x => x.SourceKey == key && !x.Done);

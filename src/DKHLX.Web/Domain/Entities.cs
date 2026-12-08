@@ -215,6 +215,6 @@ public class AuditLog
 public class SchemaInfo
 {
     public int Id { get; set; } = 1;
-    public const int CurrentVersion = 7;
+    public const int LegacyVersion = 7, CurrentVersion = 8;
     public int Version { get; set; } = CurrentVersion;
 }

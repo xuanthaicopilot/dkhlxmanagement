@@ -1,5 +1,9 @@
 # Triển khai staging và vận hành
 
+## DKHLX Management V3.0
+
+Schema 8 cần lệnh ngoại tuyến `migrate-v3 <tệp-backup-mới> --confirm-offline`. Luồng vận hành V2 tiếp tục dùng đến schema 7 theo tài liệu bên dưới. Cờ V3 mặc định tắt. Thứ tự sao lưu, kiểm tra, quay lui và điều kiện cần duyệt được ghi riêng cho ứng viên V3. [Runbook SQLite V3](v3/MIGRATION-RUNBOOK.md) · [Cổng phát hành V3](v3/RELEASE-REPORT.md)
+
 ## Staging trên VPS Oracle ARM64 qua Coolify Self-Hosted
 
 Áp dụng hai chính sách trong [AGENTS.md](../AGENTS.md) trước mọi thao tác. Phạm vi là `dkhlx-management` trong môi trường Coolify `staging` tại `https://managed.daotaolaixe.ggff.net`. Giữ `https://daotaolaixe.ggff.net` cho WordPress hiện có. Giữ nguyên `dangkyhoclaixe.vn` và các workload hiện có. Chỉ dùng dữ liệu tổng hợp.

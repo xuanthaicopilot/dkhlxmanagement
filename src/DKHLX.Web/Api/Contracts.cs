@@ -2,7 +2,7 @@ namespace DKHLX.Web.Api;
 public record LeadInput(string? Name, string? Phone, string? Email, string? Area, string? Service, string? Source, string? Campaign, string? Notes, string? OwnerId, DateTime? FollowUpAt, int? ContactId, bool ConfirmSeparateContact, bool Consent, string? ConsentEvidence, string? ReferralSource = null, string? ConsentChannel = null, DateTimeOffset? ConsentAt = null, string? Cccd = null);
 public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version, string? ReferralSource = null, string? LostReason = null);
 public record ContactEdit(string? Name, string? Phone, string? Email, string? Area, bool Consent, string? ConsentEvidence, string? ConsentChannel = null, DateTimeOffset? ConsentAt = null, string? Cccd = null);
-public record EnrollmentInput(int? LeadId, int? ContactId, int TemplateId, int? PartnerId, int? CourseId, string? OwnerId, long TuitionAgreed, long ReferralAgreed);
+public record EnrollmentInput(int? LeadId, int? ContactId, int TemplateId, int? PartnerId, int? CourseId, string? OwnerId, long TuitionAgreed, long ReferralAgreed, int? PriceVersionId = null, string? PricingReasonRef = null);
 public record EnrollmentEdit(int? PartnerId, int? CourseId, string? OwnerId, string? Status, string? HandoverStatus, string? HandoverEvidence, Guid Version);
 public record FeeInput(long TuitionAgreed, long ReferralAgreed, Guid Version, DateOnly? TuitionDueOn = null, bool UpdateDueDate = false);
 public record StepInput(string? Status, DateTime? DueAt, string? Notes, Guid Version);

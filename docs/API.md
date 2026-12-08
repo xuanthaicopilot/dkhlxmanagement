@@ -1,5 +1,28 @@
 # API and integrations
 
+## API V3
+
+Mọi tuyến dưới `/api/v3` dùng cookie Identity. Các yêu cầu ghi cần `X-CSRF-TOKEN`; bật cờ chung và cờ module tương ứng trên schema 8. Dữ liệu có phạm vi theo vai trò và bản ghi.
+
+| Tuyến | Công dụng |
+|---|---|
+| `GET /api/v3/features` | Các module đang bật và phù hợp với tài khoản |
+| `GET /api/v3/students`, `GET /api/v3/students/{contactId}` | Tìm Contact đã có nhu cầu hoặc ghi danh trong phạm vi |
+| `GET /api/v3/students/{contactId}/timeline?source=Live&sessionId=7` | Lịch sử theo phiên. Dùng `next` làm `cursor` trang tiếp |
+| `GET /api/v3/live-review`, `POST /api/v3/live-review/{eventId}/link` | Admin xem bình luận đang chờ phân loại và liên kết Lead cùng Contact theo căn cứ |
+| `GET/POST /api/v3/document-templates` | Đọc hoặc công bố checklist theo hiệu lực |
+| `GET /api/v3/enrollments/{id}/documents`, `PUT .../documents/{docId}` | Trạng thái checklist và xác minh dạng metadata, có kiểm tra `version` |
+| `/api/v3/partners/{id}/sites`, `.../agreements` | Điểm phục vụ và thỏa thuận có hiệu lực |
+| `PUT /api/v3/courses/{id}/intake`, `/api/v3/courses/{id}/waitlist` | Khung nhận hồ sơ và hàng chờ |
+| `PUT /api/v3/enrollments/{id}/course`, `GET/POST .../progress` | Xếp lớp và ghi nhận tiến độ |
+| `GET/POST /api/v3/workflows`, `PUT /api/v3/workflows/{id}/publish` | Tạo nháp và công bố lộ trình |
+| `PUT /api/v3/enrollments/{id}/steps/{stepId}` | Xử lý bước theo điều kiện, vai trò và bằng chứng |
+| `GET /api/v3/enrollments/{id}/receivable`, `/api/v3/finance/prices`, `.../settlements` | Công nợ, bảng giá và đối soát theo giao dịch nguồn |
+| `/api/v3/exam-events`, `/api/v3/exam-attempts/{id}/result` | Đợt thi, đăng ký và xác minh kết quả |
+| `GET /api/v3/reports/cohort?from=2026-12-01&to=2027-01-01`, `POST .../cohort/export` | Tổng hợp và xuất theo khoảng nửa mở giờ Việt Nam |
+
+Lỗi xác thực trả `401`, sai vai trò hoặc sai phạm vi trả `403` hoặc `404`, điều kiện không hợp lệ trả `400`, phiên bản cũ hoặc xung đột trả `409`. Các trường `evidenceRef`, `policyRef` và `reasonRef` nhận mã tham chiếu nội bộ như `HS:QA-001`. [Bảng quyền](v3/SECURITY-REVIEW.md)
+
 All staff and portal routes use ASP.NET Identity cookie plus `X-CSRF-TOKEN` for mutations. Fetch token from authenticated page `data-csrf`. Roles and record scope enforced server-side. No general public search or student API without auth.
 
 ## Main endpoints

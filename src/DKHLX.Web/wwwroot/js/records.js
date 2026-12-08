@@ -76,7 +76,7 @@ async function openRoute(fallback) {
     const [,key,id]=location.hash.match(/^#\/([a-z-]+)(?:\/(\d+))?$/)??[];
     if(!menu.some(([name,,,roles])=>key===name&&roles.includes(me.role)))return navigate(fallback);
     const details={leads:leadDetail,contacts:contactOverview,students:studentDetail,finance:financeDetail,portal:portalDetail,
-        live:sessionDetail,exams:examRoundView};
+        live:sessionDetail,exams:examRoundView,'hoc-vien':typeof v3StudentDetail==='function'?v3StudentDetail:null};
     const handle=id?details[key]:null;
     if(!handle)return navigate(key);
     clearNotice();

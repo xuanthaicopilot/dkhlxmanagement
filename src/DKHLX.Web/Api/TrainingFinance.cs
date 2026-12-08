@@ -94,7 +94,8 @@ public static partial class Management
         var lines=input.Lines!;
         Need(lines.All(x=>x.Amount>0&&x.DueOn.Year>=2000&&Money(x.Amount)==x.Amount),"Kiểm tra số tiền và ngày hạn mỗi đợt.");
         Need(lines.Select(x=>x.DueOn).SequenceEqual(lines.Select(x=>x.DueOn).Distinct().Order()),"Các đợt phải có ngày hạn tăng dần.");
-        Need(lines.Count==0||lines.Sum(x=>x.Amount)==row.TuitionAgreed,"Tổng các đợt phải bằng học phí thỏa thuận.");
+        var total = checked(row.TuitionAgreed + await V3.ReceivableAdjustment(db, id));
+        Need(lines.Count==0||lines.Sum(x=>x.Amount)==total,"Tổng các đợt phải bằng học phí thỏa thuận sau điều chỉnh.");
         var old=await db.TuitionInstallments.Where(x=>x.EnrollmentId==id).OrderBy(x=>x.Number).ToListAsync();
         AuditChange(db,u,"TuitionInstallments",id,old.Select(x=>new{x.DueOn,x.Amount}),lines);
         db.TuitionInstallments.RemoveRange(old);

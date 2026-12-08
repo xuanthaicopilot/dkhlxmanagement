@@ -52,5 +52,22 @@ public static class BackupTool
     private static bool HasSidecars(string path) => File.Exists(path + "-wal") || File.Exists(path + "-shm");
     private static SqliteConnection Open(string path,SqliteOpenMode mode){var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false}.ToString());c.Open();return c;}
     // Only verify our own staging files, so SQLite can close and clean up its sidecars.
-    private static void Verify(string path){using var c=Open(path,SqliteOpenMode.ReadWrite);using var cmd=c.CreateCommand();cmd.CommandText="PRAGMA integrity_check";if(!string.Equals(cmd.ExecuteScalar()?.ToString(),"ok",StringComparison.Ordinal))throw new InvalidOperationException("SQLite integrity check failed.");cmd.CommandText="SELECT Version FROM Schema WHERE Id=1";if(Convert.ToInt32(cmd.ExecuteScalar()) is <2 or >DKHLX.Web.Domain.SchemaInfo.CurrentVersion)throw new InvalidOperationException("Unsupported backup schema.");}
+    private static void Verify(string path)
+    {
+        using var connection = Open(path, SqliteOpenMode.ReadWrite);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode=DELETE";
+        if (!Equals(command.ExecuteScalar(), "delete"))
+            throw new InvalidOperationException("Could not prepare a standalone SQLite backup.");
+        command.CommandText = "PRAGMA integrity_check";
+        using (var integrity = command.ExecuteReader())
+            if (!integrity.Read() || integrity.GetString(0) != "ok" || integrity.Read())
+                throw new InvalidOperationException("SQLite integrity check failed.");
+        command.CommandText = "SELECT Version FROM Schema WHERE Id=1";
+        if (command.ExecuteScalar() is not long version || version is < 2 or > DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
+            throw new InvalidOperationException("Unsupported backup schema.");
+        command.CommandText = "PRAGMA foreign_key_check";
+        using var foreignKeys = command.ExecuteReader();
+        if (foreignKeys.Read()) throw new InvalidOperationException("SQLite foreign key check failed.");
+    }
 }

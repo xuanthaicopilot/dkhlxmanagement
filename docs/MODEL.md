@@ -1,5 +1,7 @@
 # Model and access policy
 
+V3 dùng Contact, Lead, Enrollment, Payment và Identity hiện có. SQLite schema 8 lưu thêm danh mục, snapshot và lịch sử kiểm chứng theo từng bản ghi. [Từ điển bảng và quyết định](v3/DECISIONS.md) · [Quyền theo vai trò](v3/SECURITY-REVIEW.md)
+
 Contacts 1:N Leads; Contacts 1:N Enrollments; Lead 0:1 Enrollment (unique LeadId); Partner 1:N Courses; Course 1:N Sessions and Enrollments. Enrollment N:1 versioned JourneyTemplate; its StudentSteps are snapshots of TemplateSteps. Enrollment 1:N DocumentChecks, Payments, Activities. Lead 1:N Activities; activity may also stand alone, but not simultaneously Lead and Enrollment. Users map to roles and optional portal contact/partner. Audit log holds actor/action/entity/id/time, not full PII snapshots.
 
 | Vai trò | Dữ liệu và quyền thao tác |
