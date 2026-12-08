@@ -1,3 +1,52 @@
+DKHLX Management — Driving School Enrolment & Student Management System
+A standalone web application that runs the enrolment office behind
+dangkyhoclaixe.vn, a Vietnamese driving-licence
+training service. It manages the full front-office flow: leads (including
+TikTok LIVE lead capture), enrolment profiles with personal-data consent,
+learning-path templates, classes, basic finance, and scoped student/partner
+portals.
+Live system: https://managed.daotaolaixe.ggff.net/
+Main site: https://dangkyhoclaixe.vn
+Status: Release candidate (V2.2), actively developed. The UI is in
+  Vietnamese. This is RC source code, not yet a production-accepted release.
+Features
+Lead management — Kanban board, care history, follow-up scheduling,
+  duplicate-phone guard when creating profiles.
+TikTok LIVE integration — lead capture from live sessions, inbox,
+  automation rules, and live-performance reporting.
+Enrolment — convert a lead into a student using licence-category
+  learning-path templates, with class capacity checks.
+Learning paths — versioned templates; existing student records keep
+  their original step snapshot when a template changes.
+Finance (VND) — tuition and referral fees, with pass-through tuition
+  kept separate from referral revenue; transactions are append-only.
+Student & partner portals — role-scoped accounts; students see only
+  their own record, partners only records validly handed over to them.
+CSV import/export — UTF-8 import with preview and duplicate handling;
+  Excel-friendly export.
+Offline-friendly frontend — vanilla CSS/JS, no CDN dependencies.
+Tech stack
+.NET 10, ASP.NET Core Razor Pages, EF Core + SQLite, ASP.NET Identity
+Internal API protected by cookie auth + antiforgery
+Docker Compose deployment (loopback-bound, separate database volume)
+Tests: real API smoke suite (Python) + Playwright UI mock tests
+Quick start (Windows)
+Install the .NET 10 SDK (not just the runtime).
+Double-click Run-Local.cmd and create an admin password (12+ characters,
+   mixed case, digit and symbol). There is no default password in the source.
+Open http://127.0.0.1:5085 and sign in as admin.
+Data lives in local-data/dkhlx.db. In Development the app binds to localhost
+only. Seed data contains only learning-path templates — no fake student or
+payment records.
+Project structure
+src/DKHLX.Web/   Razor Pages, API, EF Core, Identity, Vietnamese UI
+tests/           API smoke suite + mocked browser smoke tests
+deploy/          Dockerfile, Compose, Nginx example, backup script
+docs/            Deployment, API, QA, data model, previews
+License
+MIT — see LICENSE.
+
+<!-- Vietnamese documentation below -->
 # DKHLX Student Manager V2.0 — Release Candidate
 
 Ứng dụng độc lập quản lý Lead, hồ sơ ghi danh, lộ trình, lớp học, tài chính cơ bản, cổng học viên và đối tác cho dangkyhoclaixe.vn. Không yêu cầu Dynamics 365, Dataverse, AI API hay plugin WordPress. **Đây là mã nguồn RC, chưa phải bản production đã nghiệm thu.**
