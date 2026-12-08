@@ -106,7 +106,10 @@ function setActiveNavigation(key) {
     const item = menu.find(entry => entry[0] === key);
     $('#page-title').textContent = item?.[1] || 'Quản lý';
     for (const button of $('#navigation').querySelectorAll('button')) {
-        button.classList.toggle('active', button.dataset.view === key);
+        const active = button.dataset.view === key;
+        button.classList.toggle('active', active);
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
     }
     $('#sidebar').classList.remove('open');
     $('#menu-toggle').setAttribute('aria-expanded', 'false');
@@ -549,4 +552,60 @@ if (typeof registerGuide === 'function') registerGuide();
 if (typeof registerOffice === 'function') registerOffice();
 registerTraining();
 screens.audit=officeAudit;
-(async function init(){try{me=await api('/me');if(!portal())meta=await api('/meta');if(app.dataset.v3==='on')await loadV3Menu();$('#profile').textContent=me.displayName;$('#role-label').textContent=label(me.role);const visible=menu.filter(x=>x[3].includes(me.role));$('#navigation').replaceChildren(el('span','nav-group',portal()?'Cổng thông tin':'Không gian quản lý'),...visible.map(x=>{const b=btn(x[1],()=>navigate(x[0]));b.replaceChildren(el('span','nav-icon',x[2]),el('span','',x[1]));b.dataset.view=x[0];b.setAttribute('aria-label',x[1]);return b;}));if(visible.length){const carry=sessionStorage.getItem('dkhlx.returnRoute');sessionStorage.removeItem('dkhlx.returnRoute');if(carry&&!location.hash)history.replaceState(null,'',carry);window.addEventListener('popstate',()=>void openRoute(visible[0][0]));await openRoute(visible[0][0]);}else show(panel('Chưa có quyền truy cập'));}catch(e){show(panel('Không thể khởi động',el('p','error',e.message)));}})();
+const navigationGroups = [
+    ['Công việc hằng ngày', ['dashboard', 'tasks', 'search', 'calendar']],
+    ['Tuyển sinh & chăm sóc', ['leads', 'contacts', 'inbox', 'live', 'automation']],
+    ['Học viên & đào tạo', ['hoc-vien', 'students', 'courses', 'instructors', 'exams', 'sat-hach']],
+    ['Đối tác & quy trình', ['partners', 'mau-ho-so', 'lo-trinh', 'templates']],
+    ['Tài chính', ['finance', 'gia-doi-soat', 'pricing', 'reconciliation', 'attribution']],
+    ['Báo cáo', ['bao-cao', 'funnel', 'conversion', 'live-finance']],
+    ['Cổng thông tin', ['portal']],
+    ['Quản trị', ['users', 'import', 'integrations', 'office-automation', 'audit', 'backups']],
+    ['Trợ giúp', ['guide']]
+];
+
+function renderNavigation(visible) {
+    const remaining = new Map(visible.map(item => [item[0], item]));
+    const renderGroup = (title, items) => items.length ? [
+        el('span', 'nav-group', title),
+        ...items.map(([id, name, icon]) => {
+            const button = btn(name, () => navigate(id));
+            const symbol = el('span', 'nav-icon', icon);
+            symbol.setAttribute('aria-hidden', 'true');
+            button.replaceChildren(symbol, el('span', '', name));
+            button.dataset.view = id;
+            button.setAttribute('aria-label', name);
+            return button;
+        })
+    ] : [];
+    const nodes = navigationGroups.flatMap(([title, ids]) => {
+        const items = ids.map(id => remaining.get(id)).filter(Boolean);
+        ids.forEach(id => remaining.delete(id));
+        return renderGroup(title, items);
+    });
+    $('#navigation').replaceChildren(...nodes, ...renderGroup('Chức năng khác', [...remaining.values()]));
+}
+
+(async function init() {
+    try {
+        me = await api('/me');
+        if (!portal()) meta = await api('/meta');
+        if (app.dataset.v3 === 'on') await loadV3Menu();
+        $('#profile').textContent = me.displayName;
+        $('#role-label').textContent = label(me.role);
+        const visible = menu.filter(item => item[3].includes(me.role));
+        renderNavigation(visible);
+        if (!visible.length) {
+            show(panel('Chưa có quyền truy cập'));
+            return;
+        }
+        const [fallback] = visible[0];
+        const carry = sessionStorage.getItem('dkhlx.returnRoute');
+        sessionStorage.removeItem('dkhlx.returnRoute');
+        if (carry && !location.hash) history.replaceState(null, '', carry);
+        window.addEventListener('popstate', () => void openRoute(fallback));
+        await openRoute(fallback);
+    } catch (error) {
+        show(panel('Không thể khởi động', el('p', 'error', error.message)));
+    }
+})();

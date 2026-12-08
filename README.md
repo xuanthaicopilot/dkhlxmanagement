@@ -1,8 +1,25 @@
-# DKHLX Student Manager V2.0 — Release Candidate
+# DKHLX Management V3.0
 
-Nhánh phát triển DKHLX Management V3.0 dùng chung project và SQLite của V2.x. Trạng thái triển khai, các cờ và kết quả trên dữ liệu giả được ghi trong hồ sơ V3. [Ghi chú bản phát triển](docs/v3/RELEASE-NOTES.md) · [Ma trận QA](docs/v3/QA-TRACEABILITY.md)
+V3 dùng chung project và SQLite của V2.x. Bản V3 đã chạy trên Coolify. Hồ sơ phát hành ghi phạm vi kiểm thử và tính năng còn chờ xác minh. [Hồ sơ phát hành](docs/v3/RELEASE-REPORT.md) · [Ma trận QA](docs/v3/QA-TRACEABILITY.md)
 
-Ứng dụng độc lập quản lý Lead, hồ sơ ghi danh, lộ trình, lớp học, tài chính cơ bản, cổng học viên và đối tác cho dangkyhoclaixe.vn. Không yêu cầu Dynamics 365, Dataverse, AI API hay plugin WordPress. **Đây là mã nguồn RC, chưa phải bản production đã nghiệm thu.**
+Ứng dụng quản lý tuyển sinh, học viên, đào tạo, sát hạch và tài chính cho dangkyhoclaixe.vn. [Mở DKHLX Management](https://managed.daotaolaixe.ggff.net/Login)
+
+## Hướng dẫn sử dụng
+
+Sau khi đăng nhập, mở **Trợ giúp → Hướng dẫn sử dụng**. Tìm theo tên chức năng hoặc thao tác, ví dụ `doi soat`, `thi lai` hoặc `kiem tra live dien thoai`. Trên điện thoại, bấm **Mở menu** trước khi chọn nhóm. Các mục hiển thị theo vai trò và cấu hình V3.
+
+| Công việc | Vị trí trong menu |
+| --- | --- |
+| Xem việc đến hạn và lịch hẹn | **Công việc hằng ngày** → Tổng quan, Công việc, Lịch & tích hợp |
+| Tiếp nhận và chăm sóc khách | **Tuyển sinh & chăm sóc** → Lead, Hồ sơ cá nhân, Hộp thư, TikTok LIVE |
+| Theo dõi hồ sơ, giấy tờ, lớp, tiến độ và lượt thi | **Học viên & đào tạo** → Học viên 360, Học viên, Lớp & lịch học, Giáo viên, Thi & cấp bằng, Sát hạch V3 |
+| Thiết lập đối tác, checklist và lộ trình | **Đối tác & quy trình** → Đối tác, Mẫu giấy tờ, Lộ trình phiên bản, Mẫu lộ trình |
+| Quản lý tiền, giá và đối soát | **Tài chính** → Tài chính, Giá và đối soát, Bảng giá dịch vụ, Đối soát quỹ, Đối soát CTV |
+| So sánh kết quả theo kỳ và phiên LIVE | **Báo cáo** → Báo cáo theo kỳ, Báo cáo ghi danh, Hiệu quả LIVE, Chi phí & doanh thu LIVE |
+| Cấp quyền, nhập xuất, tích hợp và sao lưu | **Quản trị** → Tài khoản, Import / Export, Ứng dụng tích hợp, Nhật ký, Sao lưu |
+| Xem hồ sơ học viên hoặc nhận bàn giao đối tác | **Cổng thông tin** → Hồ sơ của tôi |
+
+Để xem phạm vi từng vai trò và quy tắc chia sẻ, mở bài **Vai trò, phân quyền và dữ liệu cá nhân**. Bài **Bắt đầu, lọc và sắp xếp** hướng dẫn lọc bảng, chọn thứ tự và mở lại một hồ sơ qua URL.
 
 ## 1. Chạy thử trên Windows
 
@@ -62,4 +79,4 @@ Các màn hình TikTok LIVE, Lead, Hộp thư, Tự động hóa, Ứng dụng t
 
 Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 7 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách. [Nâng cấp SQLite](docs/DEPLOY.md#nâng-cấp-nghiệp-vụ-đào-tạo)
 
-Trong ứng dụng, mở **Hướng dẫn sử dụng** để xem các bước theo vai trò. Quản trị vào **Ứng dụng tích hợp** để tải **Bộ kết nối Windows** và mở hướng dẫn cho cả hai cách nhận TikTok LIVE.
+Quản trị vào **Quản trị → Ứng dụng tích hợp** để tải **Bộ kết nối Windows**. Bài **Kết nối LIVE từ Windows** hướng dẫn launcher và TikFinity Desktop.

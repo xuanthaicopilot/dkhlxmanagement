@@ -2,10 +2,11 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject IConfiguration Configuration
 @{ ViewData["Title"] = "Quản lý"; var token = Antiforgery.GetAndStoreTokens(HttpContext).RequestToken;
-   var v3Enabled = Configuration.GetValue<bool>("V3:Enabled"); }
+   var v3Enabled = Configuration.GetValue<bool>("V3:Enabled");
+   var appVersion = v3Enabled ? "V3.0" : "V2.2"; }
 <div id="app" data-csrf="@token" data-v3="@(v3Enabled ? "on" : "off")" class="app-shell">
   <aside id="sidebar" class="sidebar" aria-label="Điều hướng">
-    <div class="brand"><div class="brand-mark">DK</div><div><strong>DKHLX Manager</strong><small>QUẢN LÝ ĐÀO TẠO · V2.2</small></div></div>
+    <div class="brand"><div class="brand-mark">DK</div><div><strong>DKHLX Manager</strong><small>QUẢN LÝ ĐÀO TẠO · @appVersion</small></div></div>
     <nav id="navigation"></nav>
     <div class="sidebar-footer"><span id="role-label" class="muted"></span><button id="change-password" class="ghost">Đổi mật khẩu</button><form action="/Logout" method="post">@Html.AntiForgeryToken()<button class="ghost" type="submit">Đăng xuất</button></form></div>
   </aside>
@@ -13,7 +14,7 @@
     <header class="topbar"><button id="menu-toggle" class="ghost" aria-label="Mở menu" aria-expanded="false">☰</button><div class="top-heading"><span class="eyebrow">DKHLX / WORKSPACE</span><h1 id="page-title">Tổng quan</h1></div><div id="profile" class="profile"></div></header>
     <div id="notice" role="status" aria-live="polite" hidden></div>
     <section id="content" class="content" aria-live="polite"><div class="panel">Đang tải dữ liệu…</div></section>
-    <footer class="footer">DKHLX Management V2.2 · Hệ thống nội bộ · Giờ Việt Nam (UTC+7)</footer>
+    <footer class="footer">DKHLX Management @appVersion · Hệ thống nội bộ · Giờ Việt Nam (UTC+7)</footer>
   </main>
 </div>
 <dialog id="modal"><div class="dialog-head"><h2 id="modal-title"></h2><button id="modal-close" type="button" class="ghost" aria-label="Đóng">✕</button></div><div id="modal-body"></div></dialog>

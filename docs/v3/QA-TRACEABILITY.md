@@ -66,7 +66,7 @@ Môi trường kiểm thử cục bộ Windows x64, .NET 10, Edge và SQLite gi�
 | QA-M02 | PASS | CSDL thiếu, hỏng, schema không hỗ trợ, chạy lại, trigger bơm lỗi và rollback giao dịch. |
 | QA-M03 | PASS | So sánh bảng/index/ràng buộc V2 và V3 giữa schema 8 tạo mới và nâng cấp, SQLite toàn vẹn. |
 | QA-M04 | PASS | Diễn tập các bản backup schema 2–8. Binary cũ từ chối schema 8. Cùng phiên đăng nhập hoạt động sau nâng cấp và sau khôi phục khi dùng bộ khóa gốc. |
-| QA-M05 | BLOCKED | PASS SQLite có writer, thiếu xác nhận và WAL tồn tại. Thiếu volume thử có quota riêng để mô phỏng đầy đĩa. |
+| QA-M05 | PASS | SQLite có writer, thiếu xác nhận và WAL tồn tại đều bị từ chối. Trên Docker ARM64, tmpfs backup 2 MiB đã hết block, SQLite trả lỗi 13 và lệnh migration thoát khác 0. SHA-256 của SQLite nguồn giữ nguyên, schema vẫn là 7, integrity `ok`, không vi phạm khóa ngoại và không còn bản backup dở. |
 | QA-M06 | PASS | Quay lui trước khi ghi, sau đó mô phỏng rollback trên bản sao riêng có Lead, Payment và LIVE mới. CSDL gốc giả lập và backup V3 giữ toàn bộ dữ liệu mới. |
 
 Các tệp chạy trực tiếp gồm `tests/v3_acceptance.py`, `tests/v3_followup.py`, `tests/v3_migration.py` và bộ hồi quy V2.x. [Đường cơ sở](BASELINE.md) · [Báo cáo phát hành](RELEASE-REPORT.md)
