@@ -286,6 +286,8 @@ def test_finance(client, school, workers):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(attempt_refund, workers)) == [False, True]
     assert client.get(f"/v3/enrollments/{enrollment}/receivable")["tuitionNet"] == 250000
+    client.post("/finance/payments", {"enrollmentId": enrollment, "kind": "ReferralReceipt", "recipient": "DKHLX",
+        "method": "Bank", "amount": 120000, "paidAt": when, "operationId": str(uuid4())})
     print("QA-F03 PASS: simultaneous identical receipts and competing refunds leave exactly the expected ledger total")
     print("QA-F01 subset PASS: immutable price and term snapshots; effective dates and overlap guard")
     period = {"partnerId": school, "from": today.isoformat(), "to": (today + timedelta(days=1)).isoformat()}
@@ -370,7 +372,7 @@ def test_permissions(client, school, yard, enrollment, lead):
     print("QA-P04 PASS: cross-partner nested reads, aggregate and export are denied without data leakage")
 
 
-def test_exams_reports(client, yard, exam_enrollment, report_period, source):
+def test_exams_reports(client, yard, exam_enrollment, report_period, source, finance_enrollment):
     def event(starts):
         row = client.post("/v3/exam-events", {"partnerId": yard, "service": "A1", "title": "QA Sát hạch",
             "startsAt": starts.isoformat(), "sourceRef": "QA:SCHEDULE-01", "policyRef": "QA:EXAM-01",
@@ -422,6 +424,18 @@ def test_exams_reports(client, yard, exam_enrollment, report_period, source):
     start, end = report_period["from"], report_period["to"]
     data = client.get(f"/v3/reports/cohort?from={start}&to={end}&sort=converted")
     assert data["leads"] >= 5 and data["converted"] >= 4 and data["definition"] == "cohort-v1"
+    assert (data["verifiedPassed"], data["verifiedAttended"]) == (1, 1)
+    assert {(row["kind"], row["recipient"]): (row["amount"], row["transactions"]) for row in data["payments"]} == {
+        ("ReferralReceipt", "DKHLX"): (120000, 1), ("TuitionReceipt", "DKHLX"): (300000, 1),
+        ("TuitionReceipt", "Partner"): (200000, 1), ("TuitionRefund", "DKHLX"): (250000, 1)
+    }
+    receivable = client.get(f"/v3/enrollments/{finance_enrollment}/receivable")
+    assert receivable["tuitionNet"] == 249000 and receivable["signedBalance"] == 351000
+    assert receivable["hasDueDates"] is False
+    closed, = client.get(f"/v3/finance/settlements?partnerId={report_period['partnerId']}&state=Closed")["rows"]
+    closed_line, = client.get(f"/v3/finance/settlements/{closed['id']}/lines")["rows"]
+    assert closed_line["kind"] == "TuitionReceipt" and closed_line["signedAmount"] == 200000
+    print("QA-B02 PASS: verified exam denominator, separate referral/tuition buckets, receivable and closed settlement")
     artifact = client.post("/v3/reports/cohort/export",
         {"from": start, "to": end, "source": source, "reasonRef": "QA:EXPORT-01"}, raw=True).decode("utf-8-sig")
     assert "\"'=SYNTHETIC\"" in artifact and "0900000073" not in artifact
@@ -486,7 +500,7 @@ if __name__ == "__main__":
             school, yard, exam_enrollment, _ = test_operations(a, workers)
             lead, enrollment, period, source = test_finance(a, school, workers)
             test_permissions(a, school, yard, enrollment, lead)
-            test_exams_reports(a, yard, exam_enrollment, period, source)
+            test_exams_reports(a, yard, exam_enrollment, period, source, enrollment)
             test_vietnam_day_boundary(a, Path(tmp))
             test_browser(a, lead, enrollment)
         with patch.dict(os.environ, {"V3__Enabled": "false"}), qa.server(Path(tmp)):

@@ -1,6 +1,6 @@
 # Báo cáo phát triển DKHLX Management V3.0
 
-Ngày kiểm thử 08/12/2026. Nhánh `feature/dkhlx-v3-safe-upgrade`, phát triển từ `03a484a42830995c4386cbda67f1bc7da56cf3c2`. Trạng thái triển khai **NO-GO**. Bản phát triển còn các kịch bản chưa có bằng chứng đầy đủ và chưa được chạy trên container staging ARM64.
+Ngày kiểm thử 08/12/2026. Nhánh `feature/dkhlx-v3-safe-upgrade`, phát triển từ `03a484a42830995c4386cbda67f1bc7da56cf3c2`. Lượt rà soát lại chạy trên mã ứng dụng của commit `4986465`. Trạng thái triển khai **NO-GO**. Hai ca QA cần điều kiện thử riêng và ứng viên chưa được chạy trên container staging ARM64.
 
 | Milestone | Kết quả |
 |---|---|
@@ -17,17 +17,17 @@ Ngày kiểm thử 08/12/2026. Nhánh `feature/dkhlx-v3-safe-upgrade`, phát tri
 | Nhóm | Trạng thái |
 |---|---|
 | FR-01 · V2.x | Hồi quy ứng dụng hiện có PASS. Launcher thực tế mở đúng hồ sơ thử trên loopback. |
-| FR-02 · Lead/LIVE | Timeline, cursor và phạm vi PASS ở các ca chính. Còn test liên kết LIVE thủ công và một số tổ hợp cho bộ lọc. |
-| FR-03 · Student 360 | Contact chung, scope và DTO theo vai trò PASS. Còn kịch bản kết hợp ghi danh song song với xếp chỗ. |
+| FR-02 · Lead/LIVE | PASS timeline, cursor, bộ lọc kết hợp, liên kết LIVE thủ công và tương tác đến muộn. |
+| FR-03 · Student 360 | PASS Contact chung, DTO theo vai trò, chuyển đổi song song và xếp lớp theo sức chứa. |
 | FR-04 · Checklist | Snapshot mới, trạng thái, xác minh và lưu metadata đã kiểm tra bằng API và Edge trên dữ liệu giả. |
-| FR-05 · Đối tác | Nhiều cơ sở, vai trò đào tạo/sát hạch và thu hồi quyền chia sẻ. Còn kiểm tra một số biến thể phiên bản, ngừng hoạt động và đổi đơn vị. |
-| FR-06 · Tài chính | Giá phiên bản, công nợ, giao dịch và đối soát đã có. Chưa đủ ca phân bổ/đảo giao dịch và kỳ hạn theo chính sách nghiệp vụ mới. |
-| FR-07 · Khóa học | Intake, chuyển lớp và waitlist có kiểm tra phiên bản, sức chứa và transaction. Còn biến thể lịch học/cổng và phạm vi chuyển lớp. |
-| FR-08 · Workflow | Phiên bản mới và xung đột đồng thời PASS. Một số trạng thái mở lại, mốc hạn và nhắc việc còn cần chạy thêm. |
+| FR-05 · Đối tác | PASS hai kỳ thỏa thuận, ngừng hoạt động, thu hồi và chuyển đối tác, kèm lịch sử bàn giao. |
+| FR-06 · Tài chính | PASS giá theo hiệu lực, công nợ, hoàn và điều chỉnh thủ công có tham chiếu, đối soát. Phân bổ và liên kết đảo giao dịch có cấu trúc vẫn là phần phát triển riêng. |
+| FR-07 · Khóa học | PASS intake, chuyển lớp, hàng chờ, lịch học và phạm vi cổng học viên khi lớp ngừng hoạt động. |
+| FR-08 · Workflow | PASS kiểm tra vai trò, điều kiện bước, mở lại có lý do, bốn mốc hạn, chống trùng việc nhắc. |
 | FR-09 · Tiến độ | Lưu và sửa nối tiếp, hiển thị trạng thái xác minh. Nguồn VerifiedImport cần điểm tích hợp và dữ liệu thử được duyệt. |
-| FR-10 · Việc và lịch | Dùng luồng V2 có sẵn, bổ sung nhắc lớp và bước bị chặn. Còn kiểm tra lịch nền V3 qua restart hoặc hủy. |
+| FR-10 · Việc và lịch | PASS mốc ngày UTC+7, dời lịch, vắng hẹn, chờ rà soát và lịch nền sau khởi động lại hoặc hủy hồ sơ. |
 | FR-11 · Sát hạch | Các ca QA-E01 đến E04 PASS, tách tiến độ nội bộ với bằng chứng và theo dõi GPLX. |
-| FR-12 · Báo cáo | Cohort, mốc UTC+7, CSV và giới hạn theo vai trò. Chưa đủ các tổ hợp tài chính và tỷ lệ thi trong một tập nghiệm thu. |
+| FR-12 · Báo cáo | PASS cohort, mốc UTC+7, CSV, giới hạn theo vai trò và đối chiếu sổ tài chính với chỉ số kỳ thi. |
 | FR-13 · Bảo mật | Các ca quyền đọc/ghi, thu hồi, tài liệu và audit chính đã chạy. Retention, nhiều chi nhánh và scope tích hợp cần duyệt riêng. |
 | FR-14 · Migration | Diễn tập đầy đủ chuỗi 2–8 trên dữ liệu giả, đối chiếu và rollback. Chưa mô phỏng đầy đĩa theo quota và chưa chạy container ARM64. |
 
@@ -37,10 +37,11 @@ Ngày kiểm thử 08/12/2026. Nhánh `feature/dkhlx-v3-safe-upgrade`, phát tri
 - Python local, 11 bộ hồi quy thật chạy thành công, thêm 1 bộ UI mock cập nhật adapter fixture để theo chính xác script, API và menu hiện hành. Các quy tắc phân quyền của ứng dụng được giữ nguyên trong cơ chế test.
 - Node 8/8. Kiểm tra cú pháp JS/MJS, PowerShell launcher và `bash -n deploy/backup.sh` PASS. Tại thời điểm chạy, NuGet không báo gói dễ bị tấn công theo nguồn đã cấu hình và npm audit trả tổng 0.
 - `tests/v3_acceptance.py` kiểm thử API và Edge 390 px. `tests/v3_migration.py` diễn tập guard, thất bại có kiểm soát, backup/restore, so sánh bảng mới/cũ, và bảo toàn Lead/Payment/LIVE ghi sau cutover trên bản thử.
+- Lượt tiếp tục chạy lại `tests/v3_acceptance.py`, `tests/v3_followup.py`, `tests/v3_migration.py`, `tests/operations_migration.py`, `tests/operations_acceptance.py` và `tests/training_acceptance.py` với mã ứng dụng V3 đã build lại. Cả sáu lệnh thoát mã 0. Bản build Release mới có 0 lỗi và 0 cảnh báo.
 - `tests/v3_launcher.py` chạy thành công launcher Windows thật trên dự án và dữ liệu giả sao chép riêng. Bootstrap thiếu mật khẩu thoát với mã 23.
 - `dotnet publish -c Release -r linux-arm64 --self-contained false` chạy trên Windows x64. Docker CLI không có trên máy này, nên kiểm tra Compose và chạy container ARM64 trực tiếp là BLOCKED. Staging V3 là NOT RUN.
 
-Ma trận cuối gồm **45 PASS, 13 NOT RUN và 6 BLOCKED**. Hai lệnh chạy bổ sung `tests/v3_acceptance.py` và `tests/v3_migration.py` bị hệ thống duyệt tự động từ chối khi workspace hết credits. Kết quả PASS dựa trên các lượt thử đã quan sát, trong phạm vi được mô tả theo từng QA ID.
+Ma trận tăng từ **45 PASS** lên **62 PASS, 2 BLOCKED** sau khi lượt chạy bị gián đoạn được tiếp tục. `QA-T01` cần nguồn nhập tiến độ được duyệt để xác minh trường hợp VerifiedImport. `QA-M05` đã qua xác nhận ngoại tuyến, SQLite có writer và WAL tồn tại, còn nhánh đầy đĩa cần môi trường quota thử riêng. Quay lui được diễn tập trên bản sao giả lập.
 
 ## Số đo local
 

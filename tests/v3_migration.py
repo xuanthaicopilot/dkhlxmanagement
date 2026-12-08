@@ -20,10 +20,12 @@ import windows_acceptance as qa
 from operations_migration import checkpoint
 
 
-def run_command(app, env, *args, succeeds=True):
-    result = subprocess.run([*app, *map(str, args)], cwd=qa.WEB, env=env,
+def run_command(app, env, *args, succeeds=True, cwd=None, expected_error=None):
+    result = subprocess.run([*app, *map(str, args)], cwd=cwd or qa.WEB, env=env,
                             capture_output=True, text=True, encoding="utf-8", timeout=90)
     assert (result.returncode == 0) == succeeds, result.stderr or result.stdout
+    if expected_error:
+        assert expected_error in result.stderr, result.stderr
     return result.stdout
 
 
@@ -115,15 +117,61 @@ def after_cutover(client):
 def capture_legacy(directory, old_app):
     with patch.object(qa, "APP", old_app), patch.dict(os.environ, {"Live__Mode": "Sandbox", "Live__OwnerUsername": "admin"}), qa.server(directory) as env:
         api.run()
+        old_session = api.Client()
+        old_identity = old_session.login("admin")["id"]
     checkpoint(database(directory))
-    return env
+    return env, old_session, old_identity
+
+
+def reject_backup_paths(root, app, env, source):
+    source_hash = hashlib.sha256(source.read_bytes()).digest()
+    wwwroot = root / "wwwroot"
+    private = root / "private"
+    wwwroot.mkdir()
+    private.mkdir()
+    public_dest = wwwroot / "backup.db"
+    existing = private / "existing.db"
+    existing.write_bytes(b"QA existing destination")
+    for destination in (source, public_dest, root / "missing" / "backup.db", existing, private / "backup.txt"):
+        run_command(app, env, "migrate-v3", destination, "--confirm-offline", succeeds=False, cwd=root,
+                    expected_error="Use a new .db file in an existing private backup directory.")
+    assert not public_dest.exists() and not (root / "missing").exists()
+    assert existing.read_bytes() == b"QA existing destination"
+
+    alias = root / "alias"
+    if os.name == "nt":
+        result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(private)],
+                                capture_output=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+    else:
+        alias.symlink_to(private, target_is_directory=True)
+    run_command(app, env, "migrate-v3", alias / "backup.db", "--confirm-offline", succeeds=False, cwd=root,
+                expected_error="does not follow symbolic links")
+    assert not (private / "backup.db").exists()
+
+    restricted = root / "restricted"
+    restricted.mkdir()
+    if os.name == "nt":
+        subprocess.run(["icacls.exe", str(restricted), "/deny", "*S-1-1-0:(WD)"], capture_output=True, timeout=10, check=True)
+    else:
+        restricted.chmod(0o500)
+    try:
+        run_command(app, env, "migrate-v3", restricted / "backup.db", "--confirm-offline", succeeds=False, cwd=root)
+        assert not list(restricted.iterdir())
+    finally:
+        if os.name == "nt":
+            subprocess.run(["icacls.exe", str(restricted), "/remove:d", "*S-1-1-0"], capture_output=True, timeout=10, check=True)
+        else:
+            restricted.chmod(0o700)
+    assert hashlib.sha256(source.read_bytes()).digest() == source_hash
+    print("QA-X06 PASS: backup guards protect the source and reject existing, public, missing, linked and write-restricted destinations")
 
 
 def rehearse(root, old_app, app):
     candidate = root / "candidate"
     candidate.mkdir()
     source = database(candidate)
-    env = capture_legacy(candidate, old_app)
+    env, old_session, old_identity = capture_legacy(candidate, old_app)
     keys = candidate / "data" / "keys"
     key_hashes = {item.name: hashlib.sha256(item.read_bytes()).digest() for item in keys.glob("key-*.xml")}
     assert key_hashes
@@ -136,6 +184,7 @@ def rehearse(root, old_app, app):
     assert hashlib.sha256(source.read_bytes()).hexdigest() == before
     print(json.dumps({"baseline": {k: v for k, v in inventory.items() if k != "objects"},
                       "rowCounts": {k: len(v) for k, v in baseline.items()}}, ensure_ascii=False))
+    reject_backup_paths(root, app, env, source)
     run_command(app, env, "migrate-v3", migration_backup, succeeds=False)
     for kind in ("missing", "corrupt", "unsupported", "schema-trigger", "sidecar"):
         isolated = root / kind
@@ -198,6 +247,7 @@ def rehearse(root, old_app, app):
     print("QA-M03 PASS: fresh and migrated SQLite have identical legacy and V3 tables, constraints, and indexes")
 
     with patch.object(qa, "APP", app), qa.server(candidate):
+        assert old_session.get("/me")["id"] == old_identity
         admin = api.Client()
         admin.login("admin")
         assert admin.get("/v3/features")["modules"] == []
@@ -210,11 +260,12 @@ def rehearse(root, old_app, app):
     run_command(app, env, "restore", migration_backup, "--confirm-offline")
     assert row_snapshot(source) == baseline
     with patch.object(qa, "APP", old_app), qa.server(candidate):
-        api.Client().login("admin")
+        assert old_session.get("/me")["id"] == old_identity
     checkpoint(source)
     run_command(app, env, "restore", v3_backup, "--confirm-offline")
     with patch.object(qa, "APP", app), patch.dict(os.environ, {"Live__Mode": "Sandbox", "Live__OwnerUsername": "admin",
             "V3__Enabled": "true", "V3__Modules__Recruitment": "true"}), qa.server(candidate):
+        assert old_session.get("/me")["id"] == old_identity
         login = api.Client()
         login.login("admin")
         after_cutover(login)
@@ -232,7 +283,7 @@ def rehearse(root, old_app, app):
     assert row_snapshot(safe_snapshot) == new_data
     assert {item.name: hashlib.sha256(item.read_bytes()).digest() for item in keys.glob("key-*.xml")} == key_hashes
     print("QA-M06 PASS: rollback in a separate copy shows new leads, receipts and LIVE events would be lost; current DB and a verified V3 snapshot preserve them")
-    print("QA-M04 subset PASS: validated restore on original schema-7 and candidate schema-8 binaries")
+    print("QA-M04 PASS: versions 2–8 covered with operations_migration; old/new binary restore and existing session verified against the original keyring")
 
 
 if __name__ == "__main__":

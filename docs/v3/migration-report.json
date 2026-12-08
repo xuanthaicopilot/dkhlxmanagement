@@ -132,7 +132,7 @@
     "integrity": "ok",
     "foreignKeyViolations": 0,
     "legacyReconciliation": "exact",
-    "backupSha256": "A52D76C3FCAAAEE208CC6700D0754D7AB2D36F2D4943C2C349D9E4B8F432B52C",
+    "backupSha256": "3EB1DE95B7C36CFCE34542372A266DC35CF60893F4E13D7508C8551D3ACB2B90",
     "migrationSha256": "3976B5E27E5005B73419B71D39C88E79E30F8117CDEA800EBBC85B1C33138AF6"
   },
   "elapsedSeconds": 2.125,
@@ -144,7 +144,10 @@
     "existingWal": "PASS",
     "injectedRollback": "PASS",
     "invalidSource": "PASS",
-    "postWriteSimulation": "PASS"
+    "postWriteSimulation": "PASS",
+    "backupPathWindows": "PASS",
+    "existingSessionAfterRestore": "PASS",
+    "fullDisk": "BLOCKED"
   },
   "nativeArm64": "BLOCKED"
 }
