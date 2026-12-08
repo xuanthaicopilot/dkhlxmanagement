@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace DKHLX.Web.Data;
-public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
+public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
 {
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
@@ -28,6 +28,7 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
     public DbSet<LiveSession> LiveSessions => Set<LiveSession>();
     public DbSet<LiveGap> LiveGaps => Set<LiveGap>();
     public DbSet<LiveInteraction> LiveInteractions => Set<LiveInteraction>();
+    internal IQueryable<LiveInteraction> LiveComments => LiveInteractions.Where(x => x.Kind == "Comment");
     public DbSet<SocialIdentity> SocialIdentities => Set<SocialIdentity>();
     public DbSet<ContactPermission> ContactPermissions => Set<ContactPermission>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
@@ -35,6 +36,17 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
     public DbSet<CareChange> CareHistory => Set<CareChange>();
     public DbSet<FollowUpRule> FollowUpRules => Set<FollowUpRule>();
     public DbSet<FollowUpExecution> FollowUpExecutions => Set<FollowUpExecution>();
+    public DbSet<Instructor> Instructors => Set<Instructor>();
+    public DbSet<Attendance> Attendance => Set<Attendance>();
+    public DbSet<ExamRound> ExamRounds => Set<ExamRound>();
+    public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
+    public DbSet<LicenseDelivery> Licenses => Set<LicenseDelivery>();
+    public DbSet<TuitionInstallment> TuitionInstallments => Set<TuitionInstallment>();
+    public DbSet<ServicePrice> ServicePrices => Set<ServicePrice>();
+    public DbSet<AdvisorPrice> AdvisorPrices => Set<AdvisorPrice>();
+    public DbSet<LiveSessionCost> LiveSessionCosts => Set<LiveSessionCost>();
+    public DbSet<OfficeAutomationRun> OfficeAutomationRuns => Set<OfficeAutomationRun>();
+    public DbSet<CustomerNotice> CustomerNotices => Set<CustomerNotice>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -58,6 +70,7 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
         b.Entity<FollowUpExecution>().HasOne<FollowUpRule>().WithMany().HasForeignKey(x => x.RuleId);
         b.Entity<FollowUpExecution>().HasOne<Lead>().WithMany().HasForeignKey(x => x.LeadId);
         b.Entity<Contact>().HasIndex(x => x.Phone);
+        b.Entity<Contact>().HasIndex(x => x.IdentityFingerprint).IsUnique();
         b.Entity<Lead>().HasIndex(x => x.ExternalId).IsUnique();
         b.Entity<Lead>().HasIndex(x => new { x.OwnerId, x.Status });
         b.Entity<Lead>().Property(x => x.Version).IsConcurrencyToken();
@@ -81,6 +94,24 @@ public class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>
         b.Entity<StudentStep>().HasIndex(x => new { x.EnrollmentId, x.Position }).IsUnique();
         b.Entity<JourneyTemplate>().HasIndex(x => x.PreviousId).IsUnique();
         b.Entity<AuditLog>().HasIndex(x => x.At);
+        b.Entity<Attendance>().HasKey(x => new { x.SessionId, x.EnrollmentId });
+        b.Entity<ExamRound>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<ExamAttempt>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<ExamAttempt>().HasIndex(x => new { x.EnrollmentId, x.RoundId }).IsUnique();
+        b.Entity<ExamAttempt>().HasIndex(x => new { x.EnrollmentId, x.AttemptNo }).IsUnique();
+        b.Entity<LicenseDelivery>().HasKey(x => x.EnrollmentId);
+        b.Entity<LicenseDelivery>().Property(x => x.EnrollmentId).ValueGeneratedNever();
+        b.Entity<LicenseDelivery>().HasOne(x => x.Enrollment).WithOne().HasForeignKey<LicenseDelivery>(x => x.EnrollmentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LicenseDelivery>().HasIndex(x => x.LicenseNumber).IsUnique();
+        b.Entity<LicenseDelivery>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<TuitionInstallment>().HasIndex(x => new { x.EnrollmentId, x.Number }).IsUnique();
+        b.Entity<ServicePrice>().HasKey(x => x.Service);
+        b.Entity<AdvisorPrice>().HasKey(x => new { x.Service, x.AdvisorId });
+        b.Entity<LiveSessionCost>().HasKey(x => x.LiveSessionId);
+        b.Entity<OfficeAutomationRun>().HasIndex(x => x.Key).IsUnique();
+        b.Entity<CustomerNotice>().HasIndex(x => new { x.ContactId, x.CreatedAt });
+        ConfigureV3(b);
         // Deliberately no delete API; preserve references and financial history.
     }
 }

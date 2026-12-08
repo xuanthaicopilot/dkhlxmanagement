@@ -58,6 +58,8 @@ def check(folder):
         latency=time.monotonic()-t
         settled();elapsed=time.monotonic()-t
         assert batch([event(0)]*100)=={"accepted":0,"duplicates":100}
+        skipped=[event("skipped-"+kind,kind=kind) for kind in ("Join","Gift","Like","Share","Follow")]
+        assert batch([event(0),*skipped])=={"accepted":0,"duplicates":1,"ignored":5}
         assert admin.get("/contacts")["total"]==admin.get("/leads")["total"]==1
         row=admin.get("/leads")["rows"][0]; lid=row["id"];cid=row["contactId"]
         assert row["phone"]=="" and row["grade"]=="Warm" and row["service"]=="A1"
@@ -89,11 +91,18 @@ def check(folder):
         settled(s2)
         assert admin.get("/contacts")["total"]==3 and admin.get("/leads")["total"]==4
         template=next(t["id"] for t in admin.get("/templates") if t["service"]=="A1")
-        admin.post("/enrollments",{"leadId":lid,"templateId":template})
+        learner=admin.post("/enrollments",{"leadId":lid,"templateId":template,"tuitionAgreed":500000})["id"]
         packet=event("converted",content="học bằng A1")
         batch([packet],s2);settled(s2)
         assert admin.get(f"/leads/{lid}")["status"]=="Converted" and admin.get("/leads")["total"]==4
         api.check("Cross-room rename, identical display names, concurrent intake, distinct demand, conversion preservation")
+        admin.put(f"/reports/live-finance/{session}",{"amount":80000})
+        admin.post("/finance/payments",{"enrollmentId":learner,"kind":"TuitionReceipt","recipient":"DKHLX",
+            "method":"Cash","amount":200000,"paidAt":at,"operationId":"8dfda3af-4151-42e0-82be-d7884f5c7b81"})
+        cost={row["id"]:row for row in admin.get("/reports/live-finance")["rows"]}
+        assert cost[session]["cost"]==80000 and cost[session]["tuition"]==200000
+        assert cost[session]["afterSessionCost"]==-80000 and cost[s2]["tuition"]==0
+        api.check("LIVE report assigns enrolled revenue once to the first known session and preserves explicit session cost")
         convo=admin.post("/conversations",{"leadId":lid,"channelId":channel,"provider":"TikTok","externalId":"qa-thread","evidence":"QA verified binding"})["id"]
         def inbound(mid,body,expected=200,thread="qa-thread"):
             return anon.post("/intake/messaging/events",{"externalConversationId":thread,"externalMessageId":mid,"provider":"TikTok",
@@ -120,7 +129,7 @@ def check(folder):
         assert msgs["paused"] and next(m for m in msgs["rows"] if m["id"]==msg)["state"]=="Cancelled"
         assert admin.get("/live/analytics")["sent"]==0
         assert admin.get("/leads?phone=yes&permission=Withdrawn&provider=TikTok")["total"]==2
-        csv=admin.get("/reports/leads.csv?status=Converted&phone=yes",raw=True).decode("utf-8-sig")
+        csv=admin.post("/reports/leads.csv?status=Converted&phone=yes",{"reason":"QA báo cáo LIVE"},raw=True).decode("utf-8-sig")
         assert len(csv.splitlines())==2 and "0900000111" in csv
         api.check("Draft approval, opt-out cancels approved item, channel paused and no send")
         anon.get("/integrations/status",expected=401)
@@ -133,7 +142,7 @@ def check(folder):
         outsider=api.Client();outsider.login("qa-other")
         outsider.get(f"/leads/{lid}/interactions",expected=404);outsider.get(f"/conversations/{convo}/messages",expected=404)
         outsider.get("/integrations/status",expected=403)
-        outsider.get("/reports/leads.csv?phone=yes",expected=403)
+        outsider.post("/reports/leads.csv?phone=yes",{"reason":"QA"},expected=403)
         admin.post("/live/channels",{},csrf=False,expected=400)
         anon.post(f"/intake/live/sessions/{session}/end",{"endedAt":at},headers=headers(live["token"]))
         admin.post("/integrations/clients/"+live["id"]+"/rotate")

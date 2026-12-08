@@ -38,9 +38,11 @@ internal static class StagingUpgrade
         {
             command.CommandText = "SELECT Version FROM Schema WHERE Id=1";
             version = Convert.ToInt32(command.ExecuteScalar());
-            if (version is not (2 or 3 or 4))
+            if (version is <2 or >DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
                 throw new InvalidOperationException("Unrecognized source schema for staging upgrade.");
-            if (version < 4)
+            if (version >= DKHLX.Web.Domain.SchemaInfo.CurrentVersion)
+                return;
+            if (version < DKHLX.Web.Domain.SchemaInfo.LegacyVersion)
             {
                 command.CommandText = "PRAGMA journal_mode=DELETE";
                 if (!string.Equals(command.ExecuteScalar()?.ToString(), "delete", StringComparison.OrdinalIgnoreCase))
@@ -53,6 +55,9 @@ internal static class StagingUpgrade
 
         if (version == 2) OperationsMigration.Run(["migrate-operations", Backup("schema-3"), "--confirm-offline"], dbPath);
         if (version < 4) LiveMigration.Run(["migrate-live", Backup("schema-4"), "--confirm-offline"], dbPath);
+        if (version < 5) LiveMigration.RunChannels(["migrate-live-channels", Backup("schema-5"), "--confirm-offline"], dbPath);
+        if (version < 6) LiveMigration.RunOffice(["migrate-office", Backup("schema-6"), "--confirm-offline"], dbPath);
+        if (version < 7) LiveMigration.RunTraining(["migrate-training", Backup("schema-7"), "--confirm-offline"], dbPath);
 
         using (var db = Open(dbPath))
         using (var tx = db.BeginTransaction())
@@ -86,7 +91,7 @@ internal static class StagingUpgrade
             tx.Commit();
         }
         File.Move(marker, Path.Combine(directory, $".completed-v22-{Guid.NewGuid():N}.json"));
-        Console.WriteLine("Staging schema 4 ready. New channel starts disabled.");
+        Console.WriteLine("Staging schema 7 ready. New channel starts disabled.");
     }
 
     private static SqliteConnection Open(string path)

@@ -49,7 +49,7 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
             try {
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-                var ids = await db.LiveInteractions.AsNoTracking().Where(x => x.State == "Pending" && x.NextAttemptAt <= DateTime.UtcNow)
+                var ids = await db.LiveComments.AsNoTracking().Where(x => x.State == "Pending" && x.NextAttemptAt <= DateTime.UtcNow)
                     .OrderBy(x=>x.Id).Select(x=>x.Id).Take(40).ToListAsync(stop);
                 foreach (var id in ids) {
                     stop.ThrowIfCancellationRequested();

@@ -63,7 +63,7 @@ def deliver(path, base, token, state, sandbox=False, sleep=time.sleep):
     while index < len(events):
         batch = events[index:index+100]
         result = post("interactions/batch",{"sessionId":session,"events":batch})
-        if result["accepted"]+result["duplicates"] != len(batch):
+        if result["accepted"]+result["duplicates"]+result.get("ignored", 0) != len(batch):
             raise ImportFailure("Unexpected batch acknowledgement")
         index += len(batch)
         state.execute("UPDATE Progress SET Next=?, State='Pending' WHERE Key=?", (index,key))

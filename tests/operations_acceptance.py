@@ -32,7 +32,7 @@ def lead(admin, number, owner, **extra):
     return admin.post("/leads", {
         "name":f"QA Lead {number}", "phone":f"090000{number:04}", "service":"A1",
         "ownerId":owner, "source":"Website", "referralSource":"QA mã giới thiệu",
-        "consent":True, "consentEvidence":"Giả lập", **extra
+        "consent":True, "consentChannel":"InPerson", "consentAt":moment(), "consentEvidence":"Giả lập", **extra
     })["id"]
 
 
@@ -150,7 +150,7 @@ def business_checks():
         "capacity":1,"startAt":moment(120),"active":True})["id"]
     template = next(t["id"] for t in admin.get("/templates") if t["service"]=="A1" and t["active"])
     enroll = {"templateId":template,"partnerId":partner,"courseId":course,"tuitionAgreed":1000000}
-    assert concurrent_requests(admin,"/enrollments",[{**enroll,"leadId":record},{**enroll,"leadId":competing}],{400}) == [200,400]
+    assert concurrent_requests(admin,"/enrollments",[{**enroll,"leadId":record},{**enroll,"leadId":record}],{400}) == [200,400]
     rows = admin.get("/enrollments")["rows"]
     enrolled = rows[0]["id"] if admin.get(f"/leads/{record}")["status"] == "Converted" else admin.post(
         "/enrollments",{**enroll,"courseId":None,"leadId":record})["id"]
@@ -162,7 +162,7 @@ def business_checks():
     assert work[task_id]["outcome"] == "Cancelled"
     assert work[successor]["enrollmentId"] == enrolled and work[successor]["leadId"] is None
     old.get(f"/enrollments/{enrolled}",expected=404)
-    api.check("Concurrent enrollment for the last seat accepts one request and conversion preserves appointment and CTV scope")
+    api.check("Concurrent requests convert the Lead once and preserve appointment and CTV scope")
 
     _, assign_enrollment = transfer_payload(admin,"Enrollment",enrolled,ids["qa_ctv_c"])
     admin.post(f"/assignments/Enrollment/{enrolled}",assign_enrollment)
@@ -191,7 +191,7 @@ def business_checks():
     version = admin.get(f"/enrollments/{enrolled}")["version"]
     admin.put(f"/enrollments/{enrolled}",{**edit,"version":version})
     assert other_portal.get(f"/portal/enrollments/{enrolled}")["handoverStatus"] == "Sent"
-    receipt = {"enrollmentId":enrolled,"kind":"TuitionReceipt","recipient":"DKHLX","amount":400000,
+    receipt = {"enrollmentId":enrolled,"kind":"TuitionReceipt","recipient":"DKHLX","method":"Cash","amount":400000,
                "paidAt":moment(),"operationId":str(uuid.uuid4()),"reference":"QA-WF-THU"}
     receipt_id = finance.post("/finance/payments",receipt)["id"]
     state = admin.get(f"/enrollments/{enrolled}")

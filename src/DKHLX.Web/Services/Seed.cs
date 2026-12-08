@@ -9,9 +9,24 @@ public static class Seed
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-        await db.Database.EnsureCreatedAsync();
-        if (!await db.Schema.AnyAsync()) { db.Schema.Add(new SchemaInfo()); await db.SaveChangesAsync(); }
-        if (await db.Schema.SingleAsync() is not { Version: SchemaInfo.CurrentVersion }) throw new InvalidOperationException("Unsupported database schema. Stop writers. For schema 2 run migrate-operations, then for schema 3 run migrate-live. Use distinct new backup files.");
+        var file = db.Database.GetDbConnection().DataSource;
+        if (!File.Exists(file))
+        {
+            await db.Database.EnsureCreatedAsync();
+            db.Schema.Add(new SchemaInfo());
+            db.V3Services.AddRange(V3Migration.Services);
+            db.V3SchemaHistory.Add(V3Migration.Stamp(SchemaInfo.CurrentVersion));
+            await db.SaveChangesAsync();
+        }
+        var version = await db.Schema.Where(x => x.Id == 1).Select(x => x.Version).SingleAsync();
+        if (version is not (SchemaInfo.LegacyVersion or SchemaInfo.CurrentVersion))
+            throw new InvalidOperationException("Unsupported SQLite schema. Stop writers and apply the offline upgrades for the applicable source schema.");
+        var features = scope.ServiceProvider.GetRequiredService<V3Features>();
+        features.Available = version == SchemaInfo.CurrentVersion;
+        if (features.Available)
+            V3Migration.VerifyShape(file);
+        else if (cfg.GetValue<bool>("V3:Enabled"))
+            throw new InvalidOperationException("Enabled V3 requires the explicit offline migrate-v3 command.");
         var rm = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         foreach (var r in Roles.All) if (!await rm.RoleExistsAsync(r)) Check(await rm.CreateAsync(new IdentityRole(r)));

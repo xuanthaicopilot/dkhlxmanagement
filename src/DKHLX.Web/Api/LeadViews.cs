@@ -42,6 +42,21 @@ internal static class LeadViews
         if(messaging=="replied")q=q.Where(l=>messages.Any(x=>x.LeadId==l.Id && x.Direction=="Inbound"));
         if(messaging=="waiting")q=q.Where(l=>sent.Any(s=>s.LeadId==l.Id && !messages.Any(m=>m.LeadId==l.Id && m.Direction=="Inbound" && m.At>=s.At)));
         if(Value("enrolled")=="yes")q=q.Where(l=>db.Enrollments.Any(e=>e.LeadId==l.Id));
+        if(Value("due")=="yes")
+        {
+            var cutoff=DateTime.UtcNow;
+            q=q.Where(l=>l.Status!="Converted"&&l.Status!="Lost"&&l.FollowUpAt!=null&&l.FollowUpAt<=cutoff);
+        }
+        if(Value("consent")=="missing")q=q.Where(l=>l.Contact.ConsentAt==null&&
+            !permissions.Any(p=>p.ContactId==l.ContactId && p.State=="Granted"));
+        if(Value("link")=="unconfirmed")q=q.Where(l=>l.Source=="TikTok"&&
+            !db.SocialIdentities.Any(x=>x.ContactId==l.ContactId&&x.Provider=="TikTokLIVE"&&x.VerificationEvidence!=""));
+        if(Value("sla")=="overdue")
+        {
+            var now=DateTime.UtcNow;var limit=now.AddDays(-3);
+            q=q.Where(l=>l.Status!="Converted"&&l.Status!="Lost"&&
+                (l.FollowUpAt!=null?l.FollowUpAt<now:(l.LastInteractionAt??l.CreatedAt)<limit));
+        }
         return q;
     }
     internal static void MapLeadViews(this WebApplication app)

@@ -44,9 +44,11 @@ internal static class LiveIntake
             if (!client.Scopes.Split(' ').Contains(scope)) return Results.StatusCode(403);
             if (!long.TryParse(http.Request.Headers["X-Request-Time"], out var ts) ||
                 Math.Abs((decimal)DateTimeOffset.UtcNow.ToUnixTimeSeconds() - ts) > 300) return Results.Unauthorized();
-            if (!await db.LiveChannels.AnyAsync(x => x.Id == client.LiveChannelId && x.Enabled)) return Results.StatusCode(403);
+            if (!await db.LiveChannels.AnyAsync(x => x.Id == client.LiveChannelId && x.Enabled && x.ArchivedAt == null)) return Results.StatusCode(403);
             http.Items["client"] = client;
-            await db.IntegrationClients.Where(x => x.Id == client.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastUsedAt, DateTime.UtcNow));
+            var used = await db.IntegrationClients.Where(x => x.Id == client.Id && x.Enabled)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastUsedAt, DateTime.UtcNow));
+            if (used == 0) return Results.Unauthorized();
             return await next(ctx);
         });
         return group;
@@ -89,7 +91,7 @@ internal static class LiveIntake
             var s = await db.LiveSessions.SingleOrDefaultAsync(x => x.Id == id && x.LiveChannelId == channel);
             if (s == null) return Results.NotFound();
             var end = EventTime(input.EndedAt);
-            Need(end >= s.StartedAt && !await db.LiveInteractions.AnyAsync(x => x.LiveSessionId == id && x.OccurredAt > end), "Thời gian kết thúc không hợp lệ.");
+            Need(end >= s.StartedAt && !await db.LiveComments.AnyAsync(x => x.LiveSessionId == id && x.OccurredAt > end), "Thời gian kết thúc không hợp lệ.");
             if (s.EndedAt != null && s.EndedAt != end) return Results.Conflict();
             s.EndedAt = end;
             await db.SaveChangesAsync(); await tx.CommitAsync();
@@ -109,6 +111,9 @@ internal static class LiveIntake
         live.MapPost("/live/interactions/batch", async (LiveBatch input, HttpContext http, AppDb db) => {
             var client = Client(http);
             await using var tx = await db.Database.BeginTransactionAsync();
+            if (!await db.IntegrationClients.AnyAsync(x => x.Id == client.Id && x.Enabled && x.KeyHash == client.KeyHash) ||
+                !await db.LiveChannels.AnyAsync(x => x.Id == client.LiveChannelId && x.Enabled && x.ArchivedAt == null))
+                return Results.StatusCode(403);
             var session = await db.LiveSessions.SingleOrDefaultAsync(x => x.Id == input.SessionId && x.LiveChannelId == client.LiveChannelId);
             if (session == null) return Results.NotFound();
             var result = await Enqueue(db, session, client, input.Events, app.Configuration, app.Environment);
@@ -126,17 +131,22 @@ internal static class LiveIntake
         var keys = events.Select(e => Required(e?.SourceEventId, 160)).Distinct().ToArray();
         var known = await db.LiveInteractions.Where(x => x.LiveSessionId == session.Id && keys.Contains(x.SourceEventId)).ToDictionaryAsync(x => x.SourceEventId);
         var added = 0;
+        var ignored = 0;
         foreach (var e in events) {
             CheckOrigin(e.Origin, cfg, env);
             var kind = Choice(e.Kind, ["Comment","Follow","Share","Like","Gift","Join"]);
+            if (kind != "Comment") {
+                ignored++;
+                continue;
+            }
             var when = EventTime(e.OccurredAt);
             Need(when >= session.StartedAt && (session.EndedAt == null || when <= session.EndedAt), "Sự kiện nằm ngoài phiên.");
             Need((e.Content?.Length ?? 0) <= 3000, "Nội dung quá dài.");
             var item = new LiveInteraction { LiveSessionId = session.Id, ClientId = client.Id, SourceEventId = Required(e.SourceEventId,160),
-                ExternalUserId = kind == "Comment" ? Required(e.ExternalUserId,160) : Text(e.ExternalUserId,160),
+                ExternalUserId = Required(e.ExternalUserId,160),
                 Username = Text(e.Username,100), DisplayName = Text(e.DisplayName,160), Kind = kind,
                 Content = e.Content ?? "", OccurredAt = when };
-            Need(kind != "Comment" || !string.IsNullOrWhiteSpace(item.Content), "Bình luận trống.");
+            Need(!string.IsNullOrWhiteSpace(item.Content), "Bình luận trống.");
             if (known.TryGetValue(item.SourceEventId, out var old)) {
                 if (old.Kind != kind || old.ExternalUserId != item.ExternalUserId || old.Content != item.Content ||
                     old.OccurredAt != when || old.Username != item.Username || old.DisplayName != item.DisplayName)
@@ -148,11 +158,13 @@ internal static class LiveIntake
             added++;
         }
         if (added > 0) {
-            if (await db.LiveInteractions.CountAsync(x => x.State == "Pending") + added > 10000)
+            if (await db.LiveComments.CountAsync(x => x.State == "Pending") + added > 10000)
                 throw new ConflictException("Hàng đợi đầy. Thử lại với cùng ID sự kiện.");
             await db.LiveChannels.Where(x => x.Id == session.LiveChannelId).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastReceivedAt, DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
-        return new { accepted = added, duplicates = events.Length - added };
+        var duplicates = events.Length - added - ignored;
+        if (ignored > 0) return new { accepted = added, duplicates, ignored };
+        return new { accepted = added, duplicates };
     }
 }

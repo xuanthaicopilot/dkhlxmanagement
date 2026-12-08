@@ -35,12 +35,12 @@ function leadViewTools(rows) {
             choose('service','Hạng bằng',meta.services),f('source','Nguồn','text',leadFilters.source),f('area','Khu vực','text',leadFilters.area),
             f('session','Mã phiên LIVE','number',leadFilters.session),f('owner','Mã nhân viên','text',leadFilters.owner),
             f('from','Tạo từ','datetime-local',local(leadFilters.from)),f('to','Đến','datetime-local',local(leadFilters.to)),
-            choose('sort','Sắp xếp',[['score','Điểm cao trước']])
-        ],async v=>{leadFilters=Object.fromEntries(Object.entries(v).filter(([,value])=>value));leadPage=1;await navigate('leads');})),
+            choose('sla','Theo dõi SLA',[['overdue','Quá hạn theo dõi']]),choose('sort','Sắp xếp',[['score','Điểm cao trước'],['oldest','Cũ nhất'],['name','Tên A–Z'],['followup','Ngày hẹn']])
+        ],async v=>{leadFilters=Object.fromEntries(Object.entries(v).filter(([,value])=>value));leadPage=1;await navigate('leads');},'',{submitLabel:'Áp dụng',quiet:true})),
         btn('Lưu bộ lọc',()=>{localStorage.setItem(key,JSON.stringify({filters:leadFilters,status:leadState}));notice('Đã lưu bộ lọc trên trình duyệt này.');}),
         localStorage.getItem(key)?btn('Dùng bộ lọc đã lưu',async()=>{const saved=JSON.parse(localStorage.getItem(key));leadFilters=saved.filters;leadState=saved.status;leadPage=1;await navigate('leads');}):null,
         Object.keys(leadFilters).length?btn('Xóa bộ lọc',async()=>{leadFilters={};leadPage=1;await navigate('leads');}):null,
-        admin()?link('Xuất CSV theo bộ lọc','/api/reports/leads.csv?'+new URLSearchParams({...leadFilters,q:leadQuery,status:leadState})):null,
+        admin()?btn('Xuất CSV theo bộ lọc',()=>officeCsv('/reports/leads.csv?'+new URLSearchParams({...leadFilters,q:leadQuery,status:leadState}),'leads.csv')):null,
         !board && rows.length?btn('Tạo việc cho Lead đã chọn',()=>{
             const selected=Array.from(content.querySelectorAll('input[data-lead]:checked'),x=>rows.find(r=>String(r.id)===x.dataset.lead));
             if(!selected.length)throw Error('Hãy chọn ít nhất một Lead.');
@@ -177,9 +177,17 @@ async function liveScreen(token) {
                         ? (['connected','connecting','disconnected'].includes(channelState(c)?.status)
                             ? btn('Ngắt',async()=>{await api('/live/disconnect','POST',{uniqueId:c.username});await liveScreen(token);})
                             : btn('Kết nối',async()=>{await api('/live/connect','POST',{uniqueId:c.username});localStorage.setItem(key,c.username);await liveScreen(token);}))
-                        : null)]],channels)),
-        panel('Phiên LIVE',table([['Phòng',s=>btn(s.externalRoomId,()=>sessionDetail(s.id))],['Kênh',s=>channels.find(c=>c.id===s.liveChannelId)?.displayName],
-            ['Bắt đầu',s=>date(s.startedAt)],['Kết thúc',s=>s.endedAt?date(s.endedAt):'Đang mở'],['Thời lượng',s=>Math.max(0,Math.floor(((dt(s.endedAt)||new Date())-dt(s.startedAt))/60000))+' phút'],['Bình luận',s=>s.comments],['Khách',s=>s.contacts],['Lead mới',s=>s.newLeads]],sessions),
+                        : null,
+                    btn('Xóa kết nối',async()=>{
+                        if(!confirm('Xóa kết nối @'+c.username+'? Kênh sẽ ngừng nhận sự kiện và các phiên cũ vẫn xem được.'))return;
+                        await api('/live/channels/'+c.id,'DELETE');
+                        const stored=localStorage.getItem(key)?.trim().toLowerCase();
+                        if(stored===c.username.toLowerCase() || stored===channelState(c)?.uniqueId || stored===c.channelExternalId.toLowerCase())localStorage.removeItem(key);
+                        await navigate('live');
+                        notice('Đã xóa kết nối TikTok.');
+                    }))]],channels)),
+        panel('Phiên LIVE',table([['Phòng',s=>btn(s.externalRoomId,()=>sessionDetail(s.id))],['Kênh',s=>s.channelName],
+            ['Bắt đầu',s=>date(s.startedAt)],['Kết thúc',s=>{const c=channels.find(x=>x.id===s.liveChannelId),state=c?channelState(c)?.status:null;return s.endedAt?date(s.endedAt):state==='connected'?'Đang thu bình luận':state==='disconnected'?'Gián đoạn kết nối':'Chưa ghi nhận kết thúc';}],['Thời lượng',s=>Math.max(0,Math.floor(((dt(s.endedAt)||new Date())-dt(s.startedAt))/60000))+' phút'],['Bình luận',s=>s.comments],['Khách',s=>s.contacts],['Lead mới',s=>s.newLeads]],sessions),
             morePages(sessionPage,sessions,30,async p=>{sessionPage=p;await navigate('live');})));
     pollDirectStatus(token, badgeWrap, logBox, direct.active?.status || 'idle');
     refreshWhileViewing(token,()=>liveScreen(token));
@@ -193,19 +201,22 @@ function importFile(channels) {
         try {
             const f=file.files[0];if(!f || f.size>512000)throw Error('Chọn tệp JSON nhỏ hơn 500 KB.');
             const data=JSON.parse(await f.text());const r=await api('/live/import','POST',{...data,clientChannelId:Number(channel.value)});
-            modal.close();await sessionDetail(r.id);notice('Đã nhận '+r.result.accepted+' sự kiện, trùng '+r.result.duplicates+'.');
+            modal.close();await sessionDetail(r.id);
+            const ignored=r.result.ignored?' · Bỏ qua '+r.result.ignored:'';
+            notice('Đã nhận '+r.result.accepted+' bình luận · Trùng '+r.result.duplicates+ignored);
         } catch(e){feedback.textContent=e.message;}
     },'primary'));modal.showModal();
 }
 async function sessionDetail(id,page=1) {
     const token=++loadId;const d=await api('/live/sessions/'+id+'?page='+page);if(token!==loadId)return;
+    setActiveNavigation('live');pushRoute('live',id);
     show(panel('Phiên '+d.session.externalRoomId,el('div','row',btn('Danh sách phiên',()=>navigate('live')),btn('Làm mới',()=>sessionDetail(id,page)),
         btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');})),
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,
         table([['Thời điểm',r=>date(r.occurredAt)],['Khách',r=>r.leadId?btn(r.displayName||'Mở Lead',()=>openLeadCare(r.leadId)):r.displayName],
-            ['Tương tác',r=>r.content||r.kind],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
-                r.answered?'Đã trả lời':r.kind==='Comment' && r.state==='Processed'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
+            ['Bình luận',r=>r.content],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
+                r.answered?'Đã trả lời':r.state==='Processed'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
         morePages(page,d.rows,50,p=>sessionDetail(id,p))));
     if(!d.session.endedAt || d.pending)refreshWhileViewing(token,()=>sessionDetail(id,page));
 }

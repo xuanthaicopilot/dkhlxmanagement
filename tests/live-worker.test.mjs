@@ -12,7 +12,7 @@ test('normalizeHandle parses TikTok URLs, @handles, and rejects invalid username
   assert.equal(normalizeHandle('bad handle!'), '');
 });
 
-test('normalizeLiveEvent maps chat, like, gift, join and rejects synthetic flags', () => {
+test('normalizeLiveEvent keeps comments and ignores non-chat and synthetic events', () => {
   const roomId = '7412345678901234567';
   const now = Date.now() - 1000;
   const chat = normalizeLiveEvent('Comment', {
@@ -27,21 +27,10 @@ test('normalizeLiveEvent maps chat, like, gift, join and rejects synthetic flags
   assert.equal(chat.displayName, 'Anh Tuấn');
   assert.equal(chat.content, 'Học bằng A1 ở đâu vậy?');
 
-  const like = normalizeLiveEvent('Like', {
-    user: { userId: '881122334455', nickname: 'Anh Tuấn' },
-    likeCount: 15
-  }, roomId, 'thuongremix19');
-  assert.equal(like.kind, 'Like');
-  assert.equal(like.content, 'Thả 15 tim');
-
-  const gift = normalizeLiveEvent('Gift', {
-    user: { userId: '881122334455', nickname: 'Anh Tuấn' },
-    giftId: 5655,
-    giftDetails: { giftName: 'Hoa hồng' },
-    _comboCount: 3
-  }, roomId, 'thuongremix19');
-  assert.equal(gift.kind, 'Gift');
-  assert.equal(gift.content, 'Tặng 3x Hoa hồng');
+  for (const kind of ['Like', 'Gift', 'Join', 'Follow', 'Share']) {
+    assert.equal(normalizeLiveEvent(kind, { user: { userId: '881122334455' },
+      comment: 'Chỉ nhận loại Comment' }, roomId, 'thuongremix19'), null);
+  }
 
   assert.equal(normalizeLiveEvent('Comment', {
     common: { msgId: '123', roomId },

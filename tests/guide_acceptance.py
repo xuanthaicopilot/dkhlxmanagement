@@ -1,6 +1,7 @@
 """Real API and Edge smoke test for the help and connector bundle."""
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import tempfile
 from zipfile import ZipFile
@@ -38,7 +39,26 @@ def guide_check(folder):
             target.get_by_role("button",name=name,exact=True).click()
 
         sign_in(page,"admin")
+        page.get_by_role("button", name="Mở menu").click()
+        navigation = page.locator("#navigation")
+        expect(navigation.locator(".nav-group")).to_have_text([
+            "Công việc hằng ngày", "Tuyển sinh & chăm sóc", "Học viên & đào tạo",
+            "Đối tác & quy trình", "Tài chính", "Báo cáo", "Quản trị", "Trợ giúp"
+        ])
+        expect(navigation.locator('[aria-current="page"]')).to_have_text("◫Tổng quan")
+        v3_enabled = os.getenv("V3__Enabled", "").lower() == "true"
+        expected_version = "V3.0" if v3_enabled else "V2.2"
+        expect(page.locator("footer.footer")).to_contain_text(expected_version)
+        if v3_enabled:
+            expect(navigation.get_by_role("button", name="Học viên 360", exact=True)).to_be_visible()
+        page.screenshot(path=str(Path(tempfile.gettempdir()) / f"dkhlx-menu-{expected_version}-390.png"))
+        page.get_by_role("button", name="Mở menu").click()
         mobile_nav(page,"Hướng dẫn sử dụng")
+        if v3_enabled:
+            page.get_by_role("button", name="Học viên 360 và lịch sử theo phiên LIVE", exact=True).click()
+            page.get_by_role("button", name="Mở Học viên 360", exact=True).click()
+            expect(page.locator("h1", has_text="Học viên 360")).to_be_visible()
+            mobile_nav(page,"Hướng dẫn sử dụng")
         find = page.get_by_label("Tìm chức năng hoặc thao tác")
         find.fill("kiem tra live dien thoai")
         find.press("Enter")
@@ -65,10 +85,23 @@ def guide_check(folder):
         mobile_nav(page,"TikTok LIVE")
         page.get_by_role("button",name="Hướng dẫn kết nối",exact=True).click()
         expect(page.get_by_role("heading",name="Kết nối LIVE từ Windows")).to_be_visible()
+        mobile_nav(page,"Hướng dẫn sử dụng")
+        page.get_by_role("button",name="Mục lục",exact=True).click()
+        page.get_by_role("button",name="Xếp lớp, lịch học và điểm danh",exact=True).click()
+        demo=page.get_by_role("img",name="Màn hình điểm danh trên điện thoại với dữ liệu minh họa")
+        expect(demo).to_be_visible()
+        demo.scroll_into_view_if_needed()
+        assert demo.evaluate("image => image.decode().then(() => image.naturalWidth)") == 390
         other=browser.new_page(viewport={"width":390,"height":844})
         sign_in(other,"qa_guide_student")
-        mobile_nav(other,"Hướng dẫn sử dụng")
+        other.get_by_role("button", name="Mở menu").click()
+        student_navigation = other.locator("#navigation")
+        expect(student_navigation.get_by_role("button", name="Tài khoản", exact=True)).to_have_count(0)
+        expect(student_navigation.get_by_role("button", name="TikTok LIVE", exact=True)).to_have_count(0)
+        expect(student_navigation.locator(".nav-group", has_text="Quản trị")).to_have_count(0)
+        other.get_by_role("button", name="Hướng dẫn sử dụng", exact=True).click()
         expect(other.get_by_role("button",name="Cổng học viên và đối tác")).to_be_visible()
+        expect(other.get_by_role("button",name="Vai trò, phân quyền và dữ liệu cá nhân")).to_be_visible()
         expect(other.get_by_role("button",name="Kết nối LIVE từ Windows",exact=True)).to_have_count(0)
         assert not errors,errors
         browser.close()

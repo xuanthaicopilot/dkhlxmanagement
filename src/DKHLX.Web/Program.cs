@@ -12,15 +12,26 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "migrate-operations" or "migrate-live" or "upgrade-staging") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema") ? Array.Empty<string>() : args);
 // Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
 Directory.CreateDirectory(dataDir);
 var dbPath = Path.Combine(dataDir, "dkhlx.db");
+if (args.Length > 0 && args[0] == "schema-version")
+{
+    if (args.Length != 1) throw new ArgumentException("schema-version");
+    Console.WriteLine(BackupTool.ReadSchemaVersion(dbPath));
+    return 0;
+}
 if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-operations") { OperationsMigration.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live") { LiveMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-live-channels") { LiveMigration.RunChannels(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-office") { LiveMigration.RunOffice(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-training") { LiveMigration.RunTraining(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-v3") { V3Migration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "inspect-schema") { V3Migration.Inspect(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "upgrade-staging")
 {
     if (!args.SequenceEqual(["upgrade-staging", "--confirm-offline"]))
@@ -32,7 +43,14 @@ var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = 
 builder.Services.AddSingleton<DirectLiveService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DirectLiveService>());
 builder.Services.AddHostedService<LiveWorker>();
+builder.Services.AddHostedService<OfficeAutomation>();
+builder.Services.AddHttpClient("customer-notices", client => client.Timeout=TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false });
+builder.Services.AddSingleton(sp=>new ScheduledBackups(dbPath,sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<IWebHostEnvironment>(),sp.GetRequiredService<ILogger<ScheduledBackups>>()));
+builder.Services.AddHostedService(sp=>sp.GetRequiredService<ScheduledBackups>());
 builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs));
+builder.Services.AddSingleton<V3Features>();
 builder.Services.AddIdentity<AppUser, IdentityRole>(o => {
     o.Password.RequiredLength = 12; o.Password.RequireDigit = true; o.Password.RequireUppercase = true; o.Password.RequireLowercase = true; o.Password.RequireNonAlphanumeric = true;
     o.Lockout.MaxFailedAccessAttempts = 5; o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
@@ -108,5 +126,6 @@ app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? 
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
 app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapLeadViews();
+app.MapV3();
 app.Run();
 return 0;

@@ -1,55 +1,25 @@
-DKHLX Management — Driving School Enrolment & Student Management System
-A standalone web application that runs the enrolment office behind
-dangkyhoclaixe.vn, a Vietnamese driving-licence
-training service. It manages the full front-office flow: leads (including
-TikTok LIVE lead capture), enrolment profiles with personal-data consent,
-learning-path templates, classes, basic finance, and scoped student/partner
-portals.
-Live system: https://managed.daotaolaixe.ggff.net/
-Main site: https://dangkyhoclaixe.vn
-Status: Release candidate (V2.2), actively developed. The UI is in
-  Vietnamese. This is RC source code, not yet a production-accepted release.
-Features
-Lead management — Kanban board, care history, follow-up scheduling,
-  duplicate-phone guard when creating profiles.
-TikTok LIVE integration — lead capture from live sessions, inbox,
-  automation rules, and live-performance reporting.
-Enrolment — convert a lead into a student using licence-category
-  learning-path templates, with class capacity checks.
-Learning paths — versioned templates; existing student records keep
-  their original step snapshot when a template changes.
-Finance (VND) — tuition and referral fees, with pass-through tuition
-  kept separate from referral revenue; transactions are append-only.
-Student & partner portals — role-scoped accounts; students see only
-  their own record, partners only records validly handed over to them.
-CSV import/export — UTF-8 import with preview and duplicate handling;
-  Excel-friendly export.
-Offline-friendly frontend — vanilla CSS/JS, no CDN dependencies.
-Tech stack
-.NET 10, ASP.NET Core Razor Pages, EF Core + SQLite, ASP.NET Identity
-Internal API protected by cookie auth + antiforgery
-Docker Compose deployment (loopback-bound, separate database volume)
-Tests: real API smoke suite (Python) + Playwright UI mock tests
-Quick start (Windows)
-Install the .NET 10 SDK (not just the runtime).
-Double-click Run-Local.cmd and create an admin password (12+ characters,
-   mixed case, digit and symbol). There is no default password in the source.
-Open http://127.0.0.1:5085 and sign in as admin.
-Data lives in local-data/dkhlx.db. In Development the app binds to localhost
-only. Seed data contains only learning-path templates — no fake student or
-payment records.
-Project structure
-src/DKHLX.Web/   Razor Pages, API, EF Core, Identity, Vietnamese UI
-tests/           API smoke suite + mocked browser smoke tests
-deploy/          Dockerfile, Compose, Nginx example, backup script
-docs/            Deployment, API, QA, data model, previews
-License
-MIT — see LICENSE.
+# DKHLX Management V3.0
 
-<!-- Vietnamese documentation below -->
-# DKHLX Student Manager V2.0 — Release Candidate
+V3 dùng chung project và SQLite của V2.x. Bản V3 đã chạy trên Coolify. Hồ sơ phát hành ghi phạm vi kiểm thử và tính năng còn chờ xác minh. [Hồ sơ phát hành](docs/v3/RELEASE-REPORT.md) · [Ma trận QA](docs/v3/QA-TRACEABILITY.md)
 
-Ứng dụng độc lập quản lý Lead, hồ sơ ghi danh, lộ trình, lớp học, tài chính cơ bản, cổng học viên và đối tác cho dangkyhoclaixe.vn. Không yêu cầu Dynamics 365, Dataverse, AI API hay plugin WordPress. **Đây là mã nguồn RC, chưa phải bản production đã nghiệm thu.**
+Ứng dụng quản lý tuyển sinh, học viên, đào tạo, sát hạch và tài chính cho dangkyhoclaixe.vn. [Mở DKHLX Management](https://managed.daotaolaixe.ggff.net/Login)
+
+## Hướng dẫn sử dụng
+
+Sau khi đăng nhập, mở **Trợ giúp → Hướng dẫn sử dụng**. Tìm theo tên chức năng hoặc thao tác, ví dụ `doi soat`, `thi lai` hoặc `kiem tra live dien thoai`. Trên điện thoại, bấm **Mở menu** trước khi chọn nhóm. Các mục hiển thị theo vai trò và cấu hình V3.
+
+| Công việc | Vị trí trong menu |
+| --- | --- |
+| Xem việc đến hạn và lịch hẹn | **Công việc hằng ngày** → Tổng quan, Công việc, Lịch & tích hợp |
+| Tiếp nhận và chăm sóc khách | **Tuyển sinh & chăm sóc** → Lead, Hồ sơ cá nhân, Hộp thư, TikTok LIVE |
+| Theo dõi hồ sơ, giấy tờ, lớp, tiến độ và lượt thi | **Học viên & đào tạo** → Học viên 360, Học viên, Lớp & lịch học, Giáo viên, Thi & cấp bằng, Sát hạch V3 |
+| Thiết lập đối tác, checklist và lộ trình | **Đối tác & quy trình** → Đối tác, Mẫu giấy tờ, Lộ trình phiên bản, Mẫu lộ trình |
+| Quản lý tiền, giá và đối soát | **Tài chính** → Tài chính, Giá và đối soát, Bảng giá dịch vụ, Đối soát quỹ, Đối soát CTV |
+| So sánh kết quả theo kỳ và phiên LIVE | **Báo cáo** → Báo cáo theo kỳ, Báo cáo ghi danh, Hiệu quả LIVE, Chi phí & doanh thu LIVE |
+| Cấp quyền, nhập xuất, tích hợp và sao lưu | **Quản trị** → Tài khoản, Import / Export, Ứng dụng tích hợp, Nhật ký, Sao lưu |
+| Xem hồ sơ học viên hoặc nhận bàn giao đối tác | **Cổng thông tin** → Hồ sơ của tôi |
+
+Để xem phạm vi từng vai trò và quy tắc chia sẻ, mở bài **Vai trò, phân quyền và dữ liệu cá nhân**. Bài **Bắt đầu, lọc và sắp xếp** hướng dẫn lọc bảng, chọn thứ tự và mở lại một hồ sơ qua URL.
 
 ## 1. Chạy thử trên Windows
 
@@ -68,8 +38,8 @@ bao gồm hướng dẫn nâng cấp bản sao SQLite schema 2 và các quyết 
 
 - Tạo đối tác → tạo lớp → thêm buổi học.
 - Tạo Lead (dùng dữ liệu giả), chọn nguồn và hạng bằng, ghi nhận lịch hẹn. Số điện thoại trùng sẽ chặn tạo hồ sơ mới; quản trị viên có thể xác nhận khác người dùng chung số. Tạo nhu cầu khác từ hồ sơ cá nhân có sẵn.
-- Ghi danh từ Lead: chọn mẫu đúng hạng bằng, đối tác, lớp (tùy chọn). Lead chuyển Converted, giữ lịch sử. Sức chứa lớp được kiểm tra khi ghi danh/xếp lớp.
-- Tại hồ sơ học viên, cập nhật công đoạn, checklist và công việc. Để bàn giao, cần căn cứ chia sẻ dữ liệu được ghi nhận; đặt Sent. Khi tất cả công đoạn Done/Skipped, có thể hoàn thành hồ sơ.
+- Ghi danh từ Lead, chọn mẫu đúng hạng bằng, đối tác và lớp dự kiến. Lead chuyển sang Đã ghi danh và giữ lịch sử. Xác nhận lớp sau khi hoàn thành các giấy tờ bắt buộc. Khi xếp lớp, hệ thống kiểm tra sức chứa.
+- Tại hồ sơ học viên, cập nhật công đoạn, checklist và công việc. Chọn lịch học với giáo viên, ghi điểm danh, quản lý lượt thi và nhập thông tin cấp bằng, bàn giao. Để bàn giao, cần căn cứ chia sẻ dữ liệu được ghi nhận; đặt Sent. Khi tất cả công đoạn Done/Skipped, có thể hoàn thành hồ sơ.
 - Tạo phiên bản mới mẫu lộ trình; hồ sơ cũ giữ bản sao bước cũ. Mẫu seed chỉ là quy trình vận hành gợi ý, cần đối chiếu quy định và đối tác.
 - Vào Tài chính: thiết lập học phí và phí giới thiệu, ghi nhận thu/hoàn bằng VND. Học phí thu hộ và doanh thu phí giới thiệu tách riêng. Giao dịch không có sửa/xóa; đối soát chứng từ bên ngoài trước khi nhập. Đây không phải phần mềm kế toán hoặc chứng từ thuế.
 - Tạo tài khoản Student liên kết mã Contact, hoặc Partner liên kết mã Partner. Học viên chỉ xem hồ sơ của mình; đối tác chỉ xem hồ sơ đã bàn giao hợp lệ, xác nhận tiếp nhận và cập nhật bước. Tài khoản không tự đăng ký.
@@ -107,6 +77,16 @@ Không sử dụng Bootstrap/Chart.js/SortableJS CDN: CSS và JS thuần để g
 
 Các màn hình TikTok LIVE, Lead, Hộp thư, Tự động hóa, Ứng dụng tích hợp và Hiệu quả LIVE dùng chung SQLite. Bản build local có đường nhập tệp và adapter TikFinity Desktop. Vận hành và tình trạng phát hành được ghi ở [hồ sơ V2.2](docs/V22.md). Xem [API](docs/API.md#dkhlx-v22), [mô hình](docs/MODEL.md#cấu-trúc-schema-4), [nâng cấp và quay lui](docs/DEPLOY.md#nâng-cấp-v22) và [QA](docs/QA.md#nghiệm-thu-v22).
 
-Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 4 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách.
+Để thử bằng dữ liệu giả, dùng một DataDir riêng với môi trường Development, Live__Mode=Sandbox và Live__OwnerUsername trỏ tới tài khoản Admin hoặc Advisor của DB thử. Database đang dùng cần được sao lưu và nâng cấp offline lên schema 7 trước khi khởi động bằng bản mới. Chế độ dữ liệu được lưu trong SQLite để ngăn chuyển DB thử thành DB nhận dữ liệu khách. [Nâng cấp SQLite](docs/DEPLOY.md#nâng-cấp-nghiệp-vụ-đào-tạo)
 
-Trong ứng dụng, mở **Hướng dẫn sử dụng** để xem các bước theo vai trò. Quản trị vào **Ứng dụng tích hợp** để tải **Bộ kết nối Windows** và mở hướng dẫn cho cả hai cách nhận TikTok LIVE.
+Quản trị vào **Quản trị → Ứng dụng tích hợp** để tải **Bộ kết nối Windows**. Bài **Kết nối LIVE từ Windows** hướng dẫn launcher và TikFinity Desktop.
+
+## English overview
+
+DKHLX Management supports the enrolment office behind dangkyhoclaixe.vn. The Vietnamese interface covers lead follow-up, TikTok LIVE intake, consent, enrolments, versioned learning paths, training schedules, exams, tuition and referral fees, and access for students and partners.
+
+The app uses .NET 10, ASP.NET Core Razor Pages, EF Core with SQLite, and ASP.NET Identity. The frontend uses plain CSS and JavaScript. The repository includes API and Playwright tests, a Dockerfile, a loopback-bound Compose example, and deployment and recovery documentation.
+
+On Windows, install the .NET 10 SDK and run Run-Local.cmd to create your first admin password. The local app listens on loopback and stores SQLite data in local-data/dkhlx.db. Follow the Vietnamese guide above for daily use.
+
+Licensed under the [MIT License](LICENSE).

@@ -1,5 +1,7 @@
 # V2.0 RC — QA and limitations
 
+Hồ sơ V3.0 ghi bằng chứng kiểm thử trên dữ liệu giả, theo từng ID trong blueprint. [Đường cơ sở](v3/BASELINE.md) · [Ma trận 64 kịch bản](v3/QA-TRACEABILITY.md)
+
 ## Executed in authoring environment
 
 | Test | Result |
@@ -165,3 +167,60 @@ UI tests dùng Playwright Python và Edge đã cài. Bộ test tự tạo SQLite
 | `dotnet list src/DKHLX.Web/DKHLX.Web.csproj package --vulnerable --include-transitive --no-restore` | Nguồn NuGet không báo gói có lỗ hổng. |
 
 Máy kiểm thử thiếu Docker CLI. Bản build container Linux ARM64 và smoke test trên Coolify vẫn cần xác minh trước khi triển khai.
+
+## Nghiệm thu bộ lọc và xóa kết nối LIVE
+
+| Lệnh | Kết quả trên dữ liệu giả |
+|---|---|
+| `dotnet build src/DKHLX.Web/DKHLX.Web.csproj -c Release` | Đạt, 0 lỗi và cảnh báo. |
+| `py -3.12 tests/direct_live_acceptance.py` | 3 nhóm đạt khi chạy riêng. Bản Release trước sửa lưu loại sự kiện ngoài bình luận. Bản mới chỉ hiển thị bình luận, thu hồi credential khi xóa kết nối và vẫn mở được phiên cũ trên Edge. |
+| `py -3.12 tests/live_acceptance.py` | 7 nhóm đạt, kiểm tra lô có cả bình luận và các loại bị bỏ qua. |
+| `py -3.12 tests/windows_acceptance.py` | 29 kiểm tra API, UI và sao lưu/khôi phục đạt. |
+| `py -3.12 tests/operations_migration.py` | Nâng cấp đến schema 5, khôi phục schema 4 và đối chiếu số thu 400.000 ₫ thành công. |
+| `node --test tests/live-worker.test.mjs tests/tikfinity.test.mjs tests/community-live.test.mjs` | 8 kiểm tra đạt. |
+| `dotnet list src/DKHLX.Web/DKHLX.Web.csproj package --vulnerable --include-transitive --no-restore` | Nguồn NuGet không báo gói có lỗ hổng. |
+
+Khi chạy song song với các bộ khác, một lượt kiểm thử LIVE trực tiếp đạt các kiểm tra nhưng Windows giữ
+tệp log tạm lúc dọn thư mục. Lượt chạy riêng thoát thành công. Chưa kiểm tra trên phiên TikTok thật hoặc
+triển khai trên Coolify.
+
+## Nghiệm thu P0 cho văn phòng
+
+| Kiểm tra trên Windows với dữ liệu giả | Kết quả |
+|---|---|
+| Build Release và kiểm tra NuGet | 0 lỗi, 0 cảnh báo. Nguồn NuGet không báo gói có lỗ hổng. |
+| `py -3.12 tests/office_acceptance.py` | Kiểm tra quyền xem dữ liệu, nhập lý do xuất CSV, đối chiếu số và CCCD trùng, KPI qua nhiều trang, công nợ, đối soát ngày và luồng tạo nhanh ở 390 px trên Edge. Khôi phục bản sao tự động vào thư mục riêng, mở lại hệ thống và đối chiếu đúng 1.050.000 ₫ học phí thu ròng. |
+| `py -3.12 tests/operations_migration.py` | Chặn nâng cấp khi WAL còn đang được sử dụng. Nâng cấp từ schema 2 đến 6 và phục hồi các bản sao kiểm tra, bảo toàn sổ giao dịch. |
+| `py -3.12 tests/windows_acceptance.py` | Đạt 29 kiểm tra API, thao tác Edge và sao lưu/khôi phục. |
+| `py -3.12 tests/operations_acceptance.py` | Đạt 8 kịch bản Công việc, CTV, ghi danh và tài chính. |
+| `py -3.12 tests/live_acceptance.py` và `py -3.12 tests/direct_live_acceptance.py` | Đạt các kịch bản hồi quy nhập bình luận, lưu hồ sơ, giới hạn quyền và ngắt/xóa kết nối. |
+
+Kiểm tra Docker ARM64, Coolify và diễn tập phục hồi trên hạ tầng đích còn chờ triển khai.
+
+## Nghiệm thu đào tạo và tài chính
+
+| Lệnh chạy local | Kịch bản với dữ liệu giả |
+|---|---|
+| `dotnet build src/DKHLX.Web/DKHLX.Web.csproj -c Release` | Build Release đạt, 0 lỗi và 0 cảnh báo. |
+| `py -3.12 tests/training_acceptance.py` | Lịch trùng, checklist và lớp dự kiến, bảo lưu, thi lại, thu/hoàn phí, bàn giao bằng, phủ định quyền nhắn, công nợ theo từng đợt, báo cáo và lịch sử. Trình duyệt Edge 390 px kiểm tra liên kết hồ sơ, lọc/sắp xếp, QR và đăng nhập học viên. Công cụ ZXing giải mã ảnh QR chụp từ màn hình. |
+| `py -3.12 tests/office_acceptance.py` và `py -3.12 tests/windows_acceptance.py` | Đạt các kịch bản quyền, tổng tiền qua nhiều trang, ghi danh, Edge và khôi phục bản sao. |
+| `py -3.12 tests/operations_acceptance.py` và `py -3.12 tests/operations_migration.py` | Đạt các kịch bản giao CTV, chuyển đổi đồng thời, kiểm tra WAL, nâng cấp 2 → 7 và phục hồi sổ giao dịch từ bản sao SQLite. |
+| `py -3.12 tests/live_acceptance.py` và `py -3.12 tests/direct_live_acceptance.py` | Đạt các kịch bản nhập bình luận và báo cáo phân bổ doanh thu một lần theo phiên, xóa kết nối và quyền truy cập. |
+| `py -3.12 tests/guide_acceptance.py` | Edge 390 px mở được hướng dẫn điểm danh và tải đúng ảnh minh họa; các luồng tìm kiếm và tải bộ kết nối vẫn đạt. |
+| `node --check` cho JS giao diện và `node --test tests/live-worker.test.mjs tests/tikfinity.test.mjs tests/community-live.test.mjs` | Cú pháp hợp lệ và 8 kiểm tra worker đạt. |
+| `dotnet list src/DKHLX.Web/DKHLX.Web.csproj package --vulnerable --include-transitive --no-restore` | Nguồn NuGet chưa báo gói có lỗ hổng. |
+
+Chưa chạy Docker ARM64 hoặc gửi tin thật qua nhà cung cấp. Kiểm thử QR dùng ảnh và trình duyệt 390 px
+với tài khoản giả. Ảnh ví dụ trong ứng dụng dùng cùng dữ liệu nghiệm thu.
+
+## Kiểm tra bản phát hành schema 7
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `dotnet build src/DKHLX.Web/DKHLX.Web.csproj -c Release` và `dotnet publish` vào thư mục tạm | Build sạch. Gói có assembly, worker LIVE và ảnh hướng dẫn. |
+| `dotnet publish src/DKHLX.Web/DKHLX.Web.csproj -c Release -r linux-arm64 --self-contained false` vào thư mục tạm | Gói đích Linux ARM64 có `libe_sqlite3.so` và worker LIVE. |
+| `npm ci --omit=dev`, nạp `tiktok-live-connector`, `npm audit --omit=dev --audit-level=high` trong thư mục tạm | Node 24 nạp được thư viện. npm báo 0 lỗ hổng. |
+| Ba khối lệnh Bash trong hướng dẫn deploy | Đạt `bash -n`. |
+
+Máy Windows thiếu Docker CLI. Build container gốc trên ARM64, đọc trạng thái Coolify và chạy health
+qua HTTPS của bản phát hành vẫn cần kiểm tra ở staging.

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const endpoint='ws://127.0.0.1:21213/';
-const kinds={chat:'Comment',follow:'Follow',share:'Share',gift:'Gift',like:'Like',member:'Join'};
+const kinds={chat:'Comment'};
 const stable=value=>typeof value==='string' && value.trim().length>0 && value.length<=160 ? value : '';
 function timestamp(raw) {
     if(raw===undefined || raw===null)return null;
@@ -62,7 +62,7 @@ export async function flush(spool,sessionId,post){
     async function batch(slice){
         try{
             const result=await post('interactions/batch',{sessionId,events:slice.map(row=>JSON.parse(row.Payload))});
-            if(result.accepted+result.duplicates!==slice.length)throw Error('Incomplete acknowledgement');
+            if(result.accepted+result.duplicates+(result.ignored??0)!==slice.length)throw Error('Incomplete acknowledgement');
             spool.complete(slice);
         }catch(e){
             if([400,409,413].includes(e.status) && slice.length>1){
