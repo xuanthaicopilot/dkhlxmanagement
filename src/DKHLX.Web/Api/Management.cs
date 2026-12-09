@@ -19,7 +19,7 @@ public static partial class Management
     public static void MapManagement(this WebApplication app)
     {
         var a = app.MapGroup("/api").RequireAuthorization();
-        a.MapGet("/me", async (ClaimsPrincipal u, UserManager<AppUser> um) => { var x = await um.GetUserAsync(u); return x == null ? Results.Unauthorized() : Results.Ok(new { x.Id, x.DisplayName, x.UserName, role = (await um.GetRolesAsync(x)).FirstOrDefault() }); });
+        a.MapGet("/me", async (ClaimsPrincipal u, UserManager<AppUser> um, IConfiguration cfg) => { var x = await um.GetUserAsync(u); return x == null ? Results.Unauthorized() : Results.Ok(new { x.Id, x.DisplayName, x.UserName, role = (await um.GetRolesAsync(x)).FirstOrDefault(), leadScoringEnabled = cfg.GetValue<bool>("LEAD_SCORING_ENABLED") }); });
         a.MapPost("/me/change-password", async (ChangePassword input, ClaimsPrincipal u, UserManager<AppUser> um, SignInManager<AppUser> signIn) => { var x = await um.GetUserAsync(u); if (x == null) return Results.Unauthorized(); Seed.Check(await um.ChangePasswordAsync(x, input.Current ?? "", input.New ?? "")); await signIn.RefreshSignInAsync(x); return Results.Ok(); });
         a.MapGet("/meta", (IConfiguration cfg) => Results.Ok(new { services = ServiceCodes, leadStates = LeadStates, enrollmentStates = EnrollmentStates, stepStates = StepStates, handoverStates = HandoverStates, paymentKinds = PaymentKinds, consentChannels=ConsentChannels, identityCheckConfigured=IdentityKey(cfg)!=null })).RequireAuthorization(p => p.RequireRole(Staff.Concat([Roles.Finance]).ToArray()));
         var staff = a.MapGroup("").RequireAuthorization(p => p.RequireRole(Staff));

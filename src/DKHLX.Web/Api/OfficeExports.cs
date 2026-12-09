@@ -42,7 +42,7 @@ public static partial class Management
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin,Roles.Finance));
     }
 
-    private static async Task RecordExport(AppDb db,ClaimsPrincipal user,string type,int count,string reason)
+    internal static async Task RecordExport(AppDb db,ClaimsPrincipal user,string type,int count,string reason)
     {
         db.AuditLogs.Add(new AuditLog
         {

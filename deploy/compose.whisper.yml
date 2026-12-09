@@ -1,0 +1,15 @@
+services:
+  manager:
+    build:
+      target: manager-with-whisper
+    environment:
+      Transcription__ModelPath: /models/whisper.bin
+      Transcription__ModelVersion: ${WHISPER_MODEL_VERSION:?Set the verified model version}
+      Transcription__ModelSha256: ${WHISPER_MODEL_SHA256:?Set the verified model SHA-256}
+    volumes:
+      - type: bind
+        source: ${WHISPER_MODEL_FILE:?Set the absolute model file path}
+        target: /models/whisper.bin
+        read_only: true
+        bind:
+          create_host_path: false

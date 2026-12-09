@@ -116,6 +116,11 @@ internal static class CustomerCare
             await db.Messages.Where(x=>threads.Any(c=>c.Id==x.ConversationId) && (x.State=="AwaitingApproval" || x.State=="Approved" || x.State=="Draft"))
                 .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.State,"Cancelled"));
             var related=db.Leads.Where(l=>l.ContactId==lead.ContactId).Select(l=>l.Id);
+            var revision = Guid.NewGuid();
+            await db.Activities.Where(a => a.LeadId != null && related.Contains(a.LeadId.Value) &&
+                !a.Done && a.State == "Open" && a.SourceKey != null && a.SourceKey.StartsWith("lead-intelligence/"))
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, "Cancelled")
+                    .SetProperty(a => a.Done, true).SetProperty(a => a.Version, revision));
             await db.FollowUpExecutions.Where(r=>related.Contains(r.LeadId) && r.Result=="AwaitingApproval").ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Result,"Cancelled"));
             await threads.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Paused,true));
         }

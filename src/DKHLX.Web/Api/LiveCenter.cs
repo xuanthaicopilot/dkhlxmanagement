@@ -163,7 +163,11 @@ internal static class LiveCenter
         admin.MapGet("/live/sessions/{id:int}",async(int id,int? page,AppDb db)=>{
             var s=await db.LiveSessions.FindAsync(id);if(s==null)return Results.NotFound();
             var q=db.LiveComments.Where(x=>x.LiveSessionId==id);
-            return Results.Ok(new {session=s,gaps=await db.LiveGaps.Where(x=>x.LiveSessionId==id).OrderByDescending(x=>x.StartedAt).Take(30).Select(x=>new{x.StartedAt,x.EndedAt}).ToListAsync(),comments=await q.CountAsync(x=>x.Kind=="Comment"),pending=await q.CountAsync(x=>x.State=="Pending"),
+            return Results.Ok(new {session=s,replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
+                transcriptionEnabled=app.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"),
+                matchingEnabled=app.Configuration.GetValue<bool>("CONVERSATION_MATCHING_ENABLED"),
+                museEnabled=app.Configuration.GetValue<bool>("AI_TAGGING_ENABLED"),
+                gaps=await db.LiveGaps.Where(x=>x.LiveSessionId==id).OrderByDescending(x=>x.StartedAt).Take(30).Select(x=>new{x.StartedAt,x.EndedAt}).ToListAsync(),comments=await q.CountAsync(x=>x.Kind=="Comment"),pending=await q.CountAsync(x=>x.State=="Pending"),
                 failed=await q.CountAsync(x=>x.State=="DeadLetter"),rows=await q.OrderByDescending(x=>x.OccurredAt).ThenByDescending(x=>x.Id)
                 .Skip((Math.Clamp(page??1,1,100000)-1)*50).Take(50).Select(x=>new{x.Id,x.OccurredAt,x.Content,x.DisplayName,x.State,x.Reason,x.LeadId,x.Answered,x.Kind,x.ErrorCode}).ToListAsync()});
         });
