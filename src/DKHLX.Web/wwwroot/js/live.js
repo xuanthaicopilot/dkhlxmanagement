@@ -26,6 +26,7 @@ function leadViewTools(rows) {
     const yesNo=[['yes','Có'],['no','Chưa']];
     const choose=(name,title,choices)=>select(name,title,choices,leadFilters[name]||'',true);
     return el('div','row care-tools',
+        me.careCopilotEnabled?btn('Hàng đợi chăm sóc',()=>careQueue()):null,
         me.leadScoringEnabled?btn('Lead Intelligence',()=>leadIntelligenceCenter()):null,
         btn('Bộ lọc',()=>formDialog('Lọc Lead',[
             choose('phone','Điện thoại',[['yes','Có số'],['no','Chưa có số'],['review','Cần xác minh']]),
@@ -525,6 +526,7 @@ async function openLeadCare(id,page=1,source='') {
     if(token!==loadId)return;setActiveNavigation('leads');
     const profile=c.profile?.username;
     show(panel('Chăm sóc '+x.contact.name,el('div','row',btn('Chi tiết Lead',()=>leadDetail(id)),
+        me.careCopilotEnabled?btn('Trợ lý chăm sóc',()=>careQueue(1,'',id)):null,
         me.leadScoringEnabled?btn('Điểm và dẫn chứng',()=>leadIntelligenceScreen(id)):null,
         profile && /^[A-Za-z0-9._]{1,24}$/.test(profile)?link('Hồ sơ TikTok','https://www.tiktok.com/@'+encodeURIComponent(profile)):null,
         admin()?btn('Liên kết hội thoại',()=>bindThread(id)):null,
@@ -559,4 +561,42 @@ async function analyticsScreen(token) {
         el('div','metrics',...[['Phiên','sessions'],['Bình luận','comments'],['Khách duy nhất','uniqueContacts'],['Khách quay lại','returning'],['Lead mới','newLeads'],['Lead nóng','hot'],
             ['Lead có SĐT','withPhone'],['Lead thiếu SĐT','withoutPhone'],['Khách có quyền tư vấn','permitted'],['Tin đã gửi','sent'],['Khách phản hồi','replies'],['SĐT thu được','phonesCaptured'],
             ['Lịch tư vấn','appointments'],['Ghi danh','converted']].map(([k,v])=>metric(k,d[v])),metric('Ghi danh / Lead',d.leads?Math.round(100*d.converted/d.leads)+'%':'—'))));
+}
+
+const careStates={WAIT_TIKTOK:'Chờ khách inbox TikTok / xác nhận quyền',VERIFY_ZALO:'Chờ kết nối hoặc xác nhận Zalo',
+    READY:'Có hội thoại và quyền tư vấn',HANDOFF:'Cần nhân viên xử lý',CHECK_FIT:'Cần xác minh khu vực hoặc dịch vụ',
+    BLOCKED:'Khách đã rút quyền kênh này',BOOKED:'Đã đặt lịch',CLOSED:'Đã ghi danh / đã đóng'};
+const careDelivery={Draft:'Nháp nội bộ',Cancelled:'Đã hủy',AwaitingApproval:'Nháp chờ duyệt',Approved:'Đã duyệt, chưa gửi',Delivered:'Đã giao',Sent:'Đã gửi',Failed:'Gửi lỗi'};
+async function careQueue(page=1,state='',id=null){
+    const token=++loadId;
+    const params=new URLSearchParams({page,state});if(id)params.set('leadId',id);
+    const rows=await api('/care-copilot/queue?'+params);if(token!==loadId)return;
+    show(panel('Hàng đợi chăm sóc',el('p','muted','Điểm ưu tiên không phải quyền liên hệ. Trợ lý chỉ tạo nháp nội bộ, không gửi tin.'),
+        el('div','row',btn('Tất cả',()=>careQueue()),...Object.entries(careStates).map(([k,v])=>btn(v,()=>careQueue(1,k),state===k?'primary':''))),
+        table([['Lead / dịch vụ',r=>btn(r.name+' · '+r.service,()=>openLeadCare(r.leadId))],
+            ['Ưu tiên',r=>r.score+' · '+label(r.grade)],['Phụ trách',r=>r.ownerName],['Khu vực',r=>r.eligibility],
+            ['Kênh',r=>r.channel+(r.hasPhone&&r.channel==='TikTok'?' · chưa chuyển sang Zalo':'')],
+            ['Quyền tư vấn',r=>({Granted:'Đã đồng ý',Unknown:'Chưa xác nhận',Withdrawn:'Đã rút'}[r.permission]||r.permission)],
+            ['Bước kế tiếp',r=>careStates[r.state]],['Việc / hạn',r=>(r.taskTitle||'Chưa lập việc')+' · '+date(r.dueAt)],
+            ['Câu gần nhất qua kênh',r=>r.lastInbound],['Trạng thái tin ra',r=>careDelivery[r.lastOutboundState]||r.lastOutboundState||'Chưa có'],
+            ['Xử lý',r=>el('div','row',btn('Lead 360',()=>openLeadCare(r.leadId)),
+                !['CLOSED','BLOCKED'].includes(r.state)?btn('Giao việc',()=>taskForm({leadId:r.leadId},()=>careQueue(page,state,id))):null,
+                r.threadId?btn('Lịch sử kênh',()=>messagesScreen(r.threadId)):null,
+                r.state==='READY'?btn('Tra kho tri thức',()=>carePreview(r)):null)]],rows),
+        morePages(page,rows,30,p=>careQueue(p,state,id))));
+}
+function carePreview(row){
+    return formDialog('Tra cứu bản đã duyệt',[f('question','Câu hỏi cần trả lời','textarea',row.lastInbound||'',{required:true,max:512,wide:true})],
+        async v=>{
+            const path='/care-copilot/'+row.leadId+'/preview', response=await api(path,'POST',v);
+            const ok=response.status==='Draft';
+            show(panel(ok?'Bản nháp nội bộ':'Cần nhân viên xử lý',
+                ok?el('p','',response.answer):el('p','','Không có câu trả lời đủ căn cứ. Không gửi phản hồi tự động.'),
+                ok?kv([['Mục / phiên bản',response.itemId+' · '+response.version],['Văn bản',response.documentNumber],
+                    ['Điều khoản',response.provision],['Nguồn',link('Mở nguồn chính thức',response.sourceUrl)]]):null,
+                ok?btn('Lưu nháp vào hội thoại',async()=>{
+                    await api(path,'POST',{...v,save:true,itemId:response.itemId,version:response.version,threadId:row.threadId,inboundId:row.inboundId});
+                    await messagesScreen(row.threadId);
+                }):null,btn('Về Lead 360',()=>openLeadCare(row.leadId))));
+        });
 }
