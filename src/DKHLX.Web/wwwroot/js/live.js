@@ -296,6 +296,73 @@ async function sessionIntelligenceReport(id) {
             ['Lead có kết quả Muse',d.review.analyzedLeadCount],['Lead chờ duyệt Muse',d.review.pendingReviewLeadCount]]),
         table([['Trạng thái xử lý',r=>r.status],['Số bản ghi',r=>r.count]],d.jobStatuses)));
 }
+// A completed session is processed in bounded pages, with no writes or third-party requests.
+async function analyzeLiveSession(sessionId) {
+    const token=++loadId;
+    const rows=new Map();
+    let snapshot=null, scoringModel=null, after=null, total=null, unlinked=0, newer=false, done=false, running=false, resetRequired=false, error='', view='ALL', page=0;
+    const size=30;
+    const states={ANALYZED:'Đã phân tích',REVIEW:'Cần xác minh',ERROR:'Lỗi cần thử lại'};
+    const reasons={CONTACT_REVIEW:'Kiểm tra quyền liên hệ',CLOSED_LEAD:'Lead đã đóng',NO_CLEAR_SIGNAL:'Chưa thấy nhu cầu rõ',
+        VERIFY_SERVICE:'Cần xác minh nhu cầu hoặc dịch vụ',NO_PROCESSED_COMMENT:'Chưa có bình luận đủ điều kiện',
+        TOO_MANY_COMMENTS:'Quá 200 bình luận, cần đối chiếu thủ công',LEAD_UNAVAILABLE:'Lead không còn khả dụng',
+        EVIDENCE_CHANGED:'Dẫn chứng đã thay đổi',LOCATION_UNKNOWN:'Chưa rõ khu vực',TRAVEL_CONFIRMATION_REQUIRED:'Cần xác minh khả năng di chuyển',
+        OUT_OF_SERVICE_AREA:'Ngoài khu vực phục vụ',SERVICE_UNSUPPORTED:'Cần xác minh dịch vụ',RETRY:'Tạm lỗi khi phân tích'};
+    const labels={DO_NOT_CONTACT:'Yêu cầu ngừng liên hệ',PRICE_QUESTION:'Hỏi chi phí',DOCUMENT_QUESTION:'Hỏi hồ sơ',
+        SCHEDULE_QUESTION:'Hỏi lịch/thời gian',SERVICE_INTEREST:'Quan tâm dịch vụ',LICENSE_LOSS:'Mất/cấp lại bằng',LICENSE_EXCHANGE:'Cấp đổi bằng'};
+    function render() {
+        const found=[...rows.values()].filter(r=>view==='ALL'||(view==='CHECK'?r.status!=='ANALYZED':r.status===view))
+            .sort((a,b)=>(b.proposedScore??-1)-(a.proposedScore??-1)||a.leadId-b.leadId);
+        const summary=el('p','',error?('Chưa hoàn thành: '+error): running?'Đang phân tích…':done?'Đã xử lý hết lead trong lượt này.':'Chưa chạy.');
+        summary.setAttribute('role','status');
+        const switchView=(key)=>{view=key;page=0;render();};
+        show(panel('Phân tích toàn bộ lead trong phiên',el('div','row',
+            btn('Về phiên LIVE',()=>sessionDetail(sessionId)),
+            !running&&!done&&!resetRequired&&error?btn('Tiếp tục từ lô lỗi',run):null,
+            done||resetRequired?btn('Phân tích lại',()=>analyzeLiveSession(sessionId)):null),
+            el('p','muted','Nhãn và điểm ở đây là đề xuất từ bình luận, không phải điểm đã lưu. Không gửi tin và không dùng Muse. Để tab mở trong lúc chạy.'),
+            summary,
+            kv([['Đã xét',rows.size+' / '+(total??'…')],['Đã phân tích',[...rows.values()].filter(r=>r.status==='ANALYZED').length],
+                ['Cần xác minh',[...rows.values()].filter(r=>r.status==='REVIEW').length],
+                ['Lỗi',[...rows.values()].filter(r=>r.status==='ERROR').length],['Bình luận chưa gắn lead',unlinked]]),
+            newer?el('p','','Có bình luận mới sau khi bắt đầu. Chọn Phân tích lại để tính cả dữ liệu mới.'):null,
+            el('div','row',btn('Tất cả',()=>switchView('ALL')),btn('Cần xử lý',()=>switchView('CHECK')),btn('Chỉ lỗi',()=>switchView('ERROR'))),
+            table([['Lead',r=>btn('#'+r.leadId,()=>{++loadId;return openLeadCare(r.leadId);})],
+                ['Trạng thái',r=>states[r.status]],['Lý do',r=>reasons[r.reason]||'—'],
+                ['Nhãn đề xuất',r=>r.tags.map(t=>(labels[t]||t)+(r.tagEvidence?.[t]?' (#'+r.tagEvidence[t]+')':'')).join(', ')||'—'],
+                ['Dẫn chứng',r=>r.evidenceId?'#'+r.evidenceId:'—'],['Điểm dự kiến',r=>r.proposedScore??'—']],found.slice(page*size,(page+1)*size)),
+            el('div','row',page>0?btn('Trang trước',()=>{page--;render();}):null,
+                found.length>size?el('span','', 'Trang '+(page+1)+' / '+Math.ceil(found.length/size)):null,
+                (page+1)*size<found.length?btn('Trang sau',()=>{page++;render();}):null)));
+    }
+    async function run() {
+        if(running||done||token!==loadId)return;
+        running=true;error='';render();
+        try {
+            while(token===loadId) {
+                const qs=snapshot===null?'':'?snapshot='+encodeURIComponent(snapshot)+'&after='+after+'&model='+encodeURIComponent(scoringModel);
+                const d=await api('/live/sessions/'+sessionId+'/analysis'+qs);
+                if(token!==loadId)return;
+                if(total!==null&&d.total!==total) {
+                    error='Liên kết lead đã thay đổi. Hãy phân tích lại.';resetRequired=true;
+                    break;
+                }
+                snapshot=d.snapshot; scoringModel=d.model; total=d.total; unlinked=d.unlinkedComments; newer=d.newerComments;
+                for(const r of d.rows)rows.set(r.leadId,r);
+                if(d.next===null) {
+                    done=rows.size===total;
+                    if(!done){error='Tổng lead thay đổi trong lúc chạy. Hãy phân tích lại.';resetRequired=true;}
+                    break;
+                }
+                if(after!==null&&d.next<=after)throw new Error('Không thể tiếp tục lô kế tiếp.');
+                after=d.next;render();
+            }
+        } catch(e) {error=e.message;resetRequired=/Cấu hình điểm đã đổi|Dữ liệu phiên đã đổi/.test(error);}
+        finally {running=false;if(token===loadId)render();}
+    }
+    await run();
+}
+
 async function transcriptScreen(sessionId, replayId, matching, after=0) {
     const token=++loadId;
     const path='/live/sessions/'+sessionId+'/transcription/'+replayId;
@@ -422,6 +489,52 @@ async function leadIntelligenceScreen(id) {
 }
 const leadEligibilityLabels={ELIGIBLE:'Đủ vùng phục vụ',SERVICE_UNSUPPORTED:'Dịch vụ chưa hỗ trợ',
     LOCATION_UNKNOWN:'Chưa rõ khu vực',OUT_OF_SERVICE_AREA:'Ngoài vùng',TRAVEL_CONFIRMATION_REQUIRED:'Cần xác nhận đi lại'};
+async function leadScoreConfigurationScreen() {
+    const token=++loadId;
+    const path='/lead-intelligence/configuration';
+    const data=await api(path);
+    if(token!==loadId)return;
+    const active=data.active;
+    const weights=[['intent','Ý định'],['fit','Khả năng phục vụ'],['readiness','Mức sẵn sàng'],
+        ['contact','Khả năng liên hệ'],['recency','Tương tác gần']];
+    const thresholds=[['hot','Nóng (HOT)'],['warm','Ấm (WARM)'],['potential','Tiềm năng (POTENTIAL)'],['cold','Lạnh (COLD)']];
+    const grades={HOT:'Nóng',WARM:'Ấm',POTENTIAL:'Tiềm năng',COLD:'Lạnh',UNQUALIFIED:'Chưa đủ điểm'};
+    const details=(keys,src,suffix='')=>keys.map(([k,label])=>[label,src[k]+suffix]);
+    const edit=(draft={})=>{
+        const number=(k,label,v,min=0)=>f(k,label,'number',v,{min,max:100,required:true});
+        formDialog('Sửa cấu hình điểm',[
+            ...weights.map(([k,label])=>number(k,'Trọng số: '+label,draft[k]??active.weights[k])),
+            ...thresholds.map(([k,label])=>number(k,'Ngưỡng: '+label,draft[k]??active.thresholds[k],1)),
+            f('reason','Lý do thay đổi','textarea',draft.reason??'',{required:true,max:300})
+        ],async v=>{
+            const payload={expectedVersion:active.version,reason:v.reason,
+                weights:Object.fromEntries(weights.map(([k])=>[k,v[k]])),
+                thresholds:Object.fromEntries(thresholds.map(([k])=>[k,v[k]]))};
+            const preview=await api(path+'/preview','POST',payload);
+            const confirmation=formDialog('Xem trước cấu hình điểm',[],async()=>{
+                const saved=await api(path,'POST',payload);
+                await leadScoreConfigurationScreen();
+                notice(saved.changed?'Đã áp dụng phiên bản mới.':'Không có thay đổi.');
+            },'Chỉ áp dụng cho lần chấm mới. Không ghi đè lịch sử điểm.',{submitLabel:'Áp dụng cấu hình',quiet:true,cancel:()=>edit(v)});
+            confirmation.prepend(panel('So sánh trên thang điểm',
+                table([['Điểm',r=>r.total],['Hiện tại',r=>grades[r.current]],['Đề xuất',r=>grades[r.proposed]]],preview.scale)),
+                panel('Mẫu lead đã có dẫn chứng',preview.examples.length?
+                    table([['Lead',r=>'#'+r.leadId],['Hiện tại',r=>r.current+' · '+grades[r.currentGrade]],
+                        ['Đề xuất',r=>r.proposed+' · '+grades[r.proposedGrade]]],preview.examples):
+                    el('p','muted','Chưa có lead đủ dữ kiện để tính mẫu. Bảng thang điểm vẫn dùng để đối chiếu.')));
+        },'Tổng 5 trọng số phải bằng 100. Ngưỡng phải theo thứ tự Lạnh < Tiềm năng < Ấm < Nóng.',
+        {submitLabel:'Xem trước thay đổi',quiet:true});
+    };
+    show(panel('Cấu hình điểm Lead',el('div','row',btn('Về Lead Intelligence',()=>leadIntelligenceCenter()),
+        data.ready?btn('Sửa cấu hình',()=>edit()):null),
+        data.ready?null:el('p','notice-box','Chỉ xem: SQLite chưa có bảng cấu hình. Quản trị VPS cần chạy migrate-live-replay bằng image mới.'),
+        kv([['Phiên bản đang áp dụng',active.version]])),
+        panel('Trọng số (tổng 100)',kv(details(weights,active.weights,' điểm'))),
+        panel('Ngưỡng tối thiểu',kv(details(thresholds,active.thresholds,' điểm'))),
+        panel('Lịch sử phiên bản',table([['Phiên bản',r=>r.policy.version],['Thời điểm',r=>date(r.createdAtUtc)],
+            ['Lý do thay đổi',r=>r.reason],['Trọng số',r=>weights.map(([k])=>r.policy.weights[k]).join(' / ')],
+            ['Ngưỡng',r=>thresholds.map(([k])=>r.policy.thresholds[k]).join(' / ')]],data.history)));
+}
 async function leadIntelligenceCenter(page=1,filters={}) {
     const token=++loadId;
     const rows=await api('/lead-intelligence?'+new URLSearchParams({...filters,page}));
@@ -436,12 +549,13 @@ async function leadIntelligenceCenter(page=1,filters={}) {
             const preview=await api(path,'POST',{leadIds,preview:true});
             const outcomes=preview.results.map(r=>'#'+r.leadId+' · '+(r.status==='SCORED'?r.total+' '+r.grade:'Không có dẫn chứng hợp lệ'));
             formDialog('Xác nhận chấm lại',[],async()=>{
-                const result=await api(path,'POST',{leadIds,preview:false});
+                const result=await api(path,'POST',{leadIds,preview:false,expectedModel:preview.model});
                 await leadIntelligenceCenter(page,filters);
                 notice('Đã tính '+result.results.filter(r=>r.status==='SCORED').length+'/'+leadIds.length+' Lead.');
             },outcomes.join(' | '),{quiet:true});
         },'',{submitLabel:'Xem trước',quiet:true});
     show(panel('Lead Intelligence',el('div','row',btn('Danh sách Lead',()=>navigate('leads')),
+        admin()?btn('Cấu hình điểm',leadScoreConfigurationScreen):null,
         admin()?btn('Chấm lại theo lô',recalculate):null,
         admin()?btn('Xuất CSV theo bộ lọc',()=>officeCsv('/lead-intelligence/scores.csv?'+new URLSearchParams(filters),'lead-intelligence.csv')):null,
         btn('Lọc điểm Lead',()=>formDialog('Lọc điểm Lead',[
@@ -474,6 +588,7 @@ async function sessionDetail(id,page=1) {
     show(panel('Phiên '+d.session.externalRoomId,el('div','row',btn('Danh sách phiên',()=>navigate('live')),btn('Làm mới',()=>sessionDetail(id,page)),
         btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');}),
         d.replayEnabled?btn('Dữ liệu hậu kỳ',()=>sessionIntelligenceReport(id)):null,
+        d.replayEnabled&&me.leadScoringEnabled&&d.session.endedAt?btn('Phân tích toàn bộ phiên',()=>analyzeLiveSession(id)):null,
         d.museEnabled&&d.session.endedAt?liveMuseControls(id):null),
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,
