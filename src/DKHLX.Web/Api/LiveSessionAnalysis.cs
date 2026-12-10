@@ -17,7 +17,7 @@ internal static partial class LiveSessionAnalysis
         if (!app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED") ||
             !app.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED")) return;
 
-        app.MapGet("/api/live/sessions/{sessionId:int}/analysis", async (int sessionId, long? snapshot, int? after,
+        app.MapGet("/api/live/sessions/{sessionId:int}/analysis", async (int sessionId, long? snapshot, int? after, string? model,
             AppDb db, ClaimsPrincipal user, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (snapshot is < 0 || after is < 0 || after.HasValue != snapshot.HasValue) return Results.BadRequest();
@@ -29,6 +29,9 @@ internal static partial class LiveSessionAnalysis
 
             var comments = db.LiveInteractions.AsNoTracking().Where(i => i.LiveSessionId == sessionId && i.Kind == "Comment");
             var high = await comments.MaxAsync(i => (long?)i.Id, ct) ?? 0;
+            var policy = await LeadScoreConfiguration.Resolve(db, app.Configuration, ct);
+            if (model is not null && model != policy.Version)
+                return Results.Conflict(new { error = "Cấu hình điểm đã đổi. Hãy về phiên LIVE và bắt đầu lại." });
             if (snapshot > high) return Results.Conflict(new { error = "Dữ liệu phiên đã đổi. Hãy phân tích lại." });
             var cut = snapshot ?? high;
             var frozen = comments.Where(i => i.Id <= cut);
@@ -84,7 +87,7 @@ internal static partial class LiveSessionAnalysis
                         continue;
                     }
                     var preview = await LeadIntelligenceScores.Calculate(id, true,
-                        new(strongest!.Id, strongest.Intent, 0, null, null, false, false), user, db, app.Configuration, ct);
+                        new(strongest!.Id, strongest.Intent, 0, null, null, false, false), user, db, app.Configuration, ct, policy);
                     if (preview is not IValueHttpResult { Value: LeadIntelligenceScores.Score score })
                     {
                         rows.Add(new(id, "REVIEW", "EVIDENCE_CHANGED", tags, strongest.Id, null, null, tagEvidence));
@@ -104,7 +107,7 @@ internal static partial class LiveSessionAnalysis
             }
 
             return Results.Ok(new { snapshot = cut.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                total, unlinkedComments = unlinked, newerComments = high > cut, rows,
+                model = policy.Version, total, unlinkedComments = unlinked, newerComments = high > cut, rows,
                 next = leadIds.Count > PageSize ? (int?)page[^1] : null });
         }).RequireAuthorization(p => p.RequireRole(Roles.Admin));
     }

@@ -69,5 +69,28 @@ Nhãn có ID bình luận nguồn; lời mời của người LIVE không đư�
 Không tự xác nhận khu vực, giấy tờ, số điện thoại, quyền liên hệ hay thời điểm cần dịch vụ.
 Kết quả ở màn hình hiện tại, không chạy ngầm sau khi đóng tab và không ghi đè điểm cũ,
 không ghi nhãn Muse, tạo công việc, gửi tin, thay quyền liên hệ hay đổi SQLite schema.
-Không cần chạy lại migration nếu màn hình **Dữ liệu hậu kỳ** đã mở được trên bản trước.
+Riêng chức năng đọc và phân tích theo phiên không cần chạy lại migration nếu **Dữ liệu hậu kỳ** đã mở được trên bản trước.
 Kiểm thử luồng trên SQLite giả và Chromium: `python tests/live_session_analysis.py`.
+
+## Bảng cấu hình điểm cho quản trị viên
+
+Vào **Lead → Lead Intelligence → Cấu hình điểm**. Màn hình có 5 trọng số, 4 ngưỡng
+phân loại và lịch sử phiên bản. Quy trình **Sửa cấu hình → Xem trước thay đổi →
+Áp dụng cấu hình** đòi lý do, kiểm tra tổng bằng 100, ngưỡng tăng nghiêm ngặt và
+từ chối ghi nếu quản trị viên khác đã áp dụng trước. Xem trước so sánh thang điểm
+và tối đa 8 lead mở có dẫn chứng đã lưu; không lưu điểm hay ghi cấu hình.
+
+Phiên bản đang áp dụng là dòng mới nhất của bảng SQLite `LeadScoreConfigurationV1`.
+Trước lần áp dụng đầu tiên, máy chủ tiếp tục dùng trọng số từ cấu hình vận hành.
+Sau đó tính điểm mới ưu tiên chính sách lưu trong SQLite. Điểm đã lưu giữ nguyên;
+việc làm mới tương tác dùng ngưỡng và trọng số lưu cùng bản điểm, không lấy
+cấu hình mới để đổi phân loại cũ. **Chấm lại theo lô** mới chủ động áp dụng cấu
+hình hiện hành vào lead cũ. Phân tích LIVE dừng nếu phiên bản đổi giữa các lô.
+Không đổi các điều kiện quyền liên hệ hoặc định tuyến chăm sóc cũ.
+
+**Nâng cấp từ bản đã từng migrate-live-replay:** phiên bản có bảng cấu hình yêu cầu
+chạy lại **một lần** lệnh `migrate-live-replay` từ **image mới**, offline và dùng
+đường dẫn backup mới theo mục đầu trang. Migration bổ sung bảng, không đổi schema
+8 hay ghi đè dữ liệu đã có. Nếu chưa nâng cấp, màn hình chỉ xem và giải thích lý do;
+scoring/hậu kỳ tiếp tục dùng cấu hình máy chủ. Không xóa bảng cũ khi rollback;
+image trước sẽ bỏ qua bảng bổ sung. Kiểm thử: `python tests/lead_score_configuration.py`.

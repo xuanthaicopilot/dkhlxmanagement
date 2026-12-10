@@ -86,6 +86,14 @@ internal static class LiveReplay
                 Status TEXT NOT NULL CHECK(Status IN ('PENDING','APPROVED','REJECTED')),
                 PRIMARY KEY(BatchId, LeadId)
             );
+            CREATE TABLE IF NOT EXISTS LeadScoreConfigurationV1(
+                Id INTEGER PRIMARY KEY,
+                Version TEXT NOT NULL UNIQUE,
+                Payload TEXT NOT NULL,
+                CreatedAtUtc TEXT NOT NULL,
+                ActorId TEXT NOT NULL,
+                Reason TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS LeadIntelligenceScoreV1(
                 Id INTEGER PRIMARY KEY,
                 LeadId INTEGER NOT NULL REFERENCES Leads(Id),

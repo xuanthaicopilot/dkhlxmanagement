@@ -38,18 +38,21 @@ internal static class LeadIntelligenceScores
             Need(input.LeadIds is { Length: > 0 and <= 50 } && input.LeadIds.All(x => x > 0) &&
                 input.LeadIds.Distinct().Count() == input.LeadIds.Length, "Chọn từ 1 đến 50 Lead khác nhau.");
             if (!await IntelligenceSchema.Has(db, "LeadIntelligenceScoreV1", ct)) return Results.StatusCode(503);
-            // Commit each lead separately to keep SQLite write locks short and allow safe retries.
+            var scoringModel = await LeadScoreConfiguration.Resolve(db, cfg, ct);
+            if (input.ExpectedModel is not null && input.ExpectedModel != scoringModel.Version)
+                return Results.Conflict(new { error = "Phiên bản chấm điểm đã đổi. Hãy xem trước lại." });
+            // Commit each lead separately using a single model snapshot.
             var results = new List<object>();
             foreach (var leadId in input.LeadIds)
             {
-                var result = await Calculate(leadId, input.Preview, null, user, db, cfg, ct);
+                var result = await Calculate(leadId, input.Preview, null, user, db, cfg, ct, scoringModel);
                 if (result is IValueHttpResult { Value: Score score })
                     results.Add(new { leadId, status = "SCORED", score.Total, score.Grade, score.Model });
                 else
                     results.Add(new { leadId, status = "NO_VALID_EVIDENCE" });
                 db.ChangeTracker.Clear();
             }
-            return Results.Ok(new { input.Preview, results });
+            return Results.Ok(new { input.Preview, model = scoringModel.Version, results });
         }).RequireAuthorization(p => p.RequireRole(Roles.Admin));
         app.MapPost("/api/lead-intelligence/refresh-recency", async (AppDb db, CancellationToken ct) =>
         {
@@ -102,10 +105,11 @@ internal static class LeadIntelligenceScores
     }
 
     internal static async Task<IResult> Calculate(int leadId, bool preview, ScoreInput? input, ClaimsPrincipal user,
-        AppDb db, IConfiguration cfg, CancellationToken ct)
+        AppDb db, IConfiguration cfg, CancellationToken ct, LeadScoreConfiguration.Policy? modelOverride = null)
     {
         if (!await IntelligenceSchema.Has(db, "LeadIntelligenceScoreV1", ct)) return Results.StatusCode(503);
-        var (modelVersion, weights) = ModelConfiguration(cfg);
+        var policy = modelOverride ?? await LeadScoreConfiguration.Resolve(db, cfg, ct);
+        var (modelVersion, weights, thresholds) = policy;
         await using var tx = preview ? null : await db.Database.BeginTransactionAsync(ct);
         var lead = await Leads(db, user).Include(x => x.Contact).SingleOrDefaultAsync(x => x.Id == leadId, ct);
         if (lead is null) return Results.NotFound();
@@ -189,10 +193,9 @@ internal static class LeadIntelligenceScores
         contact = Weighted(contact, 15, weights.Contact);
         recency = Weighted(recency, 5, weights.Recency);
         var total = intent + fit + readiness + contact + recency;
-        var grade = total switch { >= 80 => "HOT", >= 60 => "WARM", >= 40 => "POTENTIAL",
-            >= 20 => "COLD", _ => "UNQUALIFIED" };
+        var grade = thresholds.Grade(total);
         var score = new Score(modelVersion, evidence.OccurredAt, input, lead.Service, eligible, withdrawn, phoneGranted,
-            grade, intent, fit, readiness, contact, recency, total, weights, target, last);
+            grade, intent, fit, readiness, contact, recency, total, weights, target, last, thresholds);
         if (preview == true) return Results.Ok(score);
         var payload = JsonSerializer.Serialize(score, Json);
         if (previous != payload)
@@ -250,7 +253,7 @@ internal static class LeadIntelligenceScores
         }
     }
 
-    private static (string Version, ScoringWeights Weights) ModelConfiguration(IConfiguration cfg)
+    internal static (string Version, ScoringWeights Weights) ModelConfiguration(IConfiguration cfg)
     {
         var version = (cfg["LeadIntelligence:ScoringModelVersion"] ?? Model).Trim();
         var section = cfg.GetSection("LeadIntelligence:ScoringWeights");
@@ -298,8 +301,10 @@ internal static class LeadIntelligenceScores
             )
             INSERT INTO LeadIntelligenceScoreV1(LeadId,EvidenceId,Payload,Total,CreatedAtUtc)
             SELECT LeadId,EvidenceId,json_set(Payload,'$.lastInteractionAt',replace(LatestAt,' ','T'),'$.total',NewTotal,'$.recency',NewRecency,'$.grade',
-                CASE WHEN NewTotal>=80 THEN 'HOT' WHEN NewTotal>=60 THEN 'WARM' WHEN NewTotal>=40 THEN 'POTENTIAL'
-                     WHEN NewTotal>=20 THEN 'COLD' ELSE 'UNQUALIFIED' END),NewTotal,{stamped}
+                CASE WHEN NewTotal>=coalesce(json_extract(Payload,'$.thresholds.hot'),80) THEN 'HOT'
+                     WHEN NewTotal>=coalesce(json_extract(Payload,'$.thresholds.warm'),60) THEN 'WARM'
+                     WHEN NewTotal>=coalesce(json_extract(Payload,'$.thresholds.potential'),40) THEN 'POTENTIAL'
+                     WHEN NewTotal>=coalesce(json_extract(Payload,'$.thresholds.cold'),20) THEN 'COLD' ELSE 'UNQUALIFIED' END),NewTotal,{stamped}
             FROM updated
             """, ct);
     }
@@ -359,9 +364,9 @@ internal static class LeadIntelligenceScores
         string? PreferredArea, bool TravelConfirmed, bool PhoneVerified, bool TravelUnavailable = false);
     internal sealed record Score(string Model, DateTime EvidenceAt, ScoreInput Input, string Service,
         string Eligibility, bool DoNotContact, bool PhonePermission, string Grade, int PurchaseIntent, int ServiceFit,
-        int Readiness, int Contactability, int Recency, int Total, ScoringWeights? Weights, DateOnly? ServiceTargetDate = null, DateTime? LastInteractionAt = null);
+        int Readiness, int Contactability, int Recency, int Total, ScoringWeights? Weights, DateOnly? ServiceTargetDate = null, DateTime? LastInteractionAt = null, LeadScoreConfiguration.Thresholds? Thresholds = null);
     internal sealed record ScoringWeights(int Intent, int Fit, int Readiness, int Contact, int Recency);
-    internal sealed record BatchScore(int[] LeadIds, bool Preview = true);
+    internal sealed record BatchScore(int[] LeadIds, bool Preview = true, string? ExpectedModel = null);
     internal sealed record ExportInput(string? Reason);
     internal sealed record ScoreFilter(string? Grade, string? Eligibility, string? Service, string? Phone,
         string? Permission, string? Owner, int? Session, string? Sort, string? Care);

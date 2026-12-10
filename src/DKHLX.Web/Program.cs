@@ -143,6 +143,7 @@ app.MapLiveTranscription();
 app.MapLiveConversationMatching();
 app.MapLiveMuseReview();
 app.MapLeadIntelligenceScores();
+app.MapLeadScoreConfiguration();
 app.MapLiveIntelligenceReport();
 app.MapLiveSessionAnalysis();
 app.MapV3();
