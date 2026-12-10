@@ -37,12 +37,15 @@ internal static class CareCopilot
             if(row==null)return Results.NotFound();
             if(row.State!="READY")return Results.Conflict(new{error="Cần xử lý trạng thái trước khi tạo nháp: "+row.State});
             var question=Required(input.Question,512);
-            var result=CareKnowledgeReader.Lookup(cfg["CareCopilot:KnowledgeSnapshotPath"],question,row.Service,row.Area,DateTimeOffset.UtcNow);
-            if(!input.Save)return Results.Ok(result);
-            if(result.Status!="Draft" || result.ItemId!=input.ItemId || result.Version!=input.Version ||
+            var governed=cfg.GetValue<bool>("LEGAL_KB_ENABLED");
+            var result=governed ? await LegalKnowledgeStore.LookupAsync(db,question,row.Service,row.Area,DateTimeOffset.UtcNow,ct) : CareKnowledgeReader.Lookup(cfg["CareCopilot:KnowledgeSnapshotPath"],question,row.Service,row.Area,DateTimeOffset.UtcNow);
+            var proof=governed && result.Status=="Draft" ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(result))) : null;
+            if(!input.Save)return Results.Ok(result with { Proof=proof });
+            if((governed && input.Proof!=proof) || result.Status!="Draft" || result.ItemId!=input.ItemId || result.Version!=input.Version ||
                 row.ThreadId!=input.ThreadId || row.InboundId!=input.InboundId || row.ThreadId is null)
                 return Results.Conflict(new{error="Hội thoại hoặc nguồn đã thay đổi. Vui lòng xem lại."});
             var key=$"kb/{row.InboundId}/{result.ItemId}/{result.Version}";
+            if(governed)key+="/"+proof;
             var message=await db.Messages.SingleOrDefaultAsync(x=>x.ConversationId==row.ThreadId && x.ExternalId==key,ct);
             if(message==null)
             {
@@ -54,7 +57,7 @@ internal static class CareCopilot
                 db.CareHistory.Add(new(){ContactId=contactId,LeadId=leadId,Actor=UserId(u),Kind="KnowledgeDraft",
                     Detail=JsonSerializer.Serialize(new{question,channel=row.Channel,interactionId=row.InboundId,messageId=message.Id,
                         articleId=result.ItemId,articleVersionId=result.Version,claimId=result.ClaimId,sourceId=result.SourceId,
-                        sourceUrl=result.SourceUrl,document=result.DocumentNumber,provision=result.Provision,
+                        sourceRevision=result.SourceRevision,sourceUrl=result.SourceUrl,document=result.DocumentNumber,provision=result.Provision,
                         correlationId=key,status=message.State})});
                 await db.SaveChangesAsync(ct);
             }
@@ -63,7 +66,7 @@ internal static class CareCopilot
         });
     }
 
-    internal sealed record Preview(string Question,bool Save=false,string? ItemId=null,string? Version=null,int? ThreadId=null,long? InboundId=null);
+    internal sealed record Preview(string Question,bool Save=false,string? ItemId=null,string? Version=null,int? ThreadId=null,long? InboundId=null,string? Proof=null);
     internal sealed record QueueRow(int LeadId,string Name,string Service,string OwnerName,string Status,int Score,
         string Grade,string Eligibility,string? Area,string Channel,bool HasPhone,string Permission,int? ThreadId,
         long? InboundId,string? LastInbound,string? LastOutboundState,string? TaskTitle,DateTime? DueAt,string State);

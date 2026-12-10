@@ -137,7 +137,7 @@ app.MapRazorPages();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
-app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapCareCopilot(); app.MapLeadViews();
+app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
 app.MapLiveReplay(dataDir);
 app.MapLiveTranscription();
 app.MapLiveConversationMatching();

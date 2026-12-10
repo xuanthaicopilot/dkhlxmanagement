@@ -26,6 +26,7 @@ function leadViewTools(rows) {
     const yesNo=[['yes','Có'],['no','Chưa']];
     const choose=(name,title,choices)=>select(name,title,choices,leadFilters[name]||'',true);
     return el('div','row care-tools',
+        admin() && me.legalKbEnabled?btn('Kho tri thức GPLX',()=>legalKbDesk()):null,
         me.careCopilotEnabled?btn('Hàng đợi chăm sóc',()=>careQueue()):null,
         me.leadScoringEnabled?btn('Lead Intelligence',()=>leadIntelligenceCenter()):null,
         btn('Bộ lọc',()=>formDialog('Lọc Lead',[
@@ -595,8 +596,67 @@ function carePreview(row){
                 ok?kv([['Mục / phiên bản',response.itemId+' · '+response.version],['Văn bản',response.documentNumber],
                     ['Điều khoản',response.provision],['Nguồn',link('Mở nguồn chính thức',response.sourceUrl)]]):null,
                 ok?btn('Lưu nháp vào hội thoại',async()=>{
-                    await api(path,'POST',{...v,save:true,itemId:response.itemId,version:response.version,threadId:row.threadId,inboundId:row.inboundId});
+                    await api(path,'POST',{...v,save:true,itemId:response.itemId,version:response.version,proof:response.proof,threadId:row.threadId,inboundId:row.inboundId});
                     await messagesScreen(row.threadId);
                 }):null,btn('Về Lead 360',()=>openLeadCare(row.leadId))));
         });
+}
+
+const legalKbApi='/admin/legal-kb';
+const kbText=(n,t,v='',max=2000)=>f(n,t,'textarea',v,{required:true,wide:true,max});
+const kbReason=()=>kbText('reason','Lý do / căn cứ cho thao tác');
+function kbConfirm(title,action){return formDialog(title,[kbReason()],action,'Thao tác nội bộ có ghi nhật ký.',{submitLabel:title});}
+async function legalKbDesk(filter=''){
+    const token=++loadId;
+    let rows;
+    try{rows=(await api(legalKbApi+'/items')).items;}catch(err){
+        if(token!==loadId)return;
+        show(panel('Kho tri thức GPLX',el('p','',err.message),btn('Khởi tạo kho',async()=>{await api(legalKbApi+'/init','POST',{});await legalKbDesk();}),btn('Về danh sách Lead',()=>navigate('leads'))));return;
+    }
+    if(token!==loadId)return;
+    const matching=rows.filter(x=>!filter || [x.state,x.verdict].some(v=>String(v||'').toLowerCase()===filter));
+    const file=el('input');file.type='file';file.accept='.json,application/json';
+    const inspect=async()=>{const selected=file.files[0];if(!selected||selected.size>20*1024*1024)throw Error('Chọn gói JSON đã chuẩn hóa, tối đa 20 MiB.');
+        const batch=JSON.parse(await selected.text()),result=await api(legalKbApi+'/import?dryRun=true','POST',batch);
+        show(panel('Báo cáo kiểm tra trước khi nhập',el('pre','kb-document',JSON.stringify(result,null,2)),
+            btn('Xác nhận nhập nội bộ',async()=>{const imported=await api(legalKbApi+'/import?dryRun=false','POST',batch);
+                show(panel('Kết quả nhập nội bộ',el('pre','kb-document',JSON.stringify(imported,null,2)),btn('Về kho',()=>legalKbDesk())));}),btn('Hủy',()=>legalKbDesk())));};
+    show(panel('Kho tri thức GPLX',el('p','muted','Kho nội bộ. Nhập dữ liệu không đồng nghĩa với xác minh, duyệt hoặc xuất bản.'),
+        el('div','row',btn('Đăng ký nguồn',()=>legalKbSources()),btn('Sổ theo dõi và đính chính',()=>legalKbRegistry()),el('label','','Gói JSON nội bộ',file),btn('Kiểm tra trước khi nhập',inspect)),
+        el('div','row',...([['','Tất cả'],['review','Cần rà soát'],['quarantine','Cách ly'],['khong_kiem_chung_duoc','Chưa kiểm chứng được'],['published','Đã xuất bản']].map(([k,v])=>btn(v,()=>legalKbDesk(k),k===filter?'primary':'')))),
+        el('p','muted',matching.length+' / '+rows.length+' mục'),table([['Mục',r=>btn(r.title||r.slug,()=>legalKbDetail(r.slug))],
+            ['Phiên bản',r=>r.version],['Trạng thái',r=>r.state],['Kết quả rà soát',r=>r.verdict],['Phân loại nhập',r=>r.priorStatus]],matching)));
+}
+async function legalKbDetail(slug){
+    const token=++loadId,path=legalKbApi+'/items/'+encodeURIComponent(slug),d=await api(path);
+    if(token!==loadId)return;
+    const transitions=[['verify','Xác minh khẳng định'],['approve','Phê duyệt'],['publish','Xuất bản cho trợ lý'],['unpublish','Ngừng xuất bản']];
+    const newVersion=()=>formDialog('Tạo phiên bản rà soát',[
+        f('title','Tiêu đề','text',d.title,{required:true}),kbText('body','Nội dung nội bộ',d.body,50000),
+        kbText('claims','Các khẳng định và bằng chứng (JSON)',JSON.stringify(d.claims||[],null,2),65000),
+        kbReason()],async v=>{const claims=JSON.parse(v.claims);if(!Array.isArray(claims))throw Error('Cần danh sách khẳng định JSON.');
+            await api(path+'/review','POST',{...v,claims,version:d.version});await legalKbDetail(slug);},
+        'Mỗi khẳng định cần id, text, question, sourceId, provision, quote, service, region, effectiveFrom (YYYY-MM-DD); effectiveTo là ngày kết thúc không bao gồm. Giữ nguyên điều kiện, ngoại lệ và mâu thuẫn chưa giải quyết. Hai quản trị viên khác nhau phải xác minh và phê duyệt.');
+    show(panel(d.title||slug,kv([['Mã',slug],['Phiên bản',d.version],['Trạng thái',d.state],['Xác minh',d.verificationStatus],['Xuất bản',d.publicationStatus],['Kết quả rà soát',d.verdict],['Phân loại nhập',d.priorStatus]]),
+        el('p','',d.body),table([['Khẳng định',x=>x.text],['Câu hỏi',x=>x.question],['Mã nguồn',x=>x.sourceId],['Điều khoản',x=>x.provision],
+            ['Trích dẫn',x=>x.quote],['Dịch vụ',x=>x.service],['Khu vực',x=>x.region]],d.claims||[]),
+        el('div','row',btn('Sửa thành phiên bản mới',newVersion),...transitions.filter(([a])=>({Review:'verify',Verified:'approve',Approved:'publish',Published:'unpublish'}[d.state]===a)).map(([action,label])=>btn(label,()=>kbConfirm(label,async v=>{
+            await api(path+'/'+action,'POST',{version:d.version,reason:v.reason});await legalKbDetail(slug);
+        })))),el('details','',el('summary','','Dữ liệu nhập ban đầu (chỉ đọc)'),el('pre','kb-document',JSON.stringify(d.raw||{},null,2))),table([['Phiên bản',r=>r.version],['Trạng thái',r=>r.state],['Xử lý',r=>r.state==='Published' && r.version!==d.version?btn('Ngừng xuất bản v'+r.version,()=>kbConfirm('Ngừng xuất bản',async v=>{await api(path+'/unpublish','POST',{version:r.version,reason:v.reason});await legalKbDetail(slug);})):null]],d.versions||[]),el('h3','','Xác nhận độc lập'),table([['Phiên bản',x=>x.version],['Bước',x=>x.phase],['Người xác nhận',x=>x.actor],['Thời điểm',x=>date(x.atUtc)]],d.attestations||[]),el('h3','','Nhật ký thao tác'),table([['Phiên bản',x=>x.version],['Thao tác',x=>x.action],['Người thực hiện',x=>x.actor],['Lý do',x=>x.reason],['Thời điểm',x=>date(x.atUtc)]],d.history||[]),btn('Về kho',()=>legalKbDesk())));
+}
+async function legalKbSources(){
+    const token=++loadId, data=await api(legalKbApi+'/sources');if(token!==loadId)return;
+    const edit=(s={})=>formDialog('Ghi nhận nguồn pháp lý',[
+        ...[['id','Mã nguồn'],['documentNumber','Số văn bản'],['title','Tên nguồn'],['url','URL chính thức']].map(([k,t])=>f(k,t,'text',s[k]||'',{required:true})),
+        select('status','Trạng thái nguồn',[['Unverified','Chưa xác minh'],['VerifiedEffective','Đã xác minh, còn hiệu lực'],['Expired','Hết hiệu lực'],['Withdrawn','Thu hồi'],['PartiallyEffective','Hiệu lực một phần'],['Draft','Dự thảo']],s.status||'Unverified'),f('effectiveFrom','Hiệu lực từ','date',s.effectiveFrom||'',{required:true}),f('effectiveTo','Hết hiệu lực','date',s.effectiveTo||''),
+        kbText('body','Nội dung nguồn / bằng chứng',s.body||'',100000),kbReason()],async v=>{await api(legalKbApi+'/sources','POST',{...v,effectiveTo:v.effectiveTo||null});await legalKbSources();});
+    show(panel('Đăng ký nguồn pháp lý',btn('Thêm nguồn',()=>edit()),table([['Mã',s=>s.id],['Văn bản',s=>s.documentNumber],['Tên',s=>s.title],
+        ['Hiệu lực',s=>s.status],['URL',s=>s.url],['Cập nhật',s=>btn('Mở nguồn',()=>edit(s))]],data.sources||[]),btn('Về kho',()=>legalKbDesk())));
+}
+
+async function legalKbRegistry(){
+    const token=++loadId,data=await api(legalKbApi+'/registry-notes');if(token!==loadId)return;
+    show(panel('Sổ theo dõi và đính chính',el('p','muted','Dự thảo và các lưu ý chỉ dùng để rà soát, không phải nguồn trả lời khách.'),
+        ...[['manifest','Thống kê và dấu vết nhập'],['watchlist','Dự thảo / lộ trình'],['corrections','Đính chính'],['sourceUpdates','Nguồn cần cập nhật']].map(([k,t])=>
+            el('details','kb-record',el('summary','',t),el('pre','kb-document',JSON.stringify(data[k]||[],null,2)))),btn('Về kho',()=>legalKbDesk())));
 }

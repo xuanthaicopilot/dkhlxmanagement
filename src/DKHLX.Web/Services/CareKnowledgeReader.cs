@@ -7,7 +7,7 @@ namespace DKHLX.Web.Services;
 
 public sealed record CareKnowledgeResult(string Status, string Reason, string? Answer = null,
     string? ItemId = null, string? Version = null, string? SourceUrl = null,
-    string? DocumentNumber = null, string? Provision = null, string? ClaimId = null, string? SourceId = null);
+    string? DocumentNumber = null, string? Provision = null, string? ClaimId = null, string? SourceId = null) { public string? Proof {get;init;} public string? SourceRevision {get;init;} }
 
 /// Reads only a private operator-configured offline export; never queries customers or external services.
 public sealed class CareKnowledgeReader
