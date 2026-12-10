@@ -1,5 +1,5 @@
 """Disposable .NET Release + SQLite, synthetic documents only; no network provider."""
-import os, tempfile, sqlite3
+import copy, os, tempfile, sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,15 +22,34 @@ def run(root):
     dbpath=root/'data'/'dkhlx.db'
     with qa.server(root) as env:
         a=login('admin')
-        lead=a.post('/leads',dict(name='QA only',phone='0900000011',service=SERVICE,source='Website'))['id']
+        created=a.post('/leads',dict(name='QA only',phone='0900000011',service=SERVICE,source='Website'))
+        lead=created['id']
         for name,role in [('approver','Admin'),('advisor','Advisor')]:
             a.post('/admin/users',dict(username=name,displayName=name,role=role,password=qa.api.PASS))
     with closing(sqlite3.connect(dbpath)) as db:db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchall()
     qa.backup_command(env,'migrate-live-replay',root/'before.db','--confirm-offline')
     with sqlite3.connect(dbpath) as db:
         db.execute("INSERT INTO LiveChannels(Id,ChannelExternalId,Username,DisplayName,Enabled) VALUES (1,'qa','qa','QA',0)")
+        db.executescript("""
+            INSERT INTO LiveSessions (Id,LiveChannelId,ExternalRoomId,StartedAt,EndedAt)
+                VALUES (1,1,'qa-ended',datetime('now','-1 hour'),datetime('now','-5 minutes'));
+            INSERT INTO IntegrationClients(Id,LiveChannelId,Name,Scopes,KeyHash,Enabled,CreatedAt,ExpiresAt)
+                VALUES ('qa',1,'QA','','',0,'2026-01-01','2026-01-01');
+        """)
+        db.execute("""
+            INSERT INTO LiveInteractions(Id,LiveSessionId,ClientId,SourceEventId,ExternalUserId,Username,DisplayName,
+                Kind,Content,OccurredAt,ReceivedAt,ContactId,LeadId,State,Attempts,NextAttemptAt,ErrorCode,Reason,
+                CreatedContact,CreatedLead,Answered)
+            VALUES (100,1,'qa','qa-comment','qa-user','qa_user','QA','Comment',?,
+                datetime('now','-6 minutes'),CURRENT_TIMESTAMP,?,?,'Processed',0,CURRENT_TIMESTAMP,'','',0,0,0)
+        """,(Q,created['contactId'],lead))
     with qa.server(root):
         a=login('admin'); b=login('approver'); advisor=login('advisor')
+        score=a.post(f'/leads/{lead}/intelligence/score',dict(evidenceId=100,intent=4,readiness=3,daysUntilService=7))
+        assert score['eligibility']=='ELIGIBLE'
+        queue=a.get(f'/care-copilot/queue?leadId={lead}')[0]
+        assert (queue['score'],queue['grade'],queue['eligibility'])==(score['total'],score['grade'],'ELIGIBLE')
+        assert queue['state']=='VERIFY_ZALO'
         p=package(); a.post(PREFIX+'/init',{});advisor.get(PREFIX+'/items',expected=403)
         a.post(PREFIX+'/import?dryRun=true',p);assert a.get(PREFIX+'/items')['items']==[]
         assert not a.get(PREFIX+'/sources')['sources']
@@ -78,9 +97,36 @@ def run(root):
         with closing(sqlite3.connect(dbpath)) as db:
             states=[db.execute('SELECT State FROM Messages WHERE Id=?',(x['id'],)).fetchone()[0] for x in (draft,second)]
             assert states==['Cancelled','Cancelled'],states
+        # A changed private import must suspend old published evidence; dry runs and unchanged entries do not.
+        def republish(current):
+            nn=review(slug,current,claim);act(slug,'verify',nn);act(slug,'approve',nn,b);act(slug,'publish',nn,b)
+            rr={**req,'version':str(nn),'proof':preview()['proof']};return nn,rr,a.post(path,rr)
+        a.post(PREFIX+'/sources',source);n,savereq,third=republish(n)
+        modified=copy.deepcopy(p)
+        modified['items'][-1]['verdict']='SAI'
+        a.post(PREFIX+'/import?dryRun=true',modified,expected=400)
+        modified['manifest']['verdictCounts']['KHONG_KIEM_CHUNG_DUOC']-=1
+        modified['manifest']['verdictCounts']['SAI']+=1
+        malformed=copy.deepcopy(p);malformed['items'][0]['slug']='not-the-same-item'
+        a.post(PREFIX+'/import?dryRun=true',malformed,expected=400)
+        malformed=copy.deepcopy(p);malformed['sources'][0]['id']='not-the-same-source'
+        a.post(PREFIX+'/import?dryRun=false',malformed,expected=400)
+        assert a.post(PREFIX+'/import?dryRun=true',modified)['changedItems']==1 and preview()['answer']==ANSWER
+        assert a.post(PREFIX+'/import?dryRun=false',modified)['created']==1
+        held();a.post(path,savereq,expected=409)
+        detail=a.get(f'{PREFIX}/items/{slug}');assert detail['state']=='Quarantine' and detail['verdict']=='SAI' and any(x['version']==n and x['state']=='Suspended' for x in detail['versions'])
+        n,savereq,fourth=republish(detail['version'])
+        modified['sources'][0]['title']='Registry source correction'
+        assert a.post(PREFIX+'/import?dryRun=true',modified)['changedSources']==1 and preview()['answer']==ANSWER
+        assert a.post(PREFIX+'/import?dryRun=false',modified)['created']==0
+        held();a.post(path,savereq,expected=409)
+        assert a.get(f'{PREFIX}/items/{slug}')['state']=='Suspended'
+        assert [s['status'] for s in a.get(PREFIX+'/sources')['sources'] if s['id']=='S0']==['Unverified']
+        with closing(sqlite3.connect(dbpath)) as db:
+            assert all(db.execute('SELECT State FROM Messages WHERE Id=?',(r['id'],)).fetchone()==('Cancelled',) for r in (third,fourth))
         consent('Withdrawn');a.post(path,req,expected=409)
         a.post(f'/conversations/{conv}/messages/send',expected=503)
-        assert len(a.get(f'/conversations/{conv}/messages')['rows'])==3
+        assert len(a.get(f'/conversations/{conv}/messages')['rows'])==5
         assert a.get(f'{PREFIX}/items/{slug}')['history']
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='qa-legal-') as d,patch.dict(os.environ,LEGAL_KB_ENABLED='true',CARE_COPILOT_ENABLED='true',LEAD_SCORING_ENABLED='true'):run(Path(d))

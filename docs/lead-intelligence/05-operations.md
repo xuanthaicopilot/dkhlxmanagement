@@ -46,3 +46,9 @@ Trong bảng **Lead Intelligence**, Admin có thể bấm **Chấm lại theo l�
 - HTTP 413 từ proxy cần đối chiếu giới hạn của proxy và ứng dụng. HTTP 507 cho biết kho audio đạt quota. Đặt `LiveReplay__StorageMiB` để đổi mặc định 1024 MiB. Cần phê duyệt riêng trước khi dọn audio hoặc bật retention.
 - Tích hợp thu LIVE chỉ được mở khi nguồn media và quyền thu đã được xác minh. Bản hiện tại dùng đường replay. Muse tự động, AI trả phí và gửi tin vẫn tắt.
 - Dùng `tests/lead_intelligence_benchmark.py` với audio tiếng Việt có giấy phép, model có checksum và CLI tương ứng. Chạy từng model trên ARM64, đồng thời đo độ trễ API/collector và chất lượng theo các trường hợp nghiệp vụ. Harness đo xử lý theo chunk. Tải giả lập, độ chính xác và năng lực thực tế của Oracle cần các phép thử riêng.
+
+### Khi collector đã dừng nhưng phiên thiếu mốc kết thúc
+
+Sau khi kiểm tra bản ghi gốc, quản trị viên mở **chi tiết phiên → Xác nhận phiên đã kết thúc**, nhập lại Room ID, thời điểm và căn cứ. Không dùng lúc đang thu, không dùng mất kết nối làm bằng chứng. Mốc không được sớm hơn tương tác cuối, ở tương lai hay thay đổi mốc đã lưu; xác nhận lặp lại cùng mốc không ghi hai lần. Hệ thống lưu người xác nhận và căn cứ trước khi cho nhập replay.
+
+Dung lượng tệp tạm được giới hạn riêng; máy chủ cần chỗ trống để nhận/chuẩn hóa audio và tối thiểu 16 MiB dự phòng. Chỉ WAV giữ lại lần đầu bị tính vào quota. Tải lại bản đã nhập vẫn trả về đúng ID khi đủ chỗ tạm, kể cả khi quota lưu trữ đã đầy.

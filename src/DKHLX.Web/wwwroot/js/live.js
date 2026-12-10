@@ -226,7 +226,23 @@ async function liveReplayPanel(session, path) {
             return player;
         }]
     ], rows);
-    if (!session.endedAt) return panel('Bản ghi âm', recordings);
+    if (!session.endedAt) return panel('Bản ghi âm', recordings,btn('Xác nhận phiên đã kết thúc',()=>{
+        const room=el('input'), time=el('input'), evidence=el('textarea'), feedback=el('p','error');
+        time.type='datetime-local'; time.step='1'; feedback.setAttribute('role','alert');
+        $('#modal-title').textContent='Xác nhận kết thúc LIVE';
+        $('#modal-body').replaceChildren(el('p','muted','Chỉ xác nhận sau khi dừng collector và kiểm tra phiên TikTok đã kết thúc.'),
+            el('label','',document.createTextNode('Nhập lại Room ID: '+session.externalRoomId),room),
+            el('label','',document.createTextNode('Thời điểm kết thúc (giờ địa phương trên máy)'),time),
+            el('label','',document.createTextNode('Căn cứ xác nhận'),evidence), feedback, btn('Ghi nhận kết thúc',async()=>{
+                try {
+                    if(!time.value || !evidence.value.trim() || room.value.trim()!==session.externalRoomId)
+                        throw Error('Nhập đúng Room ID, thời điểm kết thúc và căn cứ.');
+                    await api('/live/sessions/'+session.id+'/confirm-end','POST',{roomId:room.value.trim(),
+                        endedAt:new Date(time.value).toISOString(),evidence:evidence.value.trim()});
+                    modal.close(); await sessionDetail(session.id);
+                } catch(e){feedback.textContent=e.message;}
+            },'primary')); modal.showModal();
+    }));
     const file = el('input');
     file.type = 'file';
     file.accept = '.wav,.mp4,.m4a,audio/wav,video/mp4,audio/mp4';

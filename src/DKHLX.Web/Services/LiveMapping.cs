@@ -129,7 +129,7 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
                 }
                 if (lead.LastInteractionAt==null || lead.LastInteractionAt<ev.OccurredAt) lead.LastInteractionAt=ev.OccurredAt;
                 lead.Version = Guid.NewGuid();
-                await CustomerCare.Trigger(db, lead, ev.CreatedLead ? "LeadCreated" : "LiveCommentReceived", "live/"+ev.Id);
+                await CustomerCare.Trigger(db, lead, ev.CreatedLead ? "LeadCreated" : "LiveCommentReceived", "live/"+ev.Id,cfg);
             } else if (leads.Count==1 && (rule.Service.Length==0 || Matches(leads[0].Service))) ev.LeadId=leads[0].Id;
         }
         ev.State="Processed"; ev.ErrorCode="";

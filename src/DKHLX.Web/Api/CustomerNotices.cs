@@ -34,7 +34,7 @@ public static partial class Management
                     .Select(x=>new{x.Channel,x.State,x.ChangedAt}).ToListAsync(),
                 rows=await rows.OrderByDescending(x=>x.CreatedAt).Take(200).ToListAsync() });
         });
-        message.MapPut("/{scope}/{id:int}/permission",async(string scope,int id,NoticePermission input,AppDb db,ClaimsPrincipal u)=>
+        message.MapPut("/{scope}/{id:int}/permission",async(string scope,int id,NoticePermission input,AppDb db,ClaimsPrincipal u,IConfiguration cfg)=>
         {
             await using var tx=await db.Database.BeginTransactionAsync();
             var contact=await NoticeContact(db,u,scope,id);
@@ -45,12 +45,13 @@ public static partial class Management
             var linkedId=scope=="Enrollment"?await db.Enrollments.Where(x=>x.Id==id).Select(x=>x.LeadId).SingleAsync():id;
             var lead=linkedId.HasValue?await db.Leads.FindAsync(linkedId.Value):null;
             if(lead!=null)
-                await CustomerCare.Permission(db,lead,channel,"Consultation",state,evidence,Actor(u));
+                await CustomerCare.Permission(db,lead,channel,"Consultation",state,evidence,Actor(u),cfg);
             else
             {
                 var row=await db.ContactPermissions.SingleOrDefaultAsync(x=>x.ContactId==contact&&x.Channel==channel&&x.Purpose=="Consultation");
                 if(row==null)db.ContactPermissions.Add(row=new ContactPermission{ContactId=contact.Value,Channel=channel,Purpose="Consultation"});
                 row.State=state;row.Evidence=evidence;row.ChangedAt=Now;
+                if (!input.Granted) await CustomerCare.CancelWithdrawn(db,contact.Value,channel);
             }
             if(!input.Granted)
             {

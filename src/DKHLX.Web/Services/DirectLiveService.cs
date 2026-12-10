@@ -62,6 +62,10 @@ internal sealed class DirectLiveService(
         _procLock.Dispose();
     }
 
+    internal bool IsCollecting(int channelId,string room) => _states.Values.Any(s=>s.ChannelId==channelId
+        && (s.RoomId==room || s.RoomId.Length==0) && s.Status is "connecting" or "connected" or "disconnected");
+    private static Task<bool> ManuallyClosed(AppDb db, int sessionId, CancellationToken ct) =>
+        db.AuditLogs.AnyAsync(a=>a.Entity=="LiveSession" && a.RecordId==sessionId.ToString() && a.Action=="ConfirmLiveEnd",ct);
     internal object GetSnapshot()
     {
         var channels = _states.Values
@@ -474,7 +478,10 @@ internal sealed class DirectLiveService(
             : DateTime.UtcNow;
         if (occurredAt > DateTime.UtcNow) occurredAt = DateTime.UtcNow;
         if (occurredAt < session.StartedAt) occurredAt = session.StartedAt;
-        if (session.EndedAt != null && occurredAt > session.EndedAt) session.EndedAt = null;
+        if (session.EndedAt != null && occurredAt > session.EndedAt) {
+            if (await ManuallyClosed(db, session.Id, ct)) return;
+            session.EndedAt = null;
+        }
 
         var ev = new EventInput(
             SourceEventId: root.GetProperty("sourceEventId").GetString() ?? "",
@@ -502,8 +509,9 @@ internal sealed class DirectLiveService(
         var channel = await ResolveChannelAsync(db, curChannelId, uniqueId, ct);
         if (channel == null) return;
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var session = await db.LiveSessions.SingleOrDefaultAsync(s => s.LiveChannelId == channel.Id && s.ExternalRoomId == roomId, ct);
-        if (session == null) return;
+        if (session == null || (session.EndedAt != null && await ManuallyClosed(db,session.Id,ct))) return;
 
         var maxEvent = await db.LiveComments
             .Where(x => x.LiveSessionId == session.Id)
@@ -513,6 +521,7 @@ internal sealed class DirectLiveService(
         if (maxEvent.HasValue && end < maxEvent.Value) end = maxEvent.Value;
         session.EndedAt = end;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     private static async Task<LiveChannel?> ResolveChannelAsync(AppDb db, int channelId, string uniqueId, CancellationToken ct)

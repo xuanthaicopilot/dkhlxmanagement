@@ -50,7 +50,7 @@ internal static class CareCenter
             await using var tx=await db.Database.BeginTransactionAsync();
             var lead=await Leads(db,u).SingleOrDefaultAsync(l=>l.Id==id);if(lead==null)return Results.NotFound();
             await CustomerCare.Permission(db,lead,Choice(input.Channel,CustomerCare.Providers),Choice(input.Purpose,["Consultation","Marketing"]),
-                Choice(input.State,["Granted","Withdrawn"]),input.Evidence,UserId(u));
+                Choice(input.State,["Granted","Withdrawn"]),input.Evidence,UserId(u),app.Configuration);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
         });
         admin.MapPost("/conversations",async(BindThread input,AppDb db,ClaimsPrincipal u)=>{
@@ -125,6 +125,8 @@ internal static class CareCenter
             var lead=await db.Leads.Include(x=>x.Contact).SingleAsync(x=>x.Id==run.LeadId);
             Need(lead.Status is not ("Lost" or "Converted") && (rule.Condition!="MissingPhone" || lead.Contact.Phone=="") &&
                 (rule.Condition!="HasPhone" || lead.Contact.Phone!="") && (rule.Condition!="Hot" || lead.Grade is "Hot" or "ReadyToRegister"),"Điều kiện đã thay đổi.");
+            Need(!await db.ContactPermissions.AnyAsync(p=>p.ContactId==lead.ContactId && p.Purpose=="Consultation" && p.State=="Withdrawn") &&
+                (rule.Condition!="Hot" || await CustomerCare.CanClose(db,lead,app.Configuration)), "Quyền hoặc phạm vi phục vụ không còn phù hợp.");
             await CustomerCare.CreateTask(db,lead,rule);run.Result="TaskCreated";Audit(db,UserId(u),"ApproveTask","Execution",id);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
         });

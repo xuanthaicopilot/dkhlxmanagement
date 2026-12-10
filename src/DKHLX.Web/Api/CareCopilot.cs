@@ -39,13 +39,12 @@ internal static class CareCopilot
             var question=Required(input.Question,512);
             var governed=cfg.GetValue<bool>("LEGAL_KB_ENABLED");
             var result=governed ? await LegalKnowledgeStore.LookupAsync(db,question,row.Service,row.Area,DateTimeOffset.UtcNow,ct) : CareKnowledgeReader.Lookup(cfg["CareCopilot:KnowledgeSnapshotPath"],question,row.Service,row.Area,DateTimeOffset.UtcNow);
-            var proof=governed && result.Status=="Draft" ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(result))) : null;
+            var proof=result.Status=="Draft" ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(result))) : null;
             if(!input.Save)return Results.Ok(result with { Proof=proof });
-            if((governed && input.Proof!=proof) || result.Status!="Draft" || result.ItemId!=input.ItemId || result.Version!=input.Version ||
+            if(input.Proof!=proof || result.Status!="Draft" || result.ItemId!=input.ItemId || result.Version!=input.Version ||
                 row.ThreadId!=input.ThreadId || row.InboundId!=input.InboundId || row.ThreadId is null)
                 return Results.Conflict(new{error="Hội thoại hoặc nguồn đã thay đổi. Vui lòng xem lại."});
-            var key=$"kb/{row.InboundId}/{result.ItemId}/{result.Version}";
-            if(governed)key+="/"+proof;
+            var key=$"kb/{row.InboundId}/{result.ItemId}/{result.Version}/{proof}";
             var message=await db.Messages.SingleOrDefaultAsync(x=>x.ConversationId==row.ThreadId && x.ExternalId==key,ct);
             if(message==null)
             {
@@ -120,7 +119,8 @@ internal static class CareCopilot
                 AND p.Channel=route.Channel
               LEFT JOIN Conversations t ON t.Id=(SELECT v.Id FROM Conversations v WHERE v.ContactId=c.Id AND v.LeadId=l.Id
                 AND trim(v.VerificationEvidence)!='' AND v.Provider=route.Channel
-                ORDER BY v.LastMessageAt DESC,v.Id DESC LIMIT 1)
+                ORDER BY (SELECT im.At FROM Messages im WHERE im.ConversationId=v.Id AND im.Direction='Inbound'
+                    AND im.State='Received' ORDER BY im.At DESC,im.Id DESC LIMIT 1) DESC,v.LastMessageAt DESC,v.Id DESC LIMIT 1)
               LEFT JOIN Activities a ON a.Id=(SELECT v.Id FROM Activities v WHERE v.LeadId=l.Id AND v.Done=0
                 AND ({all} OR v.OwnerId={actor}) ORDER BY v.DueAt IS NULL,v.DueAt,v.Id LIMIT 1)
               WHERE ({all} OR l.OwnerId={actor})

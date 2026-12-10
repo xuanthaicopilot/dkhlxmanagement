@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using DKHLX.Web.Services;
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -67,7 +68,7 @@ internal static class LeadIntelligenceScores
                 WHERE LeadId={leadId} ORDER BY Id DESC LIMIT 30
                 """).ToListAsync(ct);
             var candidateEvidence = await db.LiveInteractions.AsNoTracking()
-                .Where(x => x.LeadId == leadId && x.Kind == "Comment" &&
+                .Where(x => x.LeadId == leadId && x.Kind == "Comment" && x.State=="Processed" && x.OccurredAt<=DateTime.UtcNow &&
                     db.LiveSessions.Any(s => s.Id == x.LiveSessionId && s.EndedAt != null))
                 .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id).Take(30)
                 .Select(x => new { x.Id, x.Content, x.OccurredAt, x.LiveSessionId }).ToListAsync(ct);
@@ -111,21 +112,40 @@ internal static class LeadIntelligenceScores
         var previous = await db.Database.SqlQuery<string>($"""
             SELECT Payload AS Value FROM LeadIntelligenceScoreV1 WHERE LeadId={leadId} ORDER BY Id DESC LIMIT 1
             """).SingleOrDefaultAsync(ct);
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(now.AddHours(7));
+        DateOnly? target = null;
         if (input is null)
         {
             if (lead.Status is "Lost" or "Converted" || previous is null) return Results.NotFound();
-            input = JsonSerializer.Deserialize<Score>(previous, Json)?.Input;
+            var saved = JsonSerializer.Deserialize<Score>(previous, Json);
+            input = saved?.Input;
+            target = saved?.ServiceTargetDate;
+            if (target == null && input?.DaysUntilService is >= 0 and <= 36500)
+            {
+                // Legacy recency-only snapshots copied the input. Use the first snapshot in
+                // the current uninterrupted run of identical inputs, not its latest refresh.
+                var anchor = await db.Database.SqlQuery<string>($"""
+                    SELECT CreatedAtUtc AS Value FROM LeadIntelligenceScoreV1
+                    WHERE LeadId={leadId} AND Id>coalesce((SELECT max(h.Id) FROM LeadIntelligenceScoreV1 h
+                      WHERE h.LeadId={leadId} AND json_extract(h.Payload,'$.input')!=json_extract({previous},'$.input')),0)
+                    ORDER BY Id LIMIT 1
+                    """).SingleAsync(ct);
+                if (DateTimeOffset.TryParse(anchor,out var stamp))
+                    target = DateOnly.FromDateTime(stamp.UtcDateTime.AddHours(7)).AddDays(input.DaysUntilService.Value);
+            }
             if (input is null) return Results.NotFound();
         }
         Need(input.Intent is >= 0 and <= 4 && input.Readiness is >= 0 and <= 3 &&
-            input.DaysUntilService is null or >= 0 && (input.PreferredArea?.Length ?? 0) <= 160 &&
+            input.DaysUntilService is null or (>= 0 and <= 36500) && (input.PreferredArea?.Length ?? 0) <= 160 &&
             !(input.TravelConfirmed && input.TravelUnavailable),
             "Dữ liệu chấm điểm không hợp lệ.");
         var evidence = await db.LiveInteractions.AsNoTracking().SingleOrDefaultAsync(x =>
-            x.Id == input.EvidenceId && x.LeadId == leadId && x.Kind == "Comment" &&
+            x.Id == input.EvidenceId && x.LeadId == leadId && x.Kind == "Comment" && x.State=="Processed" && x.OccurredAt<=now &&
             db.LiveSessions.Any(s => s.Id == x.LiveSessionId && s.EndedAt != null), ct);
         if (evidence is null) return Results.NotFound();
-        var now = DateTime.UtcNow;
+        if (input.DaysUntilService is int days) target ??= today.AddDays(days);
+        var remaining = target.HasValue ? Math.Max(0,target.Value.DayNumber - today.DayNumber) : (int?)null;
         var permissions = await db.ContactPermissions.AsNoTracking()
             .Where(x => x.ContactId == lead.ContactId && x.Purpose == "Consultation").ToListAsync(ct);
         var withdrawn = permissions.Any(x => x.State == "Withdrawn");
@@ -133,10 +153,17 @@ internal static class LeadIntelligenceScores
         var inbox = await db.Conversations.AnyAsync(x => x.LeadId == lead.Id &&
             db.Messages.Any(m => m.ConversationId == x.Id && m.Direction == "Inbound") &&
             db.Messages.Any(m => m.ConversationId == x.Id && m.Direction == "Outbound" && m.State == "Delivered"), ct);
-        var recencyHours = (now - evidence.OccurredAt).TotalHours;
-        var nationwide = ConfigValues(cfg, "NationwideServices", ["Cấp đổi GPLX"]);
+        var last = await db.Database.SqlQuery<DateTime?>($"""
+            SELECT max(At) AS Value FROM (
+              SELECT max(i.OccurredAt) AS At FROM LiveInteractions i WHERE i.LeadId={leadId} AND i.Kind='Comment'
+                AND i.State='Processed' AND i.OccurredAt<={now}
+              UNION ALL SELECT max(m.At) FROM Conversations c JOIN Messages m ON c.Id=m.ConversationId
+                WHERE c.LeadId={leadId} AND m.Direction='Inbound' AND m.State='Received' AND m.At<={now})
+            """).SingleAsync(ct);
+        var recencyHours = last.HasValue ? (now - last.Value).TotalHours : double.PositiveInfinity;
+        var nationwide = ConfigValues(cfg, "NationwideServices", ["Cấp đổi GPLX","Cấp mất GPLX","Cấp lại GPLX"]);
         var regional = ConfigValues(cfg, "RegionalServices", ["A1", "A", "B tự động", "B số sàn", "C1"]);
-        var areas = ConfigValues(cfg, "TrainingAreas", []);
+        var areas = ConfigValues(cfg, "TrainingAreas", ["TP.HCM","TP HCM","TPHCM","Hồ Chí Minh","Thành phố Hồ Chí Minh","Bình Dương"]);
         var area = input.PreferredArea?.Trim() ?? "";
         var service = LiveConversationMatching.Normalize(lead.Service);
         var isNationwide = nationwide.Contains(service);
@@ -151,7 +178,7 @@ internal static class LeadIntelligenceScores
         int[] procedureReadiness = [0, 5, 7, 10];
         var intent = intentPoints[input.Intent];
         var fit = eligible switch { "ELIGIBLE" => 25, "SERVICE_UNSUPPORTED" => 0, _ => 10 };
-        var timing = input.DaysUntilService switch { null => 0, <= 7 => 10, <= 30 => 7, <= 90 => 4, _ => 1 };
+        var timing = remaining switch { null => 0, <= 7 => 10, <= 30 => 7, <= 90 => 4, _ => 1 };
         var readiness = timing + (isNationwide ? procedureReadiness : standardReadiness)[input.Readiness];
         var contact = lead.Contact.Phone.Length > 0 ? (input.PhoneVerified && phoneGranted && !withdrawn ? 15 : 12) :
             inbox ? 10 : evidence.ExternalUserId.Length > 0 ? 5 : 0;
@@ -165,7 +192,7 @@ internal static class LeadIntelligenceScores
         var grade = total switch { >= 80 => "HOT", >= 60 => "WARM", >= 40 => "POTENTIAL",
             >= 20 => "COLD", _ => "UNQUALIFIED" };
         var score = new Score(modelVersion, evidence.OccurredAt, input, lead.Service, eligible, withdrawn, phoneGranted,
-            grade, intent, fit, readiness, contact, recency, total, weights);
+            grade, intent, fit, readiness, contact, recency, total, weights, target, last);
         if (preview == true) return Results.Ok(score);
         var payload = JsonSerializer.Serialize(score, Json);
         if (previous != payload)
@@ -178,11 +205,13 @@ internal static class LeadIntelligenceScores
             Audit(db, UserId(user), "ScoreLeadIntelligence", "Lead", leadId);
         }
 
+        if (eligible != "ELIGIBLE" || withdrawn)
+            await CustomerCare.CancelHotTasks(db, leadId);
         var taskKey = "lead-intelligence/verify-area/" + leadId;
         if (cfg.GetValue<bool>("CUSTOMER_CARE_AUTOMATION_ENABLED") && input.Intent >= 2 && !withdrawn &&
             lead.Status is not ("Lost" or "Converted") && lead.OwnerId.Length > 0 &&
             eligible is "LOCATION_UNKNOWN" or "TRAVEL_CONFIRMATION_REQUIRED" &&
-            !await db.Activities.AnyAsync(x => x.SourceKey == taskKey, ct))
+            !await db.Activities.AnyAsync(x => x.SourceKey == taskKey && !x.Done && x.State != "Cancelled", ct))
         {
             db.Activities.Add(new Activity { LeadId = leadId, OwnerId = lead.OwnerId, CreatedBy = UserId(user),
                 Kind = "FollowUp", Title = "Rà soát khu vực phục vụ từ hồ sơ", SourceKey = taskKey,
@@ -245,24 +274,30 @@ internal static class LeadIntelligenceScores
         var threeDays = utc.AddHours(-72);
         var week = utc.AddHours(-168);
         return db.Database.ExecuteSqlInterpolatedAsync($"""
-            WITH current_score AS (
-                SELECT s.Id, s.LeadId, s.EvidenceId, s.Payload, s.Total,
-                    CAST(json_extract(s.Payload,'$.recency') AS INTEGER) AS OldRecency,
-                    COALESCE(json_extract(s.Payload,'$.weights.recency'),5) AS RecencyWeight,
-                    CASE WHEN i.OccurredAt>={day} THEN 5 WHEN i.OccurredAt>={threeDays} THEN 4
-                         WHEN i.OccurredAt>={week} THEN 2 ELSE 0 END AS RawRecency
-                FROM LeadIntelligenceScoreV1 s JOIN LiveInteractions i ON i.Id=s.EvidenceId AND i.LeadId=s.LeadId
-                JOIN Leads l ON l.Id=s.LeadId
-                WHERE l.Status NOT IN ('Lost','Converted') AND json_extract(s.Payload,'$.recency')>0
-                  AND s.Id=(SELECT MAX(h.Id) FROM LeadIntelligenceScoreV1 h WHERE h.LeadId=s.LeadId)
+            WITH latest AS (
+                SELECT s.*, (SELECT max(At) FROM (
+                    SELECT max(i.OccurredAt) AS At FROM LiveInteractions i WHERE i.LeadId=s.LeadId
+                      AND i.Kind='Comment' AND i.State='Processed' AND i.OccurredAt<={utc}
+                    UNION ALL SELECT max(m.At) FROM Conversations c JOIN Messages m ON c.Id=m.ConversationId
+                      WHERE c.LeadId=s.LeadId AND m.Direction='Inbound' AND m.State='Received' AND m.At<={utc})) AS LatestAt
+                FROM LeadIntelligenceScoreV1 s JOIN Leads l ON l.Id=s.LeadId
+                WHERE l.Status NOT IN ('Lost','Converted')
+                  AND s.Id=(SELECT max(h.Id) FROM LeadIntelligenceScoreV1 h WHERE h.LeadId=s.LeadId)
+            ), current_score AS (
+                SELECT *, CAST(json_extract(Payload,'$.recency') AS INTEGER) AS OldRecency,
+                    coalesce(json_extract(Payload,'$.weights.recency'),5) AS RecencyWeight,
+                    CASE WHEN LatestAt>={day} THEN 5 WHEN LatestAt>={threeDays} THEN 4
+                         WHEN LatestAt>={week} THEN 2 ELSE 0 END AS RawRecency
+                FROM latest
             ), weighted AS (
                 SELECT *, CAST(round(RawRecency * RecencyWeight / 5.0) AS INTEGER) AS NewRecency FROM current_score
             ), updated AS (
                 SELECT *, Total - OldRecency + NewRecency AS NewTotal FROM weighted
-                WHERE NewRecency<OldRecency ORDER BY Id LIMIT 200
+                WHERE NewRecency!=OldRecency OR julianday(LatestAt) IS NOT julianday(json_extract(Payload,'$.lastInteractionAt'))
+                ORDER BY Id LIMIT 200
             )
             INSERT INTO LeadIntelligenceScoreV1(LeadId,EvidenceId,Payload,Total,CreatedAtUtc)
-            SELECT LeadId,EvidenceId,json_set(Payload,'$.total',NewTotal,'$.recency',NewRecency,'$.grade',
+            SELECT LeadId,EvidenceId,json_set(Payload,'$.lastInteractionAt',replace(LatestAt,' ','T'),'$.total',NewTotal,'$.recency',NewRecency,'$.grade',
                 CASE WHEN NewTotal>=80 THEN 'HOT' WHEN NewTotal>=60 THEN 'WARM' WHEN NewTotal>=40 THEN 'POTENTIAL'
                      WHEN NewTotal>=20 THEN 'COLD' ELSE 'UNQUALIFIED' END),NewTotal,{stamped}
             FROM updated
@@ -324,7 +359,7 @@ internal static class LeadIntelligenceScores
         string? PreferredArea, bool TravelConfirmed, bool PhoneVerified, bool TravelUnavailable = false);
     internal sealed record Score(string Model, DateTime EvidenceAt, ScoreInput Input, string Service,
         string Eligibility, bool DoNotContact, bool PhonePermission, string Grade, int PurchaseIntent, int ServiceFit,
-        int Readiness, int Contactability, int Recency, int Total, ScoringWeights? Weights);
+        int Readiness, int Contactability, int Recency, int Total, ScoringWeights? Weights, DateOnly? ServiceTargetDate = null, DateTime? LastInteractionAt = null);
     internal sealed record ScoringWeights(int Intent, int Fit, int Readiness, int Contact, int Recency);
     internal sealed record BatchScore(int[] LeadIds, bool Preview = true);
     internal sealed record ExportInput(string? Reason);

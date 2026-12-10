@@ -97,17 +97,20 @@ internal sealed partial class LegalKnowledgeStore(AppDb db)
         // A source edit invalidates all previous attestations even if the content is reverted.
         obj["revision"]=Guid.NewGuid().ToString("N");
         await Exec("INSERT INTO LegalKbSources VALUES($p0,$p1) ON CONFLICT(id) DO UPDATE SET record=excluded.record",ct,id,obj.ToJsonString());
+        await SuspendForSource(id,actor,"source_changed:"+id,ct);
+        await Audit("@source:"+id,0,status,actor,S(obj,"reason"),ct);await tx.CommitAsync(ct);return new {id,status};
+    }
+    private async Task SuspendForSource(string id,string actor,string reason,CancellationToken ct){
         var affected=await Rows("""
             SELECT slug,version FROM LegalKbVersions v WHERE state='Published' AND EXISTS(
                 SELECT 1 FROM json_each(v.claims) c WHERE json_extract(c.value,'$.sourceId')=$p0)
             """,ct,id);
         foreach(var r in affected){
             await Exec("UPDATE LegalKbVersions SET state='Suspended' WHERE slug=$p0 AND version=$p1",ct,S(r,"slug"),V(r));
-            await Audit(S(r,"slug"),V(r),"suspend",actor,"source_changed:"+id,ct);
+            await Audit(S(r,"slug"),V(r),"suspend",actor,reason,ct);
             await CancelDrafts("articleId",S(r,"slug"),V(r).ToString(),ct);
         }
         await CancelDrafts("sourceId",id,null,ct);
-        await Audit("@source:"+id,0,status,actor,S(obj,"reason"),ct);await tx.CommitAsync(ct);return new {id,status};
     }
     private static int V(JsonNode row)=>int.Parse(row["version"]!.ToString(),CultureInfo.InvariantCulture);
     private async Task<JsonNode?> Src(string id,CancellationToken ct) {var rows=await Rows("SELECT record FROM LegalKbSources WHERE id=$p0",ct,id);return rows.Count==1?JsonNode.Parse(S(rows[0],"record")):null;}

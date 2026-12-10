@@ -37,7 +37,8 @@ internal static class LiveIntelligenceReport
                 .OrderBy(x => x.OccurredAt).ThenBy(x => x.Id).Select(x => (int?)x.LiveSessionId).FirstOrDefault() == sessionId);
             var attributedLeads = await attributed.CountAsync(ct);
             var enrolledLeads = await attributed.CountAsync(l => db.Enrollments.Any(e =>
-                e.LeadId == l.Id && e.Status != "Cancelled"), ct);
+                e.LeadId == l.Id && e.Status != "Cancelled" && e.CreatedAt >=
+                db.LiveComments.Where(x => x.LeadId==l.Id && x.LiveSessionId==sessionId).Min(x => x.OccurredAt)), ct);
             return Results.Ok(new
             {
                 sessionDurationMs = duration,

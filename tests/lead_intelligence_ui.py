@@ -32,12 +32,13 @@ def run(root):
                 INSERT INTO LiveChannels(Id,ChannelExternalId,Username,DisplayName,Enabled)
                 VALUES (1,'qa-replay','qa_replay','Kênh thử',0);
                 INSERT INTO LiveSessions(Id,LiveChannelId,ExternalRoomId,StartedAt,EndedAt)
-                VALUES (1,1,'qa-replay','2026-01-01 00:00:00','2026-01-01 00:05:00');
+                VALUES (1,1,'qa-replay','2026-01-01 00:00:00',NULL);
                 PRAGMA wal_checkpoint(TRUNCATE);
             """)
         qa.backup_command(env, "migrate-live-replay", root / "before.db", "--confirm-offline")
         with qa.server(root), sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="msedge")
+            binary=os.environ.get("DKHLX_CHROMIUM")
+            browser = pw.chromium.launch(executable_path=binary) if binary else pw.chromium.launch(channel="msedge")
             page = browser.new_page(viewport={"width": 390, "height": 844})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -47,6 +48,13 @@ def run(root):
             page.get_by_role("button", name="Đăng nhập", exact=True).click()
             page.goto(qa.api.BASE + "/#/live/1")
             expect(page.get_by_role("heading", name="Phiên qa-replay")).to_be_visible()
+            page.get_by_role("button",name="Xác nhận phiên đã kết thúc").click()
+            dialog=page.get_by_role("dialog")
+            dialog.get_by_label("Nhập lại Room ID: qa-replay").fill("qa-replay")
+            dialog.get_by_label("Thời điểm kết thúc").fill("2026-01-02T12:00")
+            dialog.get_by_label("Căn cứ xác nhận").fill("Fixture: operator confirmed original replay")
+            dialog.get_by_role("button",name="Ghi nhận kết thúc").click()
+            expect(dialog).not_to_be_visible()
             fixture = io.BytesIO()
             with wave.open(fixture, "wb") as wav:
                 wav.setparams((1, 2, 8_000, 0, "NONE", "not compressed"))
@@ -94,7 +102,7 @@ def run(root):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors, errors
             mode = "MP4 with real Whisper" if real_sample else "WAV with fixture transcription"
-            print(f"PASS Edge {browser.version} at 390px: {mode}, transcript and conversation explorer in "
+            print(f"PASS Chromium {browser.version} at 390px: {mode}, transcript and conversation explorer in "
                   f"{transcript_elapsed:.2f}s from enqueue, then Lead Intelligence filter")
             browser.close()
 

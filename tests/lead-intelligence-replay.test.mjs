@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, open, readdir, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         ASPNETCORE_URLS: base, Bootstrap__Password: 'Qa!9' + randomBytes(20).toString('hex'),
         LIVE_REPLAY_IMPORT_ENABLED: 'true', TRANSCRIPTION_ENABLED: 'true', Transcription__Fixture: 'true',
         CONVERSATION_MATCHING_ENABLED: 'true', AI_TAGGING_ENABLED: 'true', LEAD_SCORING_ENABLED: 'true',
-        CUSTOMER_CARE_AUTOMATION_ENABLED: 'true',
+        CUSTOMER_CARE_AUTOMATION_ENABLED: 'true', LiveReplay__StorageMiB: '128',
         LeadIntelligence__AreaReviewSla__Minutes: '15',
         Logging__EventLog__LogLevel__Default: 'None' };
     let server;
@@ -121,9 +121,15 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         const first = await result.json();
         assert.equal(first.durationMs, 1000);
         assert.equal(first.duplicate, false);
+        const filler = join(dataDir,'live-replay','quota-fixture.wav');
+        const sparse = await open(filler,'wx');
+        try { await sparse.truncate(128*1024*1024 - wave.length - larger.length); } finally { await sparse.close(); }
+        const different = Buffer.from(wave); different[44]=1;
+        assert.equal((await post(url+'?offsetMs=500',different)).status,507);
         const repeat = await (await post(url + '?offsetMs=500')).json();
         assert.equal(repeat.id, first.id);
         assert.equal(repeat.duplicate, true);
+        await unlink(filler);
         assert.equal((await readdir(join(dataDir, 'live-replay'))).length, 2);
         assert.equal((await (await admin(url)).json()).length, 2);
         assert.equal((await admin('/api/live/sessions/2/replays/' + first.id)).status, 404);
@@ -164,6 +170,17 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         assert.equal((await advisor(jobPath + '/segments')).status, 403);
         const json = (path, body, method = 'POST') => admin(path, { method,
             headers: { 'X-CSRF-TOKEN': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const confirmEnd='/api/live/sessions/2/confirm-end';
+        const recovery={roomId:'live',endedAt:'2026-01-01T00:10:00Z',evidence:'Fixture: operator checked original replay'};
+        assert.equal((await json(confirmEnd,{...recovery,roomId:'wrong'})).status,409);
+        assert.equal((await json(confirmEnd,{...recovery,endedAt:'2026-01-01T00:10:00'})).status,400);
+        assert.equal((await json(confirmEnd,{...recovery,endedAt:new Date(Date.now()+60000).toISOString()})).status,400);
+        assert.equal((await json(confirmEnd,{...recovery,endedAt:'2025-01-01T00:10:00Z'})).status,400);
+        assert.equal((await advisor(confirmEnd,{method:'POST'})).status,403);
+        const confirmations=await Promise.all([json(confirmEnd,recovery),json(confirmEnd,recovery)]);
+        assert.deepEqual((await Promise.all(confirmations.map(r=>r.json()))).map(x=>x.duplicate).sort(),[false,true]);
+        assert.equal((await json(confirmEnd,{...recovery,endedAt:'2026-01-01T00:12:00Z'})).status,409);
+        assert.equal((await post('/api/live/sessions/2/replays?offsetMs=10')).status,200);
         const leadResponse = await json('/api/leads', { name: 'QA Lead', phone: '0900000001', service: 'A1', source: 'QA' });
         assert.equal(leadResponse.status, 200, await leadResponse.clone().text());
         const lead = await leadResponse.json();
@@ -239,11 +256,36 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
             body: JSON.stringify({ reason: 'QA' }) });
         assert.equal(unauthorizedCsv.status, 403);
         assert.equal((await advisor(intel)).status, 404);
+        const mutate = fn => { const h = new DatabaseSync(join(dataDir,'dkhlx.db')); try {return fn(h);} finally{h.close();} };
+        const history = async () => (await (await admin(intel)).json()).history;
+        const submitPermission=state=>json('/api/leads/'+lead.id+'/permission',{channel:'Điện thoại',purpose:'Consultation',state,evidence:'QA'});
+        const hotRule=await (await json('/api/automations',{name:'HOT QA',trigger:'ConsentGranted',condition:'Hot',mode:'ApprovalRequired',enabled:true})).json();
+        mutate(db=>db.prepare("UPDATE Leads SET Grade='Hot' WHERE Id=?").run(lead.id));
+        assert.equal((await submitPermission('Granted')).status,200);
+        const runId=mutate(db=>db.prepare("SELECT Id FROM FollowUpExecutions WHERE RuleId=? AND Result='AwaitingApproval'").get(hotRule.id)).Id;
+        const approve='/api/automations/executions/'+runId+'/approve';
+        const outside={...scoreInput,travelConfirmed:false,preferredArea:'Hà Nội',travelUnavailable:true};
+        assert.equal((await (await json(intel+'/score',outside)).json()).eligibility,'OUT_OF_SERVICE_AREA');
+        assert.equal((await json(approve,{})).status,400);
+        assert.equal((await submitPermission('Granted')).status,200);
+        assert.equal(mutate(db=>db.prepare("SELECT count(*) AS n FROM FollowUpExecutions WHERE RuleId=?").get(hotRule.id)).n,1);
+        assert.equal((await (await json(intel+'/score?preview=true',{...outside,preferredArea:'Bình Dương'})).json()).eligibility,'ELIGIBLE');
+        for (const svc of ['Cấp đổi GPLX','Cấp mất GPLX','Cấp lại GPLX']) {
+            mutate(db=>db.prepare('UPDATE Leads SET Service=? WHERE Id=?').run(svc,lead.id));
+            assert.equal((await (await json(intel+'/score?preview=true',outside)).json()).eligibility,'ELIGIBLE');
+        }
+        mutate(db=>db.prepare("UPDATE Leads SET Service='A1' WHERE Id=?").run(lead.id));
         const locationUnknown = { ...scoreInput, travelConfirmed: false };
         assert.equal((await json(intel + '/score', locationUnknown)).status, 200);
         assert.equal((await json(intel + '/score', locationUnknown)).status, 200);
         const care = await (await admin('/api/lead-intelligence?care=OPEN')).json();
         assert.equal(care[0].leadId, lead.id);
+        const reviewTasks=()=>mutate(db=>db.prepare("SELECT Id,Version,State,Done FROM Activities WHERE SourceKey LIKE 'lead-intelligence/%' ORDER BY Id").all());
+        const act=(task,action,extra={})=>json('/api/activities/'+task.Id+'/action',{version:task.Version,action,reason:'QA',...extra});
+        assert.equal((await act(reviewTasks()[0],'Cancel')).status,200);
+        const recreate=await Promise.all([json(intel+'/score',locationUnknown),json(intel+'/score',locationUnknown)]);
+        assert.deepEqual(recreate.map(r=>r.status),[200,200]); assert.equal(reviewTasks().length,2);
+        assert.equal((await act(reviewTasks()[1],'Wait',{reviewAt:new Date(Date.now()+86400000).toISOString()})).status,200);
         const consent = { channel: 'Điện thoại', purpose: 'Consultation', state: 'Withdrawn', evidence: 'QA' };
         const withdrawn = await json('/api/leads/' + lead.id + '/permission', consent);
         assert.equal(withdrawn.status, 200, await withdrawn.clone().text());
@@ -252,12 +294,26 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         const tasks = new DatabaseSync(join(dataDir, 'dkhlx.db'), { readOnly: true });
         try {
             const rows = tasks.prepare("SELECT State, Done, DueAt FROM Activities WHERE SourceKey LIKE 'lead-intelligence/%'").all();
-            assert.equal(rows.length, 1);
-            assert.equal(rows[0].State, 'Cancelled');
+            assert.equal(rows.length, 2);
+            assert.equal(rows[1].State,'Cancelled');
+            assert.equal(rows[0].State, 'Done');
             assert.equal(rows[0].Done, 1);
             assert.ok(Date.parse(rows[0].DueAt.replace(' ', 'T') + 'Z') > Date.now());
             assert.equal(tasks.prepare("SELECT COUNT(*) AS Count FROM AuditLogs WHERE Action='ExportCsv' AND Entity='LeadIntelligence'").get().Count, 1);
         } finally { tasks.close(); }
+        assert.equal((await act(reviewTasks()[1],'Reopen')).status,400);
+        assert.equal((await submitPermission('Granted')).status,200);
+        assert.equal((await json(intel+'/score',locationUnknown)).status,200);
+        assert.equal(reviewTasks().filter(x=>!x.Done).length,1);
+        // A legacy 30-day assessment was taken 25 days ago, followed by a later hourly refresh.
+        await json(intel+'/score',{...locationUnknown,daysUntilService:30});
+        mutate(db=>db.exec(`
+            UPDATE LeadIntelligenceScoreV1 SET CreatedAtUtc=strftime('%Y-%m-%dT%H:%M:%fZ','now','-25 days'),
+             Payload=json_remove(Payload,'$.serviceTargetDate') WHERE Id=(SELECT max(Id) FROM LeadIntelligenceScoreV1);
+            INSERT INTO LeadIntelligenceScoreV1(LeadId,EvidenceId,Payload,Total,CreatedAtUtc)
+              SELECT LeadId,EvidenceId,Payload,Total,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM LeadIntelligenceScoreV1 ORDER BY Id DESC LIMIT 1;`));
+        assert.equal((await json(batchScore,{leadIds:[lead.id],preview:false})).status,200);
+        assert.equal((await history())[0].score.readiness,20);
         const oldScores = new DatabaseSync(join(dataDir, 'dkhlx.db'));
         try {
             oldScores.exec(`
@@ -270,6 +326,41 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         assert.equal((await (await enqueue(refresh)).json()).updated, 1);
         assert.equal((await (await enqueue(refresh)).json()).updated, 0);
         assert.equal((await (await admin(intel)).json()).history[0].score.recency, 0);
+        const thread = await (await json('/api/conversations',{leadId:lead.id,channelId:1,provider:'TikTok',externalId:'qa-private',evidence:'QA'})).json();
+        // Another ended session and a recent eligible comment; likes, unprocessed comments
+        // and a different lead do not refresh this lead even if its contact is the same.
+        mutate(db=>{
+            db.exec("INSERT INTO LiveSessions(Id,LiveChannelId,ExternalRoomId,StartedAt,EndedAt) VALUES(3,1,'recent',datetime('now','-230 hours'),datetime('now'))");
+            const cols=db.prepare('PRAGMA table_info(LiveInteractions)').all().map(c=>c.name);
+            const insert=(id,kind,state,hours,linked)=>{
+                const overrides={Id:String(id),SourceEventId:"'edge-"+id+"'",LiveSessionId:"3",Kind:"'"+kind+"'",State:"'"+state+"'",
+                    OccurredAt:"datetime('now','"+hours+" hours')",LeadId:linked===null?'NULL':String(linked)};
+                db.exec('INSERT INTO LiveInteractions('+cols.join(',')+') SELECT '+cols.map(c=>overrides[c]??c).join(',')+' FROM LiveInteractions WHERE Id=100');
+            };
+            insert(101,'Like','Processed',-1,lead.id); insert(102,'Comment','Ignored',-1,lead.id); insert(103,'Comment','Processed',-1,null);
+        });
+        assert.equal((await (await enqueue(refresh)).json()).updated,0);
+        mutate(db=>db.exec("UPDATE LiveInteractions SET State='Processed' WHERE Id=102"));
+        assert.equal((await (await enqueue(refresh)).json()).updated,1);
+        assert.equal((await history())[0].score.recency,5);
+        assert.equal((await history())[0].evidenceId,100);
+        mutate(db=>db.exec("UPDATE LiveInteractions SET OccurredAt=datetime('now','-220 hours') WHERE Id=102"));
+        assert.equal((await (await enqueue(refresh)).json()).updated,1);
+        assert.equal((await history())[0].score.recency,0);
+        const addMessage=(direction,state,modifier)=>mutate(db=>db.prepare(`
+            INSERT INTO Messages(ConversationId,ExternalId,Direction,Content,State,Sender,At,PhoneReview)
+            VALUES (?,lower(hex(randomblob(8))),?,'QA',?,'test',datetime('now',?), '')`).run(thread.id,direction,state,modifier));
+        addMessage('Inbound','Received','+1 hour'); addMessage('Outbound','Delivered','-1 hour');
+        assert.equal((await (await enqueue(refresh)).json()).updated,0);
+        for (const [hours,expected] of [[169,0],[167,2],[73,2],[71,4],[25,4],[23,5]]) {
+            addMessage('Inbound','Received',`-${hours} hours`);
+            await enqueue(refresh);
+            const latest=(await history())[0];
+            assert.equal(latest.score.recency,expected);
+            assert.equal(latest.evidenceId,100);
+            assert.equal((await (await enqueue(refresh)).json()).updated,0);
+        }
+        assert.equal((await (await json(intel+'/score?preview=true',scoreInput)).json()).recency,5);
         for (let i = 0; i < 100; i++) {
             const status = await (await admin(transcription)).json();
             jobs = status.jobs;
@@ -294,6 +385,11 @@ test('isolated SQLite migration, replay validation, permissions and persistent p
         assert.equal(metrics.attributedLeads, 1);
         assert.equal(metrics.enrolledLeads, 1);
         assert.equal(metrics.conversionRate, 1);
+        assert.equal((await (await admin('/api/live/sessions/3/intelligence-report')).json()).attributedLeads,0);
+        mutate(db=>db.prepare("UPDATE Enrollments SET CreatedAt='2025-12-31' WHERE LeadId=?").run(lead.id));
+        assert.equal((await (await admin('/api/live/sessions/1/intelligence-report')).json()).enrolledLeads,0);
+        mutate(db=>db.prepare("UPDATE Enrollments SET CreatedAt='2026-01-01',Status='Cancelled' WHERE LeadId=?").run(lead.id));
+        assert.equal((await (await admin('/api/live/sessions/1/intelligence-report')).json()).enrolledLeads,0);
     } catch (error) {
         throw new Error(error.message + "\n" + logs.slice(-4000), { cause: error });
     } finally {

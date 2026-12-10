@@ -113,6 +113,31 @@ internal static class LiveReplay
         var group = app.MapGroup("/api/live/sessions/{sessionId:int}/replays")
             .RequireAuthorization(p => p.RequireRole(Roles.Admin));
 
+        app.MapPost("/api/live/sessions/{sessionId:int}/confirm-end", async (int sessionId, ConfirmEnd input,
+            AppDb db, DirectLiveService direct, ClaimsPrincipal actor, CancellationToken ct) =>
+        {
+            var reason = Rules.Required(input.Evidence,500);
+            var room = Rules.Required(input.RoomId,160);
+            var end = LiveIntake.EventTime(input.EndedAt);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var session = await db.LiveSessions.SingleOrDefaultAsync(x=>x.Id==sessionId,ct);
+            if (session == null) return Results.NotFound();
+            if (session.ExternalRoomId != room) return Results.Conflict(new {error="Room ID không khớp."});
+            if (session.EndedAt != null)
+                return session.EndedAt==end ? Results.Ok(new {duplicate=true}) : Results.Conflict();
+            if (direct.IsCollecting(session.LiveChannelId,room))
+                return Results.Conflict(new {error="Dừng collector trước khi xác nhận kết thúc."});
+            Rules.Need(end>=session.StartedAt && end<=DateTime.UtcNow &&
+                !await db.LiveInteractions.AnyAsync(i=>i.LiveSessionId==sessionId && i.OccurredAt>end,ct) &&
+                !await db.LiveGaps.AnyAsync(g=>g.LiveSessionId==sessionId && (g.EndedAt>end || g.StartedAt>end),ct),
+                "Mốc kết thúc không hợp lệ hoặc sớm hơn tương tác đã lưu.");
+            session.EndedAt=end;
+            db.AuditLogs.Add(new(){ActorId=Rules.UserId(actor),Action="ConfirmLiveEnd",Entity="LiveSession",
+                RecordId=sessionId.ToString(),Detail=System.Text.Json.JsonSerializer.Serialize(new{room,end,reason})});
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(new {duplicate=false});
+        }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         group.MapGet("", async (int sessionId, AppDb db, CancellationToken ct) =>
         {
             if (!await Available(db, ct)) return Results.StatusCode(503);
@@ -136,6 +161,8 @@ internal static class LiveReplay
         group.MapPost("", (int sessionId, long offsetMs, HttpContext ctx, AppDb db, CancellationToken ct) =>
             Import(sessionId, offsetMs, ctx, db, root, ct)).RequireRateLimiting("live-replay-upload");
     }
+
+    internal sealed record ConfirmEnd(string? RoomId, DateTime EndedAt, string? Evidence);
 
     private static Task<bool> Available(AppDb db, CancellationToken ct) =>
         db.Database.SqlQuery<int>($"""
@@ -175,8 +202,11 @@ internal static class LiveReplay
             // A process restart can strand incomplete uploads. This feature uses the same single writer as SQLite.
             foreach (var partial in Directory.EnumerateFiles(root, "*.partial")) File.Delete(partial);
             var used = Directory.EnumerateFiles(root, "*.wav").Sum(path => new FileInfo(path).Length);
-            var conversionLimit = Math.Min(MaxBytes, storageQuota - used - size - 65536);
-            if (used + size > storageQuota || (mp4 && conversionLimit < 65536)) return Results.StatusCode(507);
+            // Temporary bytes on the same volume are bounded separately. Hash before charging retained WAVs.
+            const long reserve = 16 * 1024 * 1024;
+            var free = new DriveInfo(root).AvailableFreeSpace;
+            var conversionLimit = Math.Min(MaxBytes, free - size - reserve);
+            if (free < size + reserve || (mp4 && conversionLimit < 65536)) return Results.StatusCode(507);
             string hash;
             long duration;
             await using (var incoming = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
@@ -209,7 +239,10 @@ internal static class LiveReplay
             }
 
             var path = Path.Combine(root, hash + ".wav");
-            if (!File.Exists(path)) File.Move(audio, path);
+            if (!File.Exists(path)) {
+                if (used + size > storageQuota) return Results.StatusCode(507);
+                File.Move(audio, path);
+            }
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var now = DateTime.UtcNow.ToString("O");
             var added = await db.Database.ExecuteSqlInterpolatedAsync($"""
