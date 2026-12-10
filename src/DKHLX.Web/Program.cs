@@ -144,6 +144,7 @@ app.MapLiveConversationMatching();
 app.MapLiveMuseReview();
 app.MapLeadIntelligenceScores();
 app.MapLiveIntelligenceReport();
+app.MapLiveSessionAnalysis();
 app.MapV3();
 app.Run();
 return 0;

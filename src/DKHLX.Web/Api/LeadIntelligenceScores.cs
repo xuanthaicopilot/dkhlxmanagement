@@ -101,7 +101,7 @@ internal static class LeadIntelligenceScores
             IConfiguration cfg, CancellationToken ct) => Calculate(leadId, preview == true, input, user, db, cfg, ct));
     }
 
-    private static async Task<IResult> Calculate(int leadId, bool preview, ScoreInput? input, ClaimsPrincipal user,
+    internal static async Task<IResult> Calculate(int leadId, bool preview, ScoreInput? input, ClaimsPrincipal user,
         AppDb db, IConfiguration cfg, CancellationToken ct)
     {
         if (!await IntelligenceSchema.Has(db, "LeadIntelligenceScoreV1", ct)) return Results.StatusCode(503);

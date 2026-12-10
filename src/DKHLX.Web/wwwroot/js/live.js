@@ -296,6 +296,73 @@ async function sessionIntelligenceReport(id) {
             ['Lead có kết quả Muse',d.review.analyzedLeadCount],['Lead chờ duyệt Muse',d.review.pendingReviewLeadCount]]),
         table([['Trạng thái xử lý',r=>r.status],['Số bản ghi',r=>r.count]],d.jobStatuses)));
 }
+// A completed session is processed in bounded pages, with no writes or third-party requests.
+async function analyzeLiveSession(sessionId) {
+    const token=++loadId;
+    const rows=new Map();
+    let snapshot=null, after=null, total=null, unlinked=0, newer=false, done=false, running=false, error='', view='ALL', page=0;
+    const size=30;
+    const states={ANALYZED:'Đã phân tích',REVIEW:'Cần xác minh',ERROR:'Lỗi cần thử lại'};
+    const reasons={CONTACT_REVIEW:'Kiểm tra quyền liên hệ',CLOSED_LEAD:'Lead đã đóng',NO_CLEAR_SIGNAL:'Chưa thấy nhu cầu rõ',
+        VERIFY_SERVICE:'Cần xác minh nhu cầu hoặc dịch vụ',NO_PROCESSED_COMMENT:'Chưa có bình luận đủ điều kiện',
+        TOO_MANY_COMMENTS:'Quá 200 bình luận, cần đối chiếu thủ công',LEAD_UNAVAILABLE:'Lead không còn khả dụng',
+        EVIDENCE_CHANGED:'Dẫn chứng đã thay đổi',LOCATION_UNKNOWN:'Chưa rõ khu vực',TRAVEL_CONFIRMATION_REQUIRED:'Cần xác minh khả năng di chuyển',
+        OUT_OF_SERVICE_AREA:'Ngoài khu vực phục vụ',SERVICE_UNSUPPORTED:'Cần xác minh dịch vụ',RETRY:'Tạm lỗi khi phân tích'};
+    const labels={DO_NOT_CONTACT:'Yêu cầu ngừng liên hệ',PRICE_QUESTION:'Hỏi chi phí',DOCUMENT_QUESTION:'Hỏi hồ sơ',
+        SCHEDULE_QUESTION:'Hỏi lịch/thời gian',SERVICE_INTEREST:'Quan tâm dịch vụ',LICENSE_LOSS:'Mất/cấp lại bằng',LICENSE_EXCHANGE:'Cấp đổi bằng'};
+    function render() {
+        const found=[...rows.values()].filter(r=>view==='ALL'||(view==='CHECK'?r.status!=='ANALYZED':r.status===view))
+            .sort((a,b)=>(b.proposedScore??-1)-(a.proposedScore??-1)||a.leadId-b.leadId);
+        const summary=el('p','',error?('Chưa hoàn thành: '+error): running?'Đang phân tích…':done?'Đã xử lý hết lead trong lượt này.':'Chưa chạy.');
+        summary.setAttribute('role','status');
+        const switchView=(key)=>{view=key;page=0;render();};
+        show(panel('Phân tích toàn bộ lead trong phiên',el('div','row',
+            btn('Về phiên LIVE',()=>sessionDetail(sessionId)),
+            !running&&!done&&error?btn('Tiếp tục từ lô lỗi',run):null,
+            done?btn('Phân tích lại',()=>analyzeLiveSession(sessionId)):null),
+            el('p','muted','Nhãn và điểm ở đây là đề xuất từ bình luận, không phải điểm đã lưu. Không gửi tin và không dùng Muse. Để tab mở trong lúc chạy.'),
+            summary,
+            kv([['Đã xét',rows.size+' / '+(total??'…')],['Đã phân tích',[...rows.values()].filter(r=>r.status==='ANALYZED').length],
+                ['Cần xác minh',[...rows.values()].filter(r=>r.status==='REVIEW').length],
+                ['Lỗi',[...rows.values()].filter(r=>r.status==='ERROR').length],['Bình luận chưa gắn lead',unlinked]]),
+            newer?el('p','','Có bình luận mới sau khi bắt đầu. Chọn Phân tích lại để tính cả dữ liệu mới.'):null,
+            el('div','row',btn('Tất cả',()=>switchView('ALL')),btn('Cần xử lý',()=>switchView('CHECK')),btn('Chỉ lỗi',()=>switchView('ERROR'))),
+            table([['Lead',r=>btn('#'+r.leadId,()=>{++loadId;return openLeadCare(r.leadId);})],
+                ['Trạng thái',r=>states[r.status]],['Lý do',r=>reasons[r.reason]||'—'],
+                ['Nhãn đề xuất',r=>r.tags.map(t=>(labels[t]||t)+(r.tagEvidence?.[t]?' (#'+r.tagEvidence[t]+')':'')).join(', ')||'—'],
+                ['Dẫn chứng',r=>r.evidenceId?'#'+r.evidenceId:'—'],['Điểm dự kiến',r=>r.proposedScore??'—']],found.slice(page*size,(page+1)*size)),
+            el('div','row',page>0?btn('Trang trước',()=>{page--;render();}):null,
+                found.length>size?el('span','', 'Trang '+(page+1)+' / '+Math.ceil(found.length/size)):null,
+                (page+1)*size<found.length?btn('Trang sau',()=>{page++;render();}):null)));
+    }
+    async function run() {
+        if(running||done||token!==loadId)return;
+        running=true;error='';render();
+        try {
+            while(token===loadId) {
+                const qs=snapshot===null?'':'?snapshot='+encodeURIComponent(snapshot)+'&after='+after;
+                const d=await api('/live/sessions/'+sessionId+'/analysis'+qs);
+                if(token!==loadId)return;
+                if(total!==null&&d.total!==total) {
+                    error='Liên kết lead đã thay đổi. Hãy về phiên LIVE và bắt đầu lại.';
+                    break;
+                }
+                snapshot=d.snapshot; total=d.total; unlinked=d.unlinkedComments; newer=d.newerComments;
+                for(const r of d.rows)rows.set(r.leadId,r);
+                if(d.next===null) {
+                    done=rows.size===total;
+                    if(!done)error='Tổng lead thay đổi trong lúc chạy. Hãy về phiên LIVE và bắt đầu lại.';
+                    break;
+                }
+                if(after!==null&&d.next<=after)throw new Error('Không thể tiếp tục lô kế tiếp.');
+                after=d.next;render();
+            }
+        } catch(e) {error=e.message;}
+        finally {running=false;if(token===loadId)render();}
+    }
+    await run();
+}
+
 async function transcriptScreen(sessionId, replayId, matching, after=0) {
     const token=++loadId;
     const path='/live/sessions/'+sessionId+'/transcription/'+replayId;
@@ -474,6 +541,7 @@ async function sessionDetail(id,page=1) {
     show(panel('Phiên '+d.session.externalRoomId,el('div','row',btn('Danh sách phiên',()=>navigate('live')),btn('Làm mới',()=>sessionDetail(id,page)),
         btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');}),
         d.replayEnabled?btn('Dữ liệu hậu kỳ',()=>sessionIntelligenceReport(id)):null,
+        d.replayEnabled&&me.leadScoringEnabled&&d.session.endedAt?btn('Phân tích toàn bộ phiên',()=>analyzeLiveSession(id)):null,
         d.museEnabled&&d.session.endedAt?liveMuseControls(id):null),
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,

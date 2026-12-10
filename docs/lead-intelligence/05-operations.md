@@ -52,3 +52,22 @@ Trong bảng **Lead Intelligence**, Admin có thể bấm **Chấm lại theo l�
 Sau khi kiểm tra bản ghi gốc, quản trị viên mở **chi tiết phiên → Xác nhận phiên đã kết thúc**, nhập lại Room ID, thời điểm và căn cứ. Không dùng lúc đang thu, không dùng mất kết nối làm bằng chứng. Mốc không được sớm hơn tương tác cuối, ở tương lai hay thay đổi mốc đã lưu; xác nhận lặp lại cùng mốc không ghi hai lần. Hệ thống lưu người xác nhận và căn cứ trước khi cho nhập replay.
 
 Dung lượng tệp tạm được giới hạn riêng; máy chủ cần chỗ trống để nhận/chuẩn hóa audio và tối thiểu 16 MiB dự phòng. Chỉ WAV giữ lại lần đầu bị tính vào quota. Tải lại bản đã nhập vẫn trả về đúng ID khi đủ chỗ tạm, kể cả khi quota lưu trữ đã đầy.
+
+## Phân tích toàn bộ phiên trên DKHLX
+
+Khi đã cài `migrate-live-replay` và bật `LIVE_REPLAY_IMPORT_ENABLED` +
+`LEAD_SCORING_ENABLED`, Admin mở phiên **đã kết thúc** → **Phân tích toàn bộ phiên**.
+Chức năng đọc các bình luận liên kết với lead của đúng phiên, mỗi lô tối đa 20 lead.
+Để tab mở cho đến khi bộ đếm đã xét khớp tổng. Không nhập mã, không cần Whisper, Muse
+hay dịch vụ bên ngoài. Bình luận chưa gắn lead được đếm riêng để không bị nhầm là
+đã phân tích. Nút **Cần xử lý** lọc trường hợp thiếu căn cứ, cần xác minh hoặc lỗi.
+Nếu một yêu cầu mạng bị lỗi, **Tiếp tục từ lô lỗi** giữ các lô đã hoàn thành.
+Bình luận đến sau mốc bắt đầu cần chạy một lượt mới.
+
+Đây là đề xuất dựa trên quy tắc tiếng Việt, không phải kết luận ý định hay điểm đã lưu.
+Nhãn có ID bình luận nguồn; lời mời của người LIVE không được dùng như xác nhận của khách.
+Không tự xác nhận khu vực, giấy tờ, số điện thoại, quyền liên hệ hay thời điểm cần dịch vụ.
+Kết quả ở màn hình hiện tại, không chạy ngầm sau khi đóng tab và không ghi đè điểm cũ,
+không ghi nhãn Muse, tạo công việc, gửi tin, thay quyền liên hệ hay đổi SQLite schema.
+Không cần chạy lại migration nếu màn hình **Dữ liệu hậu kỳ** đã mở được trên bản trước.
+Kiểm thử luồng trên SQLite giả và Chromium: `python tests/live_session_analysis.py`.
