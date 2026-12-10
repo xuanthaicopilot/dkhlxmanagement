@@ -12,7 +12,7 @@ internal static class CustomerCare
     internal static readonly string[] Providers = ["TikTok","Zalo OA","Website","SMS","Email","Điện thoại"];
     internal static readonly string[] Triggers = ["LeadCreated","LiveCommentReceived","PhoneNumberCaptured","MessageReceived","ConsentGranted","ConsentWithdrawn"];
     internal static readonly string[] Conditions = ["Always","MissingPhone","HasPhone","Hot"];
-    internal static async Task Trigger(AppDb db, Lead lead, string trigger, string key)
+    internal static async Task Trigger(AppDb db, Lead lead, string trigger, string key, IConfiguration cfg)
     {
         if (trigger is not "ConsentWithdrawn" && await db.ContactPermissions.AnyAsync(p=>p.ContactId==lead.ContactId && p.Purpose=="Consultation" && p.State=="Withdrawn")) return;
         var rules = await db.FollowUpRules.Where(x => x.Enabled && x.Trigger == trigger).ToListAsync();
@@ -20,7 +20,7 @@ internal static class CustomerCare
             if (await db.FollowUpExecutions.AnyAsync(x=>x.RuleId==rule.Id && x.EventKey==key)) continue;
             var phone = await db.Contacts.Where(x=>x.Id==lead.ContactId).Select(x=>x.Phone).SingleAsync();
             var matches = rule.Condition switch { "Always"=>true,"MissingPhone"=>phone.Length==0,"HasPhone"=>phone.Length>0,"Hot"=>lead.Grade is "Hot" or "ReadyToRegister", _=>false };
-            if (!matches) continue;
+            if (!matches || (rule.Condition=="Hot" && !await CanClose(db, lead, cfg))) continue;
             var run = new FollowUpExecution { RuleId=rule.Id, LeadId=lead.Id, RuleRevision=rule.Revision, EventKey=key, Result="DryRun" };
             if (rule.Mode == "ApprovalRequired") run.Result="AwaitingApproval";
             if (rule.Mode is "Automatic" or "Manual") {
@@ -30,6 +30,31 @@ internal static class CustomerCare
             db.FollowUpExecutions.Add(run);
         }
     }
+    // Legacy deployments retain the original grade workflow when scoring is disabled.
+    internal static async Task<bool> CanClose(AppDb db, Lead lead, IConfiguration cfg)
+    {
+        if (lead.Status is "Lost" or "Converted" || await db.ContactPermissions.AnyAsync(p=>
+                p.ContactId==lead.ContactId && p.Purpose=="Consultation" && p.State=="Withdrawn")) return false;
+        if (!cfg.GetValue<bool>("LEAD_SCORING_ENABLED")) return true;
+        if (!await IntelligenceSchema.Has(db, "LeadIntelligenceScoreV1", default)) return false;
+        return await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM (SELECT Payload FROM LeadIntelligenceScoreV1 WHERE LeadId={lead.Id} ORDER BY Id DESC LIMIT 1)
+            WHERE json_extract(Payload,'$.service')={lead.Service} AND json_extract(Payload,'$.eligibility')='ELIGIBLE'
+            """).AnyAsync();
+    }
+    internal static async Task CancelHotTasks(AppDb db, int leadId)
+    {
+        var hot = db.FollowUpRules.Where(r=>r.Condition=="Hot").Select(r=>r.Id);
+        await db.FollowUpExecutions.Where(r=>r.LeadId==leadId && hot.Contains(r.RuleId) && r.Result=="AwaitingApproval")
+            .ExecuteUpdateAsync(s=>s.SetProperty(r=>r.Result,"Cancelled"));
+        foreach(var id in await hot.ToListAsync()) {
+            var key=$"followup/{id}/{leadId}";
+            var version=Guid.NewGuid();
+            await db.Activities.Where(a=>a.LeadId==leadId && !a.Done && a.SourceKey==key).ExecuteUpdateAsync(s=>
+                s.SetProperty(a=>a.Done,true).SetProperty(a=>a.State,"Cancelled").SetProperty(a=>a.Version,version));
+        }
+    }
+
     internal static async Task CreateTask(AppDb db, Lead lead, FollowUpRule rule)
     {
         string source = $"followup/{rule.Id}/{lead.Id}";
@@ -64,10 +89,11 @@ internal static class CustomerCare
         await db.SaveChangesAsync();
         var eventKey="message/"+msg.Id;
         if (capture) await CancelCollectPhone(db,lead.ContactId);
-        if (capture && !conv.Paused && lead.Status is not ("Lost" or "Converted")) await Trigger(db,lead,"PhoneNumberCaptured",eventKey+"/phone");
-        if (!conv.Paused && lead.Status is not ("Lost" or "Converted")) await Trigger(db,lead,"MessageReceived",eventKey);
-        if (Regex.IsMatch(LeadClassifier.Fold(input.Content.Trim()),@"^(stop|dung lien he|tu choi lien he|khong lien he(?: nua)?)[.!]?$")) {
-            await Permission(db,lead,provider,"Consultation","Withdrawn","Tin nhắn đến #"+msg.Id,"intake");
+        bool stopRequest = Regex.IsMatch(LeadClassifier.Fold(input.Content.Trim()),@"^(stop|dung lien he|tu choi lien he|khong lien he(?: nua)?)[.!]?$");
+        if (capture && !stopRequest && !conv.Paused && lead.Status is not ("Lost" or "Converted")) await Trigger(db,lead,"PhoneNumberCaptured",eventKey+"/phone",cfg);
+        if (!stopRequest && !conv.Paused && lead.Status is not ("Lost" or "Converted")) await Trigger(db,lead,"MessageReceived",eventKey,cfg);
+        if (stopRequest) {
+            await Permission(db,lead,provider,"Consultation","Withdrawn","Tin nhắn đến #"+msg.Id,"intake",cfg);
         }
         await db.SaveChangesAsync(); await tx.CommitAsync();
         return Results.Ok(new { msg.Id, msg.PhoneReview });
@@ -106,21 +132,31 @@ internal static class CustomerCare
         }
     }
 
-    internal static async Task Permission(AppDb db, Lead lead, string channel, string purpose, string state, string evidence, string actor)
+    internal static async Task CancelWithdrawn(AppDb db, int contactId, string channel)
+    {
+        var threads=db.Conversations.Where(x=>x.ContactId==contactId && x.Provider==channel);
+        await db.Messages.Where(x=>threads.Any(c=>c.Id==x.ConversationId) && (x.State=="AwaitingApproval" || x.State=="Approved" || x.State=="Draft"))
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.State,"Cancelled"));
+        var related=db.Leads.Where(l=>l.ContactId==contactId).Select(l=>l.Id);
+        foreach (var id in await related.ToListAsync()) await CancelHotTasks(db,id);
+        var revision = Guid.NewGuid();
+        await db.Activities.Where(a => a.LeadId != null && related.Contains(a.LeadId.Value) &&
+            !a.Done && a.SourceKey != null && a.SourceKey.StartsWith("lead-intelligence/"))
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, "Cancelled")
+                .SetProperty(a => a.Done, true).SetProperty(a => a.Version, revision));
+        await db.FollowUpExecutions.Where(r=>related.Contains(r.LeadId) && r.Result=="AwaitingApproval").ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Result,"Cancelled"));
+        await threads.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Paused,true));
+    }
+
+    internal static async Task Permission(AppDb db, Lead lead, string channel, string purpose, string state, string evidence, string actor, IConfiguration cfg)
     {
         var row = await db.ContactPermissions.SingleOrDefaultAsync(x=>x.ContactId==lead.ContactId && x.Channel==channel && x.Purpose==purpose);
         if (row==null) { row=new ContactPermission {ContactId=lead.ContactId,Channel=channel,Purpose=purpose}; db.ContactPermissions.Add(row); }
         row.State=state; row.ChangedAt=DateTime.UtcNow; row.Evidence=Required(evidence,500);
-        if (state=="Withdrawn" && purpose=="Consultation") {
-            var threads=db.Conversations.Where(x=>x.ContactId==lead.ContactId && x.Provider==channel);
-            await db.Messages.Where(x=>threads.Any(c=>c.Id==x.ConversationId) && (x.State=="AwaitingApproval" || x.State=="Approved" || x.State=="Draft"))
-                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.State,"Cancelled"));
-            var related=db.Leads.Where(l=>l.ContactId==lead.ContactId).Select(l=>l.Id);
-            await db.FollowUpExecutions.Where(r=>related.Contains(r.LeadId) && r.Result=="AwaitingApproval").ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Result,"Cancelled"));
-            await threads.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Paused,true));
-        }
+        if (state=="Withdrawn" && purpose=="Consultation") await CancelWithdrawn(db,lead.ContactId,channel);
         Audit(db,actor,purpose+"/"+channel+"/"+state,"Contact",lead.ContactId);
         db.CareHistory.Add(new CareChange { ContactId=lead.ContactId, LeadId=lead.Id, Kind="Permission"+state, Detail=channel+" · "+purpose+" · "+row.Evidence, Actor=actor });
-        await Trigger(db,lead,state=="Granted"?"ConsentGranted":"ConsentWithdrawn",Guid.NewGuid().ToString("N"));
+        await db.SaveChangesAsync();
+        await Trigger(db,lead,state=="Granted"?"ConsentGranted":"ConsentWithdrawn",Guid.NewGuid().ToString("N"),cfg);
     }
 }

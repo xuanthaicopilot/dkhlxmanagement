@@ -28,9 +28,9 @@ public static partial class Management
             if (!await Visible(db, u).AnyAsync(x => x.Id == id)) return Results.NotFound();
             return Results.Ok(await db.ActivityChanges.Where(x => x.ActivityId == id).OrderByDescending(x => x.Id).ToListAsync());
         });
-        work.MapPut("/{id:int}", async (int id, ActivityEdit input, AppDb db, ClaimsPrincipal u) =>
+        work.MapPut("/{id:int}", async (int id, ActivityEdit input, AppDb db, ClaimsPrincipal u, IConfiguration cfg) =>
             await ActOnWork(id, new WorkAction(input.Version, input.Done ? "Complete" : "Reopen", null,
-                null, null, null, null, null, null, null), db, u));
+                null, null, null, null, null, null, null), db, u, cfg));
 
         var assignments = api.MapGroup("/assignments").RequireAuthorization(p => p.RequireRole(Roles.Admin));
         assignments.MapGet("/unassigned", async (AppDb db) =>
@@ -142,7 +142,7 @@ public static partial class Management
         return Results.Ok(new { activity.Id });
     }
 
-    private static async Task<IResult> ActOnWork(int id, WorkAction i, AppDb db, ClaimsPrincipal u)
+    private static async Task<IResult> ActOnWork(int id, WorkAction i, AppDb db, ClaimsPrincipal u, IConfiguration cfg)
     {
         await using var write = await db.Database.BeginTransactionAsync();
         var item = await Visible(db, u).SingleOrDefaultAsync(x => x.Id == id);
@@ -157,6 +157,18 @@ public static partial class Management
         Activity? successor = null;
 
         Need(!item.Done || action == "Reopen", "Công việc đã chốt.");
+        if (action is "Resume" or "Reopen" && item.LeadId is int linked && item.SourceKey is string key &&
+            (key.StartsWith("lead-intelligence/") || key.StartsWith("followup/")))
+        {
+            var lead = await db.Leads.SingleAsync(l=>l.Id==linked);
+            Need(lead.Status is not ("Lost" or "Converted") && !await db.ContactPermissions.AnyAsync(p=>
+                p.ContactId==lead.ContactId && p.Purpose=="Consultation" && p.State=="Withdrawn"),
+                "Lead không còn phù hợp hoặc đã rút quyền tư vấn.");
+            if (key.StartsWith("followup/") && int.TryParse(key.Split('/').ElementAtOrDefault(1), out var rule) &&
+                await db.FollowUpRules.AnyAsync(r=>r.Id==rule && r.Condition=="Hot"))
+                Need(await CustomerCare.CanClose(db, lead, cfg), "Chưa xác nhận khả năng phục vụ.");
+            Need(!await db.Activities.AnyAsync(a=>a.Id!=id && a.SourceKey==key && !a.Done), "Đã có công việc đang xử lý.");
+        }
         switch (action)
         {
             case "Assign":

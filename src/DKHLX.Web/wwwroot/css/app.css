@@ -74,3 +74,6 @@ th[aria-sort=descending] .sort-header::after{content:' ↓'}
     body.print-receipt .app-shell,body.print-receipt .dialog-head,body.print-receipt .receipt-actions{display:none!important}
     body.print-receipt #modal{position:static;border:0;box-shadow:none;width:auto;max-height:none;margin:0}
 }
+
+/* Private KB reports must remain readable in the narrow reviewer layout. */
+.kb-document{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto;max-width:100%}

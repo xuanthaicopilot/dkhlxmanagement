@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DKHLX Muse result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "taxonomy",
+    "results"
+  ],
+  "properties": {
+    "taxonomy": {
+      "const": "dkhlx-muse-v1"
+    },
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "tags",
+          "evidenceIds"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "tags": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "SERVICE_INTEREST",
+                "PRICE_QUESTION",
+                "DOCUMENT_QUESTION",
+                "SCHEDULE_QUESTION",
+                "LOCATION_UNKNOWN",
+                "TRAVEL_CONFIRMATION_REQUIRED",
+                "GENERAL_CHAT",
+                "DO_NOT_CONTACT"
+              ]
+            }
+          },
+          "evidenceIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

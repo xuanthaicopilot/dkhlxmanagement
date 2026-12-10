@@ -26,6 +26,9 @@ function leadViewTools(rows) {
     const yesNo=[['yes','Có'],['no','Chưa']];
     const choose=(name,title,choices)=>select(name,title,choices,leadFilters[name]||'',true);
     return el('div','row care-tools',
+        admin() && me.legalKbEnabled?btn('Kho tri thức GPLX',()=>legalKbDesk()):null,
+        me.careCopilotEnabled?btn('Hàng đợi chăm sóc',()=>careQueue()):null,
+        me.leadScoringEnabled?btn('Lead Intelligence',()=>leadIntelligenceCenter()):null,
         btn('Bộ lọc',()=>formDialog('Lọc Lead',[
             choose('phone','Điện thoại',[['yes','Có số'],['no','Chưa có số'],['review','Cần xác minh']]),
             choose('permission','Quyền tư vấn',['Granted',['Unknown','Chưa xác nhận'],'Withdrawn']),
@@ -207,17 +210,277 @@ function importFile(channels) {
         } catch(e){feedback.textContent=e.message;}
     },'primary'));modal.showModal();
 }
+async function liveReplayPanel(session, path) {
+    const response = await fetch('/api' + path);
+    if (response.status === 404) return null;
+    if (!response.ok) return panel('Bản ghi âm', el('p', 'muted', 'Chưa thể tải danh sách bản ghi.'));
+    const rows = await response.json();
+    const recordings = table([
+        ['Vị trí trong phiên (giây)', row => row.offsetMs / 1000],
+        ['Thời lượng (giây)', row => row.durationMs / 1000],
+        ['Phát', row => {
+            const player = el('audio');
+            player.controls = true;
+            player.preload = 'none';
+            player.src = '/api' + path + '/' + row.id;
+            return player;
+        }]
+    ], rows);
+    if (!session.endedAt) return panel('Bản ghi âm', recordings,btn('Xác nhận phiên đã kết thúc',()=>{
+        const room=el('input'), time=el('input'), evidence=el('textarea'), feedback=el('p','error');
+        time.type='datetime-local'; time.step='1'; feedback.setAttribute('role','alert');
+        $('#modal-title').textContent='Xác nhận kết thúc LIVE';
+        $('#modal-body').replaceChildren(el('p','muted','Chỉ xác nhận sau khi dừng collector và kiểm tra phiên TikTok đã kết thúc.'),
+            el('label','',document.createTextNode('Nhập lại Room ID: '+session.externalRoomId),room),
+            el('label','',document.createTextNode('Thời điểm kết thúc (giờ địa phương trên máy)'),time),
+            el('label','',document.createTextNode('Căn cứ xác nhận'),evidence), feedback, btn('Ghi nhận kết thúc',async()=>{
+                try {
+                    if(!time.value || !evidence.value.trim() || room.value.trim()!==session.externalRoomId)
+                        throw Error('Nhập đúng Room ID, thời điểm kết thúc và căn cứ.');
+                    await api('/live/sessions/'+session.id+'/confirm-end','POST',{roomId:room.value.trim(),
+                        endedAt:new Date(time.value).toISOString(),evidence:evidence.value.trim()});
+                    modal.close(); await sessionDetail(session.id);
+                } catch(e){feedback.textContent=e.message;}
+            },'primary')); modal.showModal();
+    }));
+    const file = el('input');
+    file.type = 'file';
+    file.accept = '.wav,.mp4,.m4a,audio/wav,video/mp4,audio/mp4';
+    const offset = el('input');
+    offset.type = 'number';
+    offset.min = '0';
+    offset.step = '0.001';
+    offset.value = '0';
+    const upload = btn('Nhập bản ghi', async () => {
+        if (!file.files.length || !offset.validity.valid || offset.value === '')
+            throw new Error('Chọn tệp bản ghi và nhập vị trí bắt đầu.');
+        const recording=file.files[0];
+        const mime=recording.name.toLowerCase().endsWith('.mp4')?'video/mp4':
+            recording.name.toLowerCase().endsWith('.m4a')?'audio/mp4':'audio/wav';
+        upload.disabled = true;
+        try {
+            const result = await fetch('/api' + path + '?offsetMs=' + Math.round(offset.valueAsNumber * 1000), {
+                method: 'POST',
+                headers: { 'Content-Type': mime, 'X-CSRF-TOKEN': app.dataset.csrf },
+                body: recording
+            });
+            if (!result.ok) {
+                const issue = await result.json().catch(() => ({}));
+                throw new Error(issue.error || ({
+                    413: 'Tệp phải nhỏ hơn hoặc bằng 128 MiB.',
+                    429: 'Đang nhập bản ghi khác. Vui lòng thử lại.',
+                    507: 'Kho bản ghi đã đạt giới hạn dung lượng.'
+                })[result.status] || 'Không thể nhập bản ghi.');
+            }
+            await sessionDetail(session.id);
+        } finally {
+            upload.disabled = false;
+        }
+    });
+    return panel('Bản ghi âm', recordings,
+        el('div', 'row', el('label', '', 'Tệp WAV, MP4 hoặc M4A', file),
+            el('label', '', 'Vị trí bắt đầu trong phiên (giây)', offset), upload));
+}
+async function sessionIntelligenceReport(id) {
+    const token=++loadId;
+    const d=await api('/live/sessions/'+id+'/intelligence-report');if(token!==loadId)return;
+    show(panel('Dữ liệu hậu kỳ theo phiên',btn('Về phiên LIVE',()=>sessionDetail(id)),
+        kv([['Thời lượng phiên (giây)',d.sessionDurationMs===null?'Chưa kết thúc':d.sessionDurationMs/1000],
+            ['Audio đã thu (giây)',d.audioCoveredMs/1000],['Audio đã xử lý (giây)',d.processedAudioMs/1000],
+            ['Bình luận quan sát được',d.comments],['Tài khoản nguồn duy nhất',d.uniqueCustomers],['Lead duy nhất',d.uniqueLeads],
+            ['Bình luận có lời tư vấn đã xác nhận',d.review.confirmedCommentCount],
+            ['Lead có bình luận đầu tiên ở phiên này',d.attributedLeads],
+            ['Lead đã ghi danh từ nhóm này',d.enrolledLeads],
+            ['Tỷ lệ ghi danh theo phiên đầu tiên',d.conversionRate===null?'Chưa có dữ liệu':
+                new Intl.NumberFormat('vi-VN',{style:'percent',maximumFractionDigits:1}).format(d.conversionRate)],
+            ['Lead có kết quả Muse',d.review.analyzedLeadCount],['Lead chờ duyệt Muse',d.review.pendingReviewLeadCount]]),
+        table([['Trạng thái xử lý',r=>r.status],['Số bản ghi',r=>r.count]],d.jobStatuses)));
+}
+async function transcriptScreen(sessionId, replayId, matching, after=0) {
+    const token=++loadId;
+    const path='/live/sessions/'+sessionId+'/transcription/'+replayId;
+    const rows=await api(path+'/segments?after='+after);
+    if(token!==loadId)return;
+    show(panel('Transcript bản ghi '+replayId, btn('Về phiên LIVE',()=>sessionDetail(sessionId)),
+        table([['Từ (giây)',r=>r.startMs/1000],['Đến (giây)',r=>r.endMs/1000],['Lời người LIVE',r=>r.text],
+            ['Hội thoại',r=>matching?btn('Đối chiếu bình luận',()=>matchLiveTurn(sessionId,replayId,r.id)):null]],rows),
+        rows.length===100?btn('Trang tiếp theo',()=>transcriptScreen(sessionId,replayId,matching,rows.at(-1).id)):null));
+}
+async function matchLiveTurn(sessionId,replayId,turnId) {
+    const token=++loadId;
+    const path='/live/sessions/'+sessionId+'/conversation/'+turnId;
+    const d=await api(path);if(token!==loadId)return;
+    const choose=(id,old=null)=>formDialog('Duyệt liên kết bình luận',[
+        select('status','Quyết định',[['CONFIRMED','Xác nhận'],['REJECTED','Bỏ liên kết']],old?.status||'CONFIRMED'),
+        f('reason','Căn cứ','textarea',old?.reason||'',{required:true,max:500})],
+        async values=>{await api(path+'/'+id,'PUT',{...values,revision:old?.revision||null});await matchLiveTurn(sessionId,replayId,turnId);});
+    const rows=Array.from(new Map([...d.proposals,...d.nearby].map(row=>[row.id,row])).values());
+    show(panel('Đối chiếu lời tư vấn',btn('Về transcript',()=>transcriptScreen(sessionId,replayId,true)),
+        el('audio'),el('p','',d.text),
+        table([['Bình luận',r=>r.content],['Thời điểm',r=>date(r.occurredAt)],
+            ['Duyệt',r=>{const old=d.reviews.find(x=>x.commentId===r.id);return btn(old?.status||'Duyệt',()=>choose(r.id,old));}]],rows),
+        d.reviews.length?table([['Mã bình luận',r=>r.commentId],['Quyết định',r=>r.status],['Căn cứ',r=>r.reason],
+            ['Sửa',r=>btn('Sửa',()=>choose(r.commentId,r))]],d.reviews):null));
+    const player=content.querySelector('audio');
+    player.controls=true;
+    player.preload='none';
+    const replays=await fetch('/api/live/sessions/'+sessionId+'/replays');
+    if(!replays.ok||token!==loadId)return;
+    const replay=(await replays.json()).find(r=>r.id===replayId);
+    if(replay&&token===loadId)player.src='/api/live/sessions/'+sessionId+'/replays/'+replayId+'#t='+
+        Math.max(0,(d.offsetMs-replay.offsetMs)/1000)+','+Math.max(0,(d.endMs-replay.offsetMs)/1000);
+}
+async function liveJobPanel(sessionId,replays,matching) {
+    const path='/live/sessions/'+sessionId+'/transcription';
+    let d;
+    try{d=await api(path);}catch(e){return panel('Xử lý bản ghi',el('p','muted',e.message));}
+    const workerMessages={STARTING:'Đang kiểm tra mô hình nhận dạng.',
+        DEPENDENCIES_MISSING:'Thiếu chương trình hoặc tệp mô hình nhận dạng.',
+        PAUSED_FOR_MEMORY:'Hàng đợi đang chờ bộ nhớ trống.',
+        MODEL_CHECKSUM_MISMATCH:'Mã kiểm tra của mô hình không khớp.',
+        MODEL_NOT_READABLE:'Không đọc được mô hình nhận dạng.'};
+    return panel('Xử lý bản ghi',d.workerStatus!=='READY'?el('p','muted',workerMessages[d.workerStatus]||'Bộ nhận dạng chưa sẵn sàng.'):null,
+        table([['Bản ghi',r=>r.replayId],['Trạng thái',r=>r.status],['Đã xử lý (giây)',r=>r.nextOffsetMs/1000],
+            ['Lỗi',r=>r.errorCode],['Thao tác',r=>el('div','row',
+                r.status==='COMPLETED'?btn('Xem transcript',()=>transcriptScreen(sessionId,r.replayId,matching)):null,
+                ['RUNNING','QUEUED'].includes(r.status)?btn('Dừng',async()=>{await api(path+'/'+r.replayId+'/cancel','POST');await sessionDetail(sessionId);}):null,
+                ['CANCELLED','DEAD_LETTER'].includes(r.status)?btn('Tiếp tục',async()=>{await api(path+'/'+r.replayId+'/resume','POST');await sessionDetail(sessionId);}):null)]],d.jobs),
+        d.configured?el('div','row',replays.filter(r=>!d.jobs.some(j=>j.replayId===r.id)).map(r=>btn('Chuyển giọng nói #'+r.id,
+            async()=>{await api(path+'/'+r.id,'POST');await sessionDetail(sessionId);} ))):null);
+}
+function liveMuseControls(sessionId) {
+    const path='/live/sessions/'+sessionId+'/muse';
+    const parse=text=>{try{return JSON.parse(text);}catch{throw new Error('JSON không hợp lệ.');}};
+    const review=async batchId=>{
+        const d=await api(path+'/'+encodeURIComponent(batchId));
+        show(panel('Kết quả Muse',btn('Về phiên LIVE',()=>sessionDetail(sessionId)),
+            el('p','',d.received+'/'+d.expected+' khách có kết quả'),
+            table([['Lead',r=>btn('#'+r.leadId,()=>openLeadCare(r.leadId))],['Nhãn',r=>r.data.tags.join(', ')],
+                ['Bình luận',r=>r.data.evidenceIds.join(', ')],['Trạng thái',r=>r.status],
+                ['Duyệt',r=>r.status==='PENDING'?el('div','row',...['APPROVED','REJECTED'].map((status,i)=>
+                    btn(i?'Từ chối':'Phê duyệt',async()=>{await api(path+'/'+encodeURIComponent(batchId)+'/'+r.leadId+'/review','PUT',{status});await review(batchId);} ))):null]],d.results)));
+    };
+    return el('div','row',
+        btn('Tạo gói Muse',()=>formDialog('Tạo gói Muse',[f('ids','Mã Lead, cách nhau bằng dấu phẩy','text','',{required:true})],
+            async v=>{
+                const leadIds=v.ids.split(',').map(id=>Number(id.trim()));
+                if(leadIds.some(id=>!Number.isSafeInteger(id)||id<=0))throw new Error('Mã Lead phải là số nguyên dương.');
+                const data=await api(path,'POST',{leadIds});
+                const output=el('textarea');
+                output.value=JSON.stringify(data,null,2);
+                output.readOnly=true;
+                output.rows=14;
+                output.setAttribute('aria-label','Gói JSON Muse');
+                $('#modal-title').textContent='Gói Muse '+data.batchId;
+                $('#modal-body').replaceChildren(el('p','muted','Kiểm tra và ẩn dữ liệu cá nhân còn lại trước khi chia sẻ.'),
+                    output,btn('Sao chép JSON',()=>copyText(output.value)),btn('Đóng',()=>modal.close()));
+            })),
+        btn('Nhập kết quả Muse',()=>formDialog('Nhập kết quả Muse',[
+            f('batch','Mã batch','text','',{required:true,max:32}),f('payload','JSON kết quả','textarea','',{required:true,max:100000})],
+            async v=>{
+                const target=path+'/'+encodeURIComponent(v.batch);
+                const input=parse(v.payload);
+                const preview=await api(target+'/preview','POST',input);
+                formDialog('Xác nhận nhập kết quả',[],async()=>{await api(target,'POST',input);await review(v.batch);},
+                    preview.results.length+' kết quả hợp lệ. '+preview.missing.length+' khách vắng mặt trong lần nhập này.');
+            })),
+        btn('Duyệt batch Muse',()=>formDialog('Mở batch Muse',[f('batch','Mã batch','text','',{required:true,max:32})],v=>review(v.batch))));
+}
+async function leadIntelligenceScreen(id) {
+    const token=++loadId;
+    const path='/leads/'+id+'/intelligence';
+    const data=await api(path);if(token!==loadId)return;
+    const score=()=>formDialog('Chấm điểm theo dẫn chứng',[
+        select('evidenceId','Bình luận',data.candidateEvidence.map(r=>[r.id,r.content]),data.candidateEvidence[0].id,false,true),
+        select('intent','Ý định',[[0,'Không có nhu cầu'],[1,'Tham khảo'],[2,'Xác nhận nhu cầu'],[3,'Hỏi cho nhu cầu cá nhân'],[4,'Yêu cầu đăng ký hoặc tư vấn']],0,false,true),
+        select('readiness','Chuẩn bị',[[0,'Chưa rõ'],[1,'Đang chuẩn bị'],[2,'Có thông tin cần xác minh'],[3,'Sẵn sàng']],0,false,true),
+        f('daysUntilService','Số ngày dự kiến đến khi cần dịch vụ','number'),
+        f('preferredArea','Khu vực học, làm việc hoặc mong muốn','text','',{max:160}),
+        f('travelConfirmed','Khách xác nhận có thể đến khu vực phục vụ','checkbox'),
+        f('travelUnavailable','Khách xác nhận không thể đến khu vực phục vụ','checkbox'),
+        f('phoneVerified','Số điện thoại đã được xác minh','checkbox')],
+        async v=>{await api(path+'/score','POST',v);await leadIntelligenceScreen(id);},'',{
+            actions:[['Xem trước',async v=>{
+                const preview=await api(path+'/score?preview=true','POST',v);
+                notice('Điểm dự kiến '+preview.total+' · '+preview.grade+' · '+preview.model);
+            }]]
+        });
+    show(panel('Điểm và dẫn chứng Lead',el('div','row',btn('Về chăm sóc',()=>openLeadCare(id)),
+        data.candidateEvidence.length?btn('Chấm điểm',score):null),
+        table([['Thời điểm',r=>date(r.createdAtUtc)],['Điểm',r=>r.total],['Phân loại',r=>r.score.grade],
+            ['Phục vụ',r=>leadEligibilityLabels[r.score.eligibility]],
+            ['Ý định',r=>r.score.purchaseIntent],['Dịch vụ và vùng',r=>r.score.serviceFit],
+            ['Sẵn sàng',r=>r.score.readiness],['Khả năng liên hệ',r=>r.score.contactability],
+            ['Tương tác gần',r=>r.score.recency],['Quyền tư vấn',r=>r.score.doNotContact?'Đã rút quyền':
+                r.score.phonePermission?'Đã cấp qua điện thoại':'Chưa xác nhận qua điện thoại'],
+            ['Dẫn chứng',r=>'#'+r.evidenceId],['Phiên bản',r=>r.score.model]],data.history)),
+        panel('Hội thoại LIVE đã xác nhận',table([['Thời điểm',r=>date(r.occurredAt)],['Khách hàng',r=>r.customerComment],
+            ['Người LIVE',r=>r.hostReply],['Dẫn chứng',r=>admin()&&data.matchingEnabled?btn('Mở phiên #'+r.liveSessionId,
+                ()=>matchLiveTurn(r.liveSessionId,r.replayId,r.transcriptId)):'#'+r.commentId]],data.conversation)),
+        panel('Nhãn Muse đã duyệt',table([['Phiên',r=>'#'+r.sessionId],['Tạo gói',r=>date(r.createdAtUtc)],
+            ['Nhãn',r=>r.result.tags.join(', ')],['Bình luận',r=>r.result.evidenceIds.join(', ')]],data.insights)));
+}
+const leadEligibilityLabels={ELIGIBLE:'Đủ vùng phục vụ',SERVICE_UNSUPPORTED:'Dịch vụ chưa hỗ trợ',
+    LOCATION_UNKNOWN:'Chưa rõ khu vực',OUT_OF_SERVICE_AREA:'Ngoài vùng',TRAVEL_CONFIRMATION_REQUIRED:'Cần xác nhận đi lại'};
+async function leadIntelligenceCenter(page=1,filters={}) {
+    const token=++loadId;
+    const rows=await api('/lead-intelligence?'+new URLSearchParams({...filters,page}));
+    if(token!==loadId)return;
+    const filter=(key,title,choices)=>select(key,title,choices,filters[key]||'',true);
+    const careLabels={OVERDUE:'Có việc quá hạn',OPEN:'Có việc đang mở',NONE:'Chưa có việc đang mở'};
+    const recalculate=()=>formDialog('Chấm lại điểm Lead',[f('ids','Mã Lead, cách nhau bằng dấu phẩy','text','',{required:true})],
+        async v=>{
+            const leadIds=v.ids.split(',').map(id=>Number(id.trim()));
+            if(leadIds.some(id=>!Number.isSafeInteger(id)||id<=0))throw new Error('Mã Lead phải là số nguyên dương.');
+            const path='/lead-intelligence/recalculate';
+            const preview=await api(path,'POST',{leadIds,preview:true});
+            const outcomes=preview.results.map(r=>'#'+r.leadId+' · '+(r.status==='SCORED'?r.total+' '+r.grade:'Không có dẫn chứng hợp lệ'));
+            formDialog('Xác nhận chấm lại',[],async()=>{
+                const result=await api(path,'POST',{leadIds,preview:false});
+                await leadIntelligenceCenter(page,filters);
+                notice('Đã tính '+result.results.filter(r=>r.status==='SCORED').length+'/'+leadIds.length+' Lead.');
+            },outcomes.join(' | '),{quiet:true});
+        },'',{submitLabel:'Xem trước',quiet:true});
+    show(panel('Lead Intelligence',el('div','row',btn('Danh sách Lead',()=>navigate('leads')),
+        admin()?btn('Chấm lại theo lô',recalculate):null,
+        admin()?btn('Xuất CSV theo bộ lọc',()=>officeCsv('/lead-intelligence/scores.csv?'+new URLSearchParams(filters),'lead-intelligence.csv')):null,
+        btn('Lọc điểm Lead',()=>formDialog('Lọc điểm Lead',[
+            filter('grade','Phân loại',['HOT','WARM','POTENTIAL','COLD','UNQUALIFIED']),
+            filter('eligibility','Phạm vi phục vụ',Object.entries(leadEligibilityLabels)),
+            filter('service','Dịch vụ',meta.services),
+            filter('phone','Điện thoại',[['yes','Có số'],['no','Chưa có số']]),
+            filter('permission','Quyền tư vấn',[['Granted','Đã cấp'],['Withdrawn','Đã rút'],['Unknown','Chưa xác nhận']]),
+            filter('care','Công việc',Object.entries(careLabels)),
+            f('owner','Mã nhân viên','text',filters.owner),
+            f('session','Mã phiên LIVE','number',filters.session),
+            filter('sort','Thứ tự',[['recent','Chấm gần nhất'],['score','Điểm cao trước']])],
+        v=>leadIntelligenceCenter(1,Object.fromEntries(Object.entries(v).filter(([,value])=>value))),
+        '',{submitLabel:'Áp dụng',quiet:true}))),
+        table([['Lead',r=>btn(r.name,()=>leadIntelligenceScreen(r.leadId))],['Dịch vụ',r=>r.service],
+            ['Điểm',r=>r.total],['Phân loại',r=>r.grade],['Phục vụ',r=>leadEligibilityLabels[r.eligibility]],
+            ['Quyền tư vấn',r=>label(r.permission)],['Điện thoại',r=>r.hasPhone?'Có':'Chưa có'],
+            ['Công việc',r=>careLabels[r.care]],
+            ['Phiên LIVE',r=>'#'+r.sessionId],['Chấm lúc',r=>date(r.createdAtUtc)]],rows),
+        morePages(page,rows,30,p=>leadIntelligenceCenter(p,filters))));
+}
 async function sessionDetail(id,page=1) {
     const token=++loadId;const d=await api('/live/sessions/'+id+'?page='+page);if(token!==loadId)return;
+    const replayPath='/live/sessions/'+id+'/replays';
+    const replay = d.replayEnabled ? await liveReplayPanel(d.session,replayPath) : null;
+    const replayRows=d.replayEnabled&&d.transcriptionEnabled?await api(replayPath).catch(()=>[]):[];
+    const jobs=d.transcriptionEnabled?await liveJobPanel(id,replayRows,d.matchingEnabled):null;
+    if(token!==loadId)return;
     setActiveNavigation('live');pushRoute('live',id);
     show(panel('Phiên '+d.session.externalRoomId,el('div','row',btn('Danh sách phiên',()=>navigate('live')),btn('Làm mới',()=>sessionDetail(id,page)),
-        btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');})),
+        btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');}),
+        d.replayEnabled?btn('Dữ liệu hậu kỳ',()=>sessionIntelligenceReport(id)):null,
+        d.museEnabled&&d.session.endedAt?liveMuseControls(id):null),
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,
         table([['Thời điểm',r=>date(r.occurredAt)],['Khách',r=>r.leadId?btn(r.displayName||'Mở Lead',()=>openLeadCare(r.leadId)):r.displayName],
             ['Bình luận',r=>r.content],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
                 r.answered?'Đã trả lời':r.state==='Processed'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
-        morePages(page,d.rows,50,p=>sessionDetail(id,p))));
+        morePages(page,d.rows,50,p=>sessionDetail(id,p))), ...[replay,jobs].filter(Boolean));
     if(!d.session.endedAt || d.pending)refreshWhileViewing(token,()=>sessionDetail(id,page));
 }
 async function integrationScreen(token) {
@@ -280,6 +543,8 @@ async function openLeadCare(id,page=1,source='') {
     if(token!==loadId)return;setActiveNavigation('leads');
     const profile=c.profile?.username;
     show(panel('Chăm sóc '+x.contact.name,el('div','row',btn('Chi tiết Lead',()=>leadDetail(id)),
+        me.careCopilotEnabled?btn('Trợ lý chăm sóc',()=>careQueue(1,'',id)):null,
+        me.leadScoringEnabled?btn('Điểm và dẫn chứng',()=>leadIntelligenceScreen(id)):null,
         profile && /^[A-Za-z0-9._]{1,24}$/.test(profile)?link('Hồ sơ TikTok','https://www.tiktok.com/@'+encodeURIComponent(profile)):null,
         admin()?btn('Liên kết hội thoại',()=>bindThread(id)):null,
         btn('Quyền liên hệ',()=>formDialog('Ghi nhận quyền liên hệ',[select('channel','Kênh',careProviders,'TikTok'),select('purpose','Mục đích',['Consultation','Marketing'],'Consultation'),
@@ -313,4 +578,101 @@ async function analyticsScreen(token) {
         el('div','metrics',...[['Phiên','sessions'],['Bình luận','comments'],['Khách duy nhất','uniqueContacts'],['Khách quay lại','returning'],['Lead mới','newLeads'],['Lead nóng','hot'],
             ['Lead có SĐT','withPhone'],['Lead thiếu SĐT','withoutPhone'],['Khách có quyền tư vấn','permitted'],['Tin đã gửi','sent'],['Khách phản hồi','replies'],['SĐT thu được','phonesCaptured'],
             ['Lịch tư vấn','appointments'],['Ghi danh','converted']].map(([k,v])=>metric(k,d[v])),metric('Ghi danh / Lead',d.leads?Math.round(100*d.converted/d.leads)+'%':'—'))));
+}
+
+const careStates={WAIT_TIKTOK:'Chờ khách inbox TikTok / xác nhận quyền',VERIFY_ZALO:'Chờ kết nối hoặc xác nhận Zalo',
+    READY:'Có hội thoại và quyền tư vấn',HANDOFF:'Cần nhân viên xử lý',CHECK_FIT:'Cần xác minh khu vực hoặc dịch vụ',
+    BLOCKED:'Khách đã rút quyền kênh này',BOOKED:'Đã đặt lịch',CLOSED:'Đã ghi danh / đã đóng'};
+const careDelivery={Draft:'Nháp nội bộ',Cancelled:'Đã hủy',AwaitingApproval:'Nháp chờ duyệt',Approved:'Đã duyệt, chưa gửi',Delivered:'Đã giao',Sent:'Đã gửi',Failed:'Gửi lỗi'};
+async function careQueue(page=1,state='',id=null){
+    const token=++loadId;
+    const params=new URLSearchParams({page,state});if(id)params.set('leadId',id);
+    const rows=await api('/care-copilot/queue?'+params);if(token!==loadId)return;
+    show(panel('Hàng đợi chăm sóc',el('p','muted','Điểm ưu tiên không phải quyền liên hệ. Trợ lý chỉ tạo nháp nội bộ, không gửi tin.'),
+        el('div','row',btn('Tất cả',()=>careQueue()),...Object.entries(careStates).map(([k,v])=>btn(v,()=>careQueue(1,k),state===k?'primary':''))),
+        table([['Lead / dịch vụ',r=>btn(r.name+' · '+r.service,()=>openLeadCare(r.leadId))],
+            ['Ưu tiên',r=>r.score+' · '+label(r.grade)],['Phụ trách',r=>r.ownerName],['Khu vực',r=>r.eligibility],
+            ['Kênh',r=>r.channel+(r.hasPhone&&r.channel==='TikTok'?' · chưa chuyển sang Zalo':'')],
+            ['Quyền tư vấn',r=>({Granted:'Đã đồng ý',Unknown:'Chưa xác nhận',Withdrawn:'Đã rút'}[r.permission]||r.permission)],
+            ['Bước kế tiếp',r=>careStates[r.state]],['Việc / hạn',r=>(r.taskTitle||'Chưa lập việc')+' · '+date(r.dueAt)],
+            ['Câu gần nhất qua kênh',r=>r.lastInbound],['Trạng thái tin ra',r=>careDelivery[r.lastOutboundState]||r.lastOutboundState||'Chưa có'],
+            ['Xử lý',r=>el('div','row',btn('Lead 360',()=>openLeadCare(r.leadId)),
+                !['CLOSED','BLOCKED'].includes(r.state)?btn('Giao việc',()=>taskForm({leadId:r.leadId},()=>careQueue(page,state,id))):null,
+                r.threadId?btn('Lịch sử kênh',()=>messagesScreen(r.threadId)):null,
+                r.state==='READY'?btn('Tra kho tri thức',()=>carePreview(r)):null)]],rows),
+        morePages(page,rows,30,p=>careQueue(p,state,id))));
+}
+function carePreview(row){
+    return formDialog('Tra cứu bản đã duyệt',[f('question','Câu hỏi cần trả lời','textarea',row.lastInbound||'',{required:true,max:512,wide:true})],
+        async v=>{
+            const path='/care-copilot/'+row.leadId+'/preview', response=await api(path,'POST',v);
+            const ok=response.status==='Draft';
+            show(panel(ok?'Bản nháp nội bộ':'Cần nhân viên xử lý',
+                ok?el('p','',response.answer):el('p','','Không có câu trả lời đủ căn cứ. Không gửi phản hồi tự động.'),
+                ok?kv([['Mục / phiên bản',response.itemId+' · '+response.version],['Văn bản',response.documentNumber],
+                    ['Điều khoản',response.provision],['Nguồn',link('Mở nguồn chính thức',response.sourceUrl)]]):null,
+                ok?btn('Lưu nháp vào hội thoại',async()=>{
+                    await api(path,'POST',{...v,save:true,itemId:response.itemId,version:response.version,proof:response.proof,threadId:row.threadId,inboundId:row.inboundId});
+                    await messagesScreen(row.threadId);
+                }):null,btn('Về Lead 360',()=>openLeadCare(row.leadId))));
+        });
+}
+
+const legalKbApi='/admin/legal-kb';
+const kbText=(n,t,v='',max=2000)=>f(n,t,'textarea',v,{required:true,wide:true,max});
+const kbReason=()=>kbText('reason','Lý do / căn cứ cho thao tác');
+function kbConfirm(title,action){return formDialog(title,[kbReason()],action,'Thao tác nội bộ có ghi nhật ký.',{submitLabel:title});}
+async function legalKbDesk(filter=''){
+    const token=++loadId;
+    let rows;
+    try{rows=(await api(legalKbApi+'/items')).items;}catch(err){
+        if(token!==loadId)return;
+        show(panel('Kho tri thức GPLX',el('p','',err.message),btn('Khởi tạo kho',async()=>{await api(legalKbApi+'/init','POST',{});await legalKbDesk();}),btn('Về danh sách Lead',()=>navigate('leads'))));return;
+    }
+    if(token!==loadId)return;
+    const matching=rows.filter(x=>!filter || [x.state,x.verdict].some(v=>String(v||'').toLowerCase()===filter));
+    const file=el('input');file.type='file';file.accept='.json,application/json';
+    const inspect=async()=>{const selected=file.files[0];if(!selected||selected.size>20*1024*1024)throw Error('Chọn gói JSON đã chuẩn hóa, tối đa 20 MiB.');
+        const batch=JSON.parse(await selected.text()),result=await api(legalKbApi+'/import?dryRun=true','POST',batch);
+        show(panel('Báo cáo kiểm tra trước khi nhập',el('pre','kb-document',JSON.stringify(result,null,2)),
+            btn('Xác nhận nhập nội bộ',async()=>{const imported=await api(legalKbApi+'/import?dryRun=false','POST',batch);
+                show(panel('Kết quả nhập nội bộ',el('pre','kb-document',JSON.stringify(imported,null,2)),btn('Về kho',()=>legalKbDesk())));}),btn('Hủy',()=>legalKbDesk())));};
+    show(panel('Kho tri thức GPLX',el('p','muted','Kho nội bộ. Nhập dữ liệu không đồng nghĩa với xác minh, duyệt hoặc xuất bản.'),
+        el('div','row',btn('Đăng ký nguồn',()=>legalKbSources()),btn('Sổ theo dõi và đính chính',()=>legalKbRegistry()),el('label','','Gói JSON nội bộ',file),btn('Kiểm tra trước khi nhập',inspect)),
+        el('div','row',...([['','Tất cả'],['review','Cần rà soát'],['quarantine','Cách ly'],['khong_kiem_chung_duoc','Chưa kiểm chứng được'],['published','Đã xuất bản']].map(([k,v])=>btn(v,()=>legalKbDesk(k),k===filter?'primary':'')))),
+        el('p','muted',matching.length+' / '+rows.length+' mục'),table([['Mục',r=>btn(r.title||r.slug,()=>legalKbDetail(r.slug))],
+            ['Phiên bản',r=>r.version],['Trạng thái',r=>r.state],['Kết quả rà soát',r=>r.verdict],['Phân loại nhập',r=>r.priorStatus]],matching)));
+}
+async function legalKbDetail(slug){
+    const token=++loadId,path=legalKbApi+'/items/'+encodeURIComponent(slug),d=await api(path);
+    if(token!==loadId)return;
+    const transitions=[['verify','Xác minh khẳng định'],['approve','Phê duyệt'],['publish','Xuất bản cho trợ lý'],['unpublish','Ngừng xuất bản']];
+    const newVersion=()=>formDialog('Tạo phiên bản rà soát',[
+        f('title','Tiêu đề','text',d.title,{required:true}),kbText('body','Nội dung nội bộ',d.body,50000),
+        kbText('claims','Các khẳng định và bằng chứng (JSON)',JSON.stringify(d.claims||[],null,2),65000),
+        kbReason()],async v=>{const claims=JSON.parse(v.claims);if(!Array.isArray(claims))throw Error('Cần danh sách khẳng định JSON.');
+            await api(path+'/review','POST',{...v,claims,version:d.version});await legalKbDetail(slug);},
+        'Mỗi khẳng định cần id, text, question, sourceId, provision, quote, service, region, effectiveFrom (YYYY-MM-DD); effectiveTo là ngày kết thúc không bao gồm. Giữ nguyên điều kiện, ngoại lệ và mâu thuẫn chưa giải quyết. Hai quản trị viên khác nhau phải xác minh và phê duyệt.');
+    show(panel(d.title||slug,kv([['Mã',slug],['Phiên bản',d.version],['Trạng thái',d.state],['Xác minh',d.verificationStatus],['Xuất bản',d.publicationStatus],['Kết quả rà soát',d.verdict],['Phân loại nhập',d.priorStatus]]),
+        el('p','',d.body),table([['Khẳng định',x=>x.text],['Câu hỏi',x=>x.question],['Mã nguồn',x=>x.sourceId],['Điều khoản',x=>x.provision],
+            ['Trích dẫn',x=>x.quote],['Dịch vụ',x=>x.service],['Khu vực',x=>x.region]],d.claims||[]),
+        el('div','row',btn('Sửa thành phiên bản mới',newVersion),...transitions.filter(([a])=>({Review:'verify',Verified:'approve',Approved:'publish',Published:'unpublish'}[d.state]===a)).map(([action,label])=>btn(label,()=>kbConfirm(label,async v=>{
+            await api(path+'/'+action,'POST',{version:d.version,reason:v.reason});await legalKbDetail(slug);
+        })))),el('details','',el('summary','','Dữ liệu nhập ban đầu (chỉ đọc)'),el('pre','kb-document',JSON.stringify(d.raw||{},null,2))),table([['Phiên bản',r=>r.version],['Trạng thái',r=>r.state],['Xử lý',r=>r.state==='Published' && r.version!==d.version?btn('Ngừng xuất bản v'+r.version,()=>kbConfirm('Ngừng xuất bản',async v=>{await api(path+'/unpublish','POST',{version:r.version,reason:v.reason});await legalKbDetail(slug);})):null]],d.versions||[]),el('h3','','Xác nhận độc lập'),table([['Phiên bản',x=>x.version],['Bước',x=>x.phase],['Người xác nhận',x=>x.actor],['Thời điểm',x=>date(x.atUtc)]],d.attestations||[]),el('h3','','Nhật ký thao tác'),table([['Phiên bản',x=>x.version],['Thao tác',x=>x.action],['Người thực hiện',x=>x.actor],['Lý do',x=>x.reason],['Thời điểm',x=>date(x.atUtc)]],d.history||[]),btn('Về kho',()=>legalKbDesk())));
+}
+async function legalKbSources(){
+    const token=++loadId, data=await api(legalKbApi+'/sources');if(token!==loadId)return;
+    const edit=(s={})=>formDialog('Ghi nhận nguồn pháp lý',[
+        ...[['id','Mã nguồn'],['documentNumber','Số văn bản'],['title','Tên nguồn'],['url','URL chính thức']].map(([k,t])=>f(k,t,'text',s[k]||'',{required:true})),
+        select('status','Trạng thái nguồn',[['Unverified','Chưa xác minh'],['VerifiedEffective','Đã xác minh, còn hiệu lực'],['Expired','Hết hiệu lực'],['Withdrawn','Thu hồi'],['PartiallyEffective','Hiệu lực một phần'],['Draft','Dự thảo']],s.status||'Unverified'),f('effectiveFrom','Hiệu lực từ','date',s.effectiveFrom||'',{required:true}),f('effectiveTo','Hết hiệu lực','date',s.effectiveTo||''),
+        kbText('body','Nội dung nguồn / bằng chứng',s.body||'',100000),kbReason()],async v=>{await api(legalKbApi+'/sources','POST',{...v,effectiveTo:v.effectiveTo||null});await legalKbSources();});
+    show(panel('Đăng ký nguồn pháp lý',btn('Thêm nguồn',()=>edit()),table([['Mã',s=>s.id],['Văn bản',s=>s.documentNumber],['Tên',s=>s.title],
+        ['Hiệu lực',s=>s.status],['URL',s=>s.url],['Cập nhật',s=>btn('Mở nguồn',()=>edit(s))]],data.sources||[]),btn('Về kho',()=>legalKbDesk())));
+}
+
+async function legalKbRegistry(){
+    const token=++loadId,data=await api(legalKbApi+'/registry-notes');if(token!==loadId)return;
+    show(panel('Sổ theo dõi và đính chính',el('p','muted','Dự thảo và các lưu ý chỉ dùng để rà soát, không phải nguồn trả lời khách.'),
+        ...[['manifest','Thống kê và dấu vết nhập'],['watchlist','Dự thảo / lộ trình'],['corrections','Đính chính'],['sourceUpdates','Nguồn cần cập nhật']].map(([k,t])=>
+            el('details','kb-record',el('summary','',t),el('pre','kb-document',JSON.stringify(data[k]||[],null,2)))),btn('Về kho',()=>legalKbDesk())));
 }

@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay") ? Array.Empty<string>() : args);
 // Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
@@ -26,6 +26,7 @@ if (args.Length > 0 && args[0] == "schema-version")
 }
 if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-operations") { OperationsMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-live-replay") { LiveReplay.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live") { LiveMigration.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live-channels") { LiveMigration.RunChannels(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-office") { LiveMigration.RunOffice(args, dbPath); return 0; }
@@ -43,7 +44,17 @@ var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = 
 builder.Services.AddSingleton<DirectLiveService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DirectLiveService>());
 builder.Services.AddHostedService<LiveWorker>();
+if (builder.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"))
+{
+    builder.Services.AddSingleton<TranscriptionAvailability>();
+    builder.Services.AddHostedService(sp => new TranscriptionWorker(
+        sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IConfiguration>(),
+        sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<ILogger<TranscriptionWorker>>(),
+        sp.GetRequiredService<TranscriptionAvailability>(), dataDir));
+}
 builder.Services.AddHostedService<OfficeAutomation>();
+if (builder.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED"))
+    builder.Services.AddHostedService<LeadScoreRefresh>();
 builder.Services.AddHttpClient("customer-notices", client => client.Timeout=TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false });
 builder.Services.AddSingleton(sp=>new ScheduledBackups(dbPath,sp.GetRequiredService<IConfiguration>(),
@@ -78,6 +89,7 @@ builder.Services.AddRazorPages(o => { o.Conventions.AuthorizePage("/Index"); o.C
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
     o.AddPolicy("live-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("live-replay-upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
@@ -125,7 +137,13 @@ app.MapRazorPages();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
-app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapLeadViews();
+app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
+app.MapLiveReplay(dataDir);
+app.MapLiveTranscription();
+app.MapLiveConversationMatching();
+app.MapLiveMuseReview();
+app.MapLeadIntelligenceScores();
+app.MapLiveIntelligenceReport();
 app.MapV3();
 app.Run();
 return 0;
