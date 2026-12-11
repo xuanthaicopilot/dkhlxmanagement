@@ -65,6 +65,7 @@ internal sealed class DirectLiveService(
         _procLock.Dispose();
     }
 
+    internal bool IsCollectingChannel(int channelId) => _states.Values.Any(s=>s.ChannelId==channelId && s.Status!="idle");
     internal bool IsCollecting(int channelId,string room) => _states.Values.Any(s=>s.ChannelId==channelId
         && (s.RoomId==room || s.RoomId.Length==0) && s.Status is "connecting" or "connected" or "disconnected");
     private static Task<bool> ManuallyClosed(AppDb db, int sessionId, CancellationToken ct) =>
@@ -158,6 +159,17 @@ internal sealed class DirectLiveService(
             AppendLog($"Lỗi khởi chạy kết nối @{uniqueId}: {ex.Message}");
             throw;
         }
+    }
+
+    internal async Task StopAutomaticChannelAsync(int channelId, string handle, CancellationToken ct)
+    {
+        await _controlLock.WaitAsync(ct);
+        try
+        {
+            if (_states.TryGetValue(handle, out var state) && state.ChannelId==channelId && state.EulerRoom.Length>0 &&
+                state.Status!="idle") await DisconnectCoreAsync(handle,ct);
+        }
+        finally { _controlLock.Release(); }
     }
 
     internal async Task DisconnectAsync(string? rawUniqueId = null, CancellationToken ct = default)

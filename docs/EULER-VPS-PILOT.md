@@ -55,12 +55,23 @@ Chữ ký HMAC được mô tả tại [Euler](https://www.eulerstream.com/docs/
 
 - Dùng app staging và URL callback hiện có, không tạo target mới, không đổi secret,
   không mở thêm port. Giữ nguyên `EulerWebhook__Enabled=true` và secret đã kiểm tra.
-- Thêm hai biến **Runtime**: `EulerWebhook__AutoConnect=true` và
-  `EulerWebhook__Channels` = username TikTok không cần @ (thử một kênh trước;
-  tối đa 5 tên phân cách dấu phẩy). Trong **TikTok LIVE**, kênh phải tồn tại và
-  đã được **Cho phép nhận**. Bộ thu dùng chế độ `Live__Mode=ApprovedImport`
-  hiện có và các điều kiện quyền thu bình luận của repo; không tự bật hoặc thay
-  đổi chế độ đang chạy chỉ vì thấy webhook.
+- Chỉ cần thêm một biến **Runtime**: `EulerWebhook__AutoConnect=true`.
+  Không dùng `EulerWebhook__Channels`; danh sách cũ không tự bật các kênh.
+  Mở **TikTok LIVE → Kênh TikTok**: **Thêm kênh**, **Cho phép nhận**, rồi
+  **Bật tự kết nối** ở từng hàng cần thử. Thêm/bật/tắt/sửa/xóa không cần chỉnh
+  Coolify hoặc restart. Nếu kênh đã có lịch sử, có khách liên kết hoặc kết nối
+  đang chạy, chỉ sửa tên hiển thị; tạo kênh mới khi chuyển sang tài khoản khác.
+  **Xóa kết nối** lưu trữ kênh và giữ phiên/bình luận cũ; khôi phục vẫn để auto tắt.
+  **Tắt tự kết nối** không ngắt bộ thu được mở thủ công.
+- Mỗi username cần một **Alert** riêng trong Euler, cùng URL Alert Target của
+  DKHLX. Các nút trong DKHLX không tạo/xóa Alert từ phía Euler. Kiểm tra hạn mức
+  tài khoản trước khi thêm kênh. Nếu bỏ hẳn một kênh, dọn Alert tương ứng trong Euler.
+- Giữ nguyên `Live__Mode=ApprovedImport` nếu app đã được cấp quyền thu bình luận.
+  Không tự đổi mode chỉ vì webhook hoạt động. Cài đặt từng kênh nằm trong
+  `/data/euler-channels.v1.json` trên volume hiện có, được giữ khi redeploy một
+  replica. File không có khóa/mật khẩu. Khi sao lưu ngoài VPS, lưu file này cùng
+  bộ backup app (lệnh backup SQLite không bao gồm file). Nếu file mất/hỏng,
+  hệ thống không tự kết nối; phục hồi bản đã kiểm tra hoặc cấu hình lại rõ ràng.
 - Ghim SHA phát hành trên cùng nhánh thử và **Deploy** như trên; không migration.
   Mở **TikTok LIVE → Euler Stream · Tự kết nối LIVE → Kiểm tra tín hiệu Euler**.
   Dùng **một tài khoản thử/bình luận giả**, không bấm **Kết nối**. Khi mở LIVE,

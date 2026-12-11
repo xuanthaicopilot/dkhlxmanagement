@@ -63,6 +63,13 @@ function channelForm() {
     formDialog('Thêm kênh TikTok',[f('channelExternalId','ID kênh ổn định','text','',{required:true}),f('username','Username','text','',{required:true}),
         f('displayName','Tên hiển thị','text','',{required:true})],async v=>{await api('/live/channels','POST',v);await navigate('live');});
 }
+function editChannelForm(channel) {
+    formDialog('Sửa kênh TikTok',[
+        f('displayName','Tên hiển thị','text',channel.displayName,{required:true}),
+        f('username','Username','text',channel.username,{required:true})
+    ],async v=>{await api('/live/channels/'+channel.id+'/details','PUT',v);await navigate('live');},
+        'Giữ nguyên ID kênh và lịch sử. Kênh đã có lịch sử chỉ đổi được tên hiển thị; tài khoản khác cần tạo kênh mới.');
+}
 let sessionPage=1;
 let liveRefresh;
 let directPoll;
@@ -209,11 +216,21 @@ async function liveScreen(token) {
             el('p','muted small',info.eulerAutoEnabled?'Chỉ tự kết nối các kênh được cho phép.':'Chỉ kiểm tra webhook. Không tự kết nối LIVE, không lưu bình luận hay tạo lead.'),
             btn('Kiểm tra tín hiệu Euler',checkEuler),eulerResult)]:[]),
         panel('Kênh TikTok',el('div','row',btn('Thêm kênh',channelForm,'primary'),btn('Làm mới',()=>navigate('live')),
+
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             info.mode!=='Disabled' && channels.some(x=>x.enabled)?btn('Nhập tệp JSON',()=>importFile(channels)):null),
+            info.eulerAutoEnabled?el('p','muted small','Kênh mới mặc định tắt tự kết nối. Mỗi kênh cần có Alert của riêng nó trên Euler, dùng chung URL webhook.'):null,
             table([['Kênh',c=>c.displayName],['Username',c=>c.username],['Nhận gần nhất',c=>date(c.lastReceivedAt)],
                 ['Trạng thái LIVE',c=>liveBadge(channelState(c))],
+                ['Tự kết nối',c=>!c.eulerPolicyAvailable?'Cấu hình không đọc được':
+                    c.eulerAuto?(!info.eulerAutoEnabled?'Đã chọn · máy chủ đang tắt':c.enabled?'Đã bật':'Tạm dừng tiếp nhận'):'Đang tắt'],
                 ['Tiếp nhận',c=>el('div','row',
+                    btn('Sửa kênh',()=>editChannelForm(c)),
+                    c.eulerPolicyAvailable && (c.eulerAuto || (info.eulerAutoEnabled && c.enabled))?
+                        btn(c.eulerAuto?'Tắt tự kết nối':'Bật tự kết nối',async()=>{
+                            await api('/live/channels/'+c.id+'/euler','PUT',{enabled:!c.eulerAuto});
+                            await navigate('live');
+                        }):null,
                     btn(c.enabled?'Dừng nhận':'Cho phép nhận',async()=>{
                         await api('/live/channels/'+c.id,'PUT',{enabled:!c.enabled});await navigate('live');
                     }),

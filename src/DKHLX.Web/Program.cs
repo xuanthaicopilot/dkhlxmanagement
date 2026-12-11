@@ -43,6 +43,7 @@ if (args.Length > 0 && args[0] == "upgrade-staging")
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 15 }.ToString();
 builder.Services.AddSingleton<DirectLiveService>();
 builder.Services.AddSingleton<EulerLiveLifecycle>();
+builder.Services.AddSingleton(sp => new EulerChannelPolicy(dataDir, sp.GetRequiredService<ILogger<EulerChannelPolicy>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DirectLiveService>());
 builder.Services.AddHostedService<LiveWorker>();
 if (builder.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"))

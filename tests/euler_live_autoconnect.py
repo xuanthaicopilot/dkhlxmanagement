@@ -34,12 +34,13 @@ def run(folder):
     script=folder/'fake-adapter.mjs'
     script.write_text(WORKER.replace('WORKER_URI',(ROOT/'live-worker/index.mjs').as_uri()),encoding='utf-8')
     with patch.dict(os.environ, {'EulerWebhook__Enabled':'true','EulerWebhook__Secret':SECRET,
-           'EulerWebhook__AutoConnect':'true','EulerWebhook__Channels':'euler_demo,euler_second',
+           'EulerWebhook__AutoConnect':'true',
            'Live__Mode':'Sandbox','Live__OwnerUsername':'admin','Live__WorkerScript':str(script)}), qa.server(folder):
         admin=qa.api.Client();admin.login('admin')
         for who in ('euler_demo','euler_second'):
             r=admin.post('/live/channels',{'channelExternalId':who,'username':who,'displayName':who})
             admin.put(f'/live/channels/{r["id"]}',{'enabled':True})
+            admin.put(f'/live/channels/{r["id"]}/euler',{'enabled':True})
         def event(on,room,who='euler_demo',*,note=False,transition=True,key=SECRET,http=200):
             data={'unique_id':who,'room_info':{'is_live':on,'id':room},'user':{'unique_id':who}}
             if note: data['room_info']['_note']='Test fixture'
@@ -51,7 +52,7 @@ def run(folder):
         one,two='7999000111123','7999000111124'
         assert event(True,one,note=True)=='test_ignored'
         assert event(True,one,transition=False)=='event_unrecognized'
-        assert event(True,one,who='foreign_channel')=='channel_not_allowed'
+        assert event(True,one,who='foreign_channel')=='channel_not_enabled'
         event(True,one,key='not-the-this-test-key',http=401)
         assert not sessions()
         assert event(True,one)=='start_requested'
@@ -68,6 +69,10 @@ def run(folder):
         assert event(False,two,'euler_second')=='stop_requested'
         assert row(two)['endedAt']
         assert len(sessions())==2
+        first=next(x for x in admin.get('/live/channels') if x['username']=='euler_demo')
+        admin.put(f'/live/channels/{first["id"]}/details',{'username':'another_account','displayName':'Không đổi'},expected=409)
+        admin.put(f'/live/channels/{first["id"]}/details',{'username':'euler_demo','displayName':'Tên mới'})
+        assert row(one)['channelName']=='Tên mới' and row(one)['comments']==1
         blocked='7999000111130'
         assert event(False,blocked)=='stop_no_match'
         assert event(True,blocked)=='already_ended'

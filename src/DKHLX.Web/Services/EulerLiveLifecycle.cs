@@ -5,11 +5,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DKHLX.Web.Services;
 
-internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnvironment env, DirectLiveService direct)
+internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnvironment env, DirectLiveService direct, EulerChannelPolicy policy)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<(int, string), DateTimeOffset> ended = new();
     private readonly Dictionary<(int, string), DateTimeOffset> started = new();
+
+    internal static bool ValidHandle(string? value) => value!=null && Handle().IsMatch(value);
+
+    internal async Task<IResult> AdminChangeAsync(Func<Task<IResult>> action, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try { return await action(); }
+        finally { gate.Release(); }
+    }
 
     internal async Task<string> RouteAsync(JsonElement root, AppDb db, CancellationToken ct)
     {
@@ -34,9 +43,6 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
         if (channelName is null || !Handle().IsMatch(channelName) || (userName is not null && userName != channelName) ||
             live is not (JsonValueKind.True or JsonValueKind.False) || !HasTransition(root))
             return "event_unrecognized";
-        if (!(cfg["EulerWebhook:Channels"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Take(5).Any(x => string.Equals(x.TrimStart('@'), channelName, StringComparison.OrdinalIgnoreCase)))
-            return "channel_not_allowed";
         if (room is null || !Room().IsMatch(room) || room.All(c => c=='0'))
             return live == JsonValueKind.False ? "stop_room_missing" : "event_unrecognized";
 
@@ -48,6 +54,7 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
                 .Select(c => c.Id).Take(2).ToListAsync(ct);
             if (ids.Count != 1) return "channel_not_enabled";
             var id = ids[0];
+            if (!policy.Has(id, channelName)) return "channel_not_allowed";
             var now = DateTimeOffset.UtcNow;
             foreach (var key in ended.Where(p => p.Value < now.AddHours(-2)).Select(p => p.Key).ToArray()) ended.Remove(key);
             foreach (var key in started.Where(p => p.Value < now.AddHours(-2)).Select(p => p.Key).ToArray()) started.Remove(key);
