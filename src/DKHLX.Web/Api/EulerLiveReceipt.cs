@@ -3,16 +3,18 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DKHLX.Web.Domain;
+using DKHLX.Web.Data;
+using DKHLX.Web.Services;
 
 namespace DKHLX.Web.Api;
 
-// Delivery-only pilot: does not connect to TikTok, start workers or touch the database.
+// Authenticate first. Routing is opt-in and independent from the receipt diagnostics.
 internal static partial class EulerLiveReceipt
 {
     private const int MaxBodyBytes = 64 * 1024;
     internal static bool Enabled(IConfiguration cfg) => cfg.GetValue<bool>("EulerWebhook:Enabled");
 
-    private sealed record Receipt(DateTimeOffset ReceivedAt, string[] Fields);
+    private sealed record Receipt(DateTimeOffset ReceivedAt, string[] Fields, string Action);
     private sealed record Rejection(DateTimeOffset ReceivedAt, string Code);
 
     internal static void MapEulerLiveReceipt(this WebApplication app)
@@ -37,7 +39,7 @@ internal static partial class EulerLiveReceipt
             return Results.StatusCode(status);
         }
 
-        app.MapPost("/api/intake/euler/live", async (HttpRequest request, CancellationToken ct) =>
+        app.MapPost("/api/intake/euler/live", async (HttpRequest request, AppDb db, EulerLiveLifecycle lifecycle, CancellationToken ct) =>
         {
             if (key is null) return Reject(503, "secret_not_configured");
             if (request.ContentLength > MaxBodyBytes) return Reject(413, "body_too_large");
@@ -74,8 +76,12 @@ internal static partial class EulerLiveReceipt
                 using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
                 var root = json.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) return Reject(400, "json_shape");
-                Volatile.Write(ref receipt, new Receipt(DateTimeOffset.UtcNow, Shape(root).Take(40).ToArray()));
-                return Results.Ok(new { status = "verified_capture" });
+                var receivedAt = DateTimeOffset.UtcNow;
+                var fields = Shape(root).Take(40).ToArray();
+                var action = await lifecycle.RouteAsync(root, db, ct);
+                if (action == "busy") return Reject(503, "busy");
+                Volatile.Write(ref receipt, new Receipt(receivedAt, fields, action));
+                return Results.Ok(new { status = "verified_capture", action });
             }
             catch (JsonException)
             {

@@ -170,12 +170,27 @@ async function liveScreen(token) {
                 body_too_large:'Nội dung vượt quá giới hạn 64 KB.',
                 content_type:'Định dạng gửi không phải JSON.',
                 body_timeout:'Hết thời gian đọc yêu cầu.',
-                json_shape:'Chữ ký hợp lệ nhưng nội dung không phải đối tượng JSON hợp lệ.'
+                json_shape:'Chữ ký hợp lệ nhưng nội dung không phải đối tượng JSON hợp lệ.',
+                busy:'Đang xử lý tín hiệu khác; có thể thử lại.'
             };
             const result=!configured?'Chưa cấu hình Webhook Secret.':receipt
                 ? 'Đã xác thực chữ ký lúc '+date(receipt.receivedAt)+'. Trường nhận được: '+(receipt.fields.join(', ')||'(không có)')
                 : 'Chưa nhận tín hiệu có chữ ký hợp lệ.';
+            const actions={
+                capture_only:'Chỉ nhận tín hiệu.', intake_disabled:'Chế độ thu bình luận đang tắt.',
+                test_ignored:'Đã bỏ qua tín hiệu Test, không kết nối.',
+                event_unrecognized:'Không đủ dữ liệu nhận dạng chuyển trạng thái LIVE.',
+                channel_not_allowed:'Kênh chưa nằm trong danh sách cho phép tự kết nối.',
+                channel_not_enabled:'Kênh chưa được bật tiếp nhận trong DKHLX.',
+                stop_room_missing:'Tín hiệu kết thúc thiếu mã phòng; không ngắt nhầm phiên.',
+                stop_requested:'Đã gửi lệnh dừng đúng phiên.',
+                stop_no_match:'Không có phiên auto tương ứng để ngắt.',
+                already_ended:'Phiên này đã kết thúc, không kết nối lại.',
+                already_active:'Không tạo kết nối trùng.',
+                start_requested:'Đã gửi lệnh kết nối; kiểm tra trạng thái kênh.'
+            };
             eulerResult.replaceChildren(el('p','',result));
+            if(receipt?.action && actions[receipt.action])eulerResult.append(el('p','',actions[receipt.action]));
             if(rejection && (!receipt || Date.parse(rejection.receivedAt)>Date.parse(receipt.receivedAt)))
                 eulerResult.append(el('p','','Lần bị từ chối gần nhất ('+date(rejection.receivedAt)+'): '+(reasons[rejection.code]||'Không hợp lệ')));
         } catch(e) { eulerResult.textContent='Không đọc được biên nhận: '+e.message; }
@@ -190,8 +205,8 @@ async function liveScreen(token) {
                 ? 'Nguồn tiếp nhận đang tắt (Live:Mode = Disabled). Bật Sandbox hoặc ApprovedImport trước khi kết nối.'
                 : 'Đang live mới kết nối được. Hệ thống tự kết nối lại khi mất mạng / mở lại.'),
             logBox),
-        ...(eulerResult?[panel('Euler Stream · Chỉ nhận tín hiệu',
-            el('p','muted small','Chỉ kiểm tra webhook. Không tự kết nối LIVE, không lưu bình luận hay tạo lead.'),
+        ...(eulerResult?[panel(info.eulerAutoEnabled?'Euler Stream · Tự kết nối LIVE':'Euler Stream · Chỉ nhận tín hiệu',
+            el('p','muted small',info.eulerAutoEnabled?'Chỉ tự kết nối các kênh được cho phép.':'Chỉ kiểm tra webhook. Không tự kết nối LIVE, không lưu bình luận hay tạo lead.'),
             btn('Kiểm tra tín hiệu Euler',checkEuler),eulerResult)]:[]),
         panel('Kênh TikTok',el('div','row',btn('Thêm kênh',channelForm,'primary'),btn('Làm mới',()=>navigate('live')),
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),

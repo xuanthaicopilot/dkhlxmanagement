@@ -152,7 +152,8 @@ export function createWorker({
         conn: null,
         shouldAutoReconnect: false,
         reconnectTimer: null,
-        attemptId: 0
+        attemptId: 0,
+        expectedRoom: '', connectionId: '', tries: 0
       };
       channels.set(uniqueId, entry);
     }
@@ -162,6 +163,7 @@ export function createWorker({
   function pushStatus(entry) {
     emit({
       t: 'status',
+      connectionId: entry.connectionId,
       uniqueId: entry.uniqueId,
       status: entry.status,
       roomId: entry.roomId,
@@ -171,6 +173,13 @@ export function createWorker({
 
   function scheduleReconnect(entry, delayMs, attemptId) {
     if (!entry.shouldAutoReconnect || entry.attemptId !== attemptId) return;
+    if (entry.expectedRoom && entry.tries >= 3) {
+      entry.shouldAutoReconnect = false;
+      entry.status = 'error';
+      entry.error = 'Đã dừng sau 3 lần thử đúng phiên; dùng nút Kết nối nếu cần.';
+      pushStatus(entry);
+      return;
+    }
     clearTimeout(entry.reconnectTimer);
     entry.reconnectTimer = setTimeout(() => {
       if (entry.shouldAutoReconnect && entry.attemptId === attemptId && entry.status !== 'connected') {
@@ -196,6 +205,7 @@ export function createWorker({
     await closeActiveConnection(entry);
     if (!entry.shouldAutoReconnect || entry.attemptId !== attemptId) return;
 
+    entry.tries++;
     entry.status = 'connecting';
     entry.error = '';
     pushStatus(entry);
@@ -204,9 +214,9 @@ export function createWorker({
     let endedHandled = false;
 
     const emitNormalized = (kind, d) => {
-      if (entry.attemptId !== attemptId) return;
-      const ev = normalizeLiveEvent(kind, d, activeRoomId || entry.roomId, entry.uniqueId);
-      if (ev) emit(ev);
+      if (entry.attemptId !== attemptId || !activeRoomId || !entry.shouldAutoReconnect) return;
+      const ev = normalizeLiveEvent(kind, d, activeRoomId, entry.uniqueId);
+      if (ev) emit({ ...ev, connectionId: entry.connectionId });
     };
 
     try {
@@ -215,12 +225,12 @@ export function createWorker({
         onStreamEnd: () => {
           if (entry.attemptId !== attemptId || endedHandled) return;
           endedHandled = true;
-          emit({
-            t: 'end',
-            uniqueId: entry.uniqueId,
-            roomId: activeRoomId || entry.roomId,
-            endedAt: new Date().toISOString()
-          });
+          entry.shouldAutoReconnect = false;
+          clearTimeout(entry.reconnectTimer);
+          emitEnd(entry, activeRoomId || entry.roomId, new Date().toISOString());
+          entry.status = 'idle';
+          pushStatus(entry);
+          void closeActiveConnection(entry);
         },
         onDisconnected: () => {
           if (entry.attemptId !== attemptId || !entry.shouldAutoReconnect) return;
@@ -243,12 +253,22 @@ export function createWorker({
       }
 
       activeRoomId = String(conn?.roomId || '');
+      if (entry.expectedRoom && activeRoomId !== entry.expectedRoom) {
+        entry.shouldAutoReconnect = false;
+        await conn?.disconnect?.();
+        if (entry.attemptId !== attemptId) return;
+        entry.status = 'error';
+        entry.error = 'Phiên TikTok không khớp tín hiệu Euler; đã bỏ qua.';
+        pushStatus(entry);
+        return;
+      }
       entry.conn = conn;
       entry.roomId = activeRoomId;
       entry.status = 'connected';
       entry.error = '';
       emit({
         t: 'status',
+        connectionId: entry.connectionId,
         uniqueId: entry.uniqueId,
         status: 'connected',
         roomId: activeRoomId,
@@ -267,18 +287,26 @@ export function createWorker({
     }
   }
 
-  async function connect(rawUniqueId) {
+  function emitEnd(entry, roomId, endedAt) {
+    if (roomId) emit({t:'end',uniqueId:entry.uniqueId,connectionId:entry.connectionId,roomId,endedAt});
+  }
+
+  async function connect(rawUniqueId, expectedRoom, connectionId) {
     const uniqueId = normalizeHandle(rawUniqueId);
     if (!uniqueId) {
       emit({ t: 'status', uniqueId: String(rawUniqueId || ''), status: 'error', roomId: '', error: 'Tên kênh TikTok không hợp lệ.' });
       return;
     }
     const entry = getOrCreate(uniqueId);
+    entry.roomId = '';
+    entry.expectedRoom = typeof expectedRoom === 'string' ? expectedRoom : '';
+    entry.connectionId = typeof connectionId === 'string' ? connectionId : '';
+    entry.tries = 0;
     entry.shouldAutoReconnect = true;
     await startConnect(entry);
   }
 
-  async function disconnect(rawUniqueId) {
+  async function disconnect(rawUniqueId, endRoom, endedAt, connectionId) {
     const uniqueId = normalizeHandle(rawUniqueId);
     if (!uniqueId) {
       await stopAll();
@@ -289,12 +317,14 @@ export function createWorker({
       emit({ t: 'status', uniqueId, status: 'idle', roomId: '', error: '' });
       return;
     }
+    if (endRoom && (entry.expectedRoom !== endRoom || entry.connectionId !== connectionId)) return;
     entry.shouldAutoReconnect = false;
     entry.attemptId++;
-    await closeActiveConnection(entry);
+    if (endRoom) emitEnd(entry, endRoom, endedAt);
     entry.status = 'idle';
     entry.error = '';
     pushStatus(entry);
+    await closeActiveConnection(entry);
     emit({ t: 'log', uniqueId, message: `Đã ngắt kết nối @${uniqueId}` });
   }
 
@@ -310,8 +340,8 @@ export function createWorker({
 
   async function handleCommand(msg) {
     if (!msg || typeof msg !== 'object') return;
-    if (msg.cmd === 'connect') await connect(msg.uniqueId);
-    else if (msg.cmd === 'disconnect') await disconnect(msg.uniqueId);
+    if (msg.cmd === 'connect') await connect(msg.uniqueId, msg.expectedRoom, msg.connectionId);
+    else if (msg.cmd === 'disconnect') await disconnect(msg.uniqueId, msg.endRoom, msg.endedAt, msg.connectionId);
     else if (msg.cmd === 'stop') await stopAll();
   }
 
@@ -337,7 +367,9 @@ async function runCli() {
         await worker.stopAll();
         break;
       }
-      await worker.handleCommand(msg);
+      // Do not block a matching stop (or a different channel) on an in-flight handshake.
+      if (msg?.cmd === 'connect') void worker.handleCommand(msg).catch(() => {});
+      else await worker.handleCommand(msg);
     } catch (err) {
       process.stdout.write(JSON.stringify({ t: 'log', uniqueId: '', message: 'Lệnh worker lỗi: ' + String(err?.message || err) }) + '\n');
     }

@@ -50,3 +50,35 @@ nếu dừng pilot; giữ nút **Kết nối** để vận hành như trước.
 **Kiểm thử:** `python3 tests/euler_live_receipt.py` trên Release với SQLite tổng hợp;
 nguồn Euler thật, Coolify/HTTPS và Docker ARM64 chưa kiểm chứng bởi bộ test này.
 Chữ ký HMAC được mô tả tại [Euler](https://www.eulerstream.com/docs/sign-server/live-alerts#validating-webhook-requests).
+
+## Bật tự kết nối cho đúng một kênh sau khi đã nhận LIVE thật
+
+- Dùng app staging và URL callback hiện có, không tạo target mới, không đổi secret,
+  không mở thêm port. Giữ nguyên `EulerWebhook__Enabled=true` và secret đã kiểm tra.
+- Thêm hai biến **Runtime**: `EulerWebhook__AutoConnect=true` và
+  `EulerWebhook__Channels` = username TikTok không cần @ (thử một kênh trước;
+  tối đa 5 tên phân cách dấu phẩy). Trong **TikTok LIVE**, kênh phải tồn tại và
+  đã được **Cho phép nhận**. Bộ thu dùng chế độ `Live__Mode=ApprovedImport`
+  hiện có và các điều kiện quyền thu bình luận của repo; không tự bật hoặc thay
+  đổi chế độ đang chạy chỉ vì thấy webhook.
+- Ghim SHA phát hành trên cùng nhánh thử và **Deploy** như trên; không migration.
+  Mở **TikTok LIVE → Euler Stream · Tự kết nối LIVE → Kiểm tra tín hiệu Euler**.
+  Dùng **một tài khoản thử/bình luận giả**, không bấm **Kết nối**. Khi mở LIVE,
+  DKHLX cần báo đã gửi lệnh nối, rồi trạng thái kênh chuyển **Đang live**; khi
+  kết thúc cần ngắt đúng phòng, giữ bình luận và ghi thời điểm kết thúc. Thử hai
+  phiên liên tiếp trước khi thêm kênh khác.
+- Tín hiệu **Test alert target** có ghi chú thử nghiệm và bị bỏ qua; không dùng
+  nó thay cho LIVE thật. Webhook phải có chữ ký, chuyển trạng thái, kênh khớp
+  allowlist và mã phòng đã xác nhận. Một mã phòng không khớp phòng mà bộ thu
+  quan sát được không được phép ghi bình luận. Nếu tín hiệu kết thúc thiếu
+  mã phòng, không ngắt một phiên khác: chờ tín hiệu hết LIVE từ bộ thu hoặc kiểm
+  tra thủ công. Lỗi nối chỉ được thử tối đa 3 lần cho phiên tự động; không dò
+  kênh định kỳ. Hết LIVE từ bộ thu cũng dừng kết nối lại.
+- Mất cửa sổ trước thời điểm kết nối không khôi phục bình luận đã bỏ lỡ. Không
+  tự khôi phục bộ thu giữa phiên sau restart; dùng nút **Kết nối** dự phòng.
+  Tắt `EulerWebhook__AutoConnect` để quay về chế độ chỉ nhận, giữ target và khóa.
+  Không đổi/xóa SQLite, tenant, billing hoặc dịch vụ khác.
+- Kiểm thử bổ sung: `node --test tests/live-worker.test.mjs`,
+  `python3 tests/euler_live_autoconnect.py`. Mẫu tổng hợp kiểm tra start/stop,
+  hai kênh, phòng sai, retry, Test, và không ngắt luồng bật thủ công. Không thay
+  cho nghiệm thu phiên thật sau deploy.
