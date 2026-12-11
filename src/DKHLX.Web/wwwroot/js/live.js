@@ -158,6 +158,29 @@ async function liveScreen(token) {
     const logBox = el('div', 'live-log', (direct.logs || []).slice(-8).join('\n'));
     logBox.hidden = !direct.logs?.length;
     const channelState = c => direct.channels?.find(x => x.channelId === c.id || x.uniqueId === c.username.toLowerCase());
+    const eulerResult=info.eulerReceiptEnabled ? el('div','muted small','Chưa kiểm tra tín hiệu.') : null;
+    if(eulerResult)eulerResult.setAttribute('role','status');
+    const checkEuler=async ()=>{
+        try {
+            const {configured,receipt,rejection}=await api('/admin/live/euler-receipt');
+            const reasons={
+                secret_not_configured:'Chưa cài Webhook Secret cho ứng dụng.',
+                signature_missing_or_malformed:'Yêu cầu thiếu chữ ký Euler hoặc sai định dạng.',
+                signature_mismatch:'Chữ ký không khớp Webhook Secret đang dùng.',
+                body_too_large:'Nội dung vượt quá giới hạn 64 KB.',
+                content_type:'Định dạng gửi không phải JSON.',
+                body_timeout:'Hết thời gian đọc yêu cầu.',
+                json_shape:'Chữ ký hợp lệ nhưng nội dung không phải đối tượng JSON hợp lệ.'
+            };
+            const result=!configured?'Chưa cấu hình Webhook Secret.':receipt
+                ? 'Đã xác thực chữ ký lúc '+date(receipt.receivedAt)+'. Trường nhận được: '+(receipt.fields.join(', ')||'(không có)')
+                : 'Chưa nhận tín hiệu có chữ ký hợp lệ.';
+            eulerResult.replaceChildren(el('p','',result));
+            if(rejection && (!receipt || Date.parse(rejection.receivedAt)>Date.parse(receipt.receivedAt)))
+                eulerResult.append(el('p','','Lần bị từ chối gần nhất ('+date(rejection.receivedAt)+'): '+(reasons[rejection.code]||'Không hợp lệ')));
+        } catch(e) { eulerResult.textContent='Không đọc được biên nhận: '+e.message; }
+    };
+
 
     show(el('div','metrics',metric('Kênh nhận sự kiện',channels.filter(c=>c.enabled).length),metric('Đang chờ xử lý',info.pending),
         metric('Sự kiện lỗi',info.failed),metric('Nguồn tiếp nhận',label(info.mode))),
@@ -167,6 +190,9 @@ async function liveScreen(token) {
                 ? 'Nguồn tiếp nhận đang tắt (Live:Mode = Disabled). Bật Sandbox hoặc ApprovedImport trước khi kết nối.'
                 : 'Đang live mới kết nối được. Hệ thống tự kết nối lại khi mất mạng / mở lại.'),
             logBox),
+        ...(eulerResult?[panel('Euler Stream · Chỉ nhận tín hiệu',
+            el('p','muted small','Chỉ kiểm tra webhook. Không tự kết nối LIVE, không lưu bình luận hay tạo lead.'),
+            btn('Kiểm tra tín hiệu Euler',checkEuler),eulerResult)]:[]),
         panel('Kênh TikTok',el('div','row',btn('Thêm kênh',channelForm,'primary'),btn('Làm mới',()=>navigate('live')),
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             info.mode!=='Disabled' && channels.some(x=>x.enabled)?btn('Nhập tệp JSON',()=>importFile(channels)):null),

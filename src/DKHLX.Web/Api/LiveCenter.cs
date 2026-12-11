@@ -29,6 +29,7 @@ internal static class LiveCenter
         admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
             mode=LiveIntake.Sandbox(app.Configuration,app.Environment)?"Sandbox":LiveIntake.Open(app.Configuration,app.Environment)?"ApprovedImport":"Disabled",
+            eulerReceiptEnabled=EulerLiveReceipt.Enabled(app.Configuration),
             sendingEnabled=false, pending=await db.LiveComments.CountAsync(x=>x.State=="Pending"),
             failed=await db.LiveComments.CountAsync(x=>x.State=="DeadLetter"),
             clients=await db.IntegrationClients.Where(x=>db.LiveChannels.Any(c=>c.Id==x.LiveChannelId && c.ArchivedAt==null)).OrderByDescending(x=>x.CreatedAt).Take(100).Select(x=>new {x.Id,x.Name,x.LiveChannelId,x.Scopes,x.Enabled,x.CreatedAt,x.LastUsedAt,x.ExpiresAt}).ToListAsync() }));

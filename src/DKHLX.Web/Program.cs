@@ -91,6 +91,7 @@ builder.Services.AddRateLimiter(o => {
     o.AddPolicy("live-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("live-replay-upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("euler-receipt", _ => RateLimitPartition.GetFixedWindowLimiter("euler-receipt", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpClient<CalendarPublisher>(client => client.Timeout = TimeSpan.FromSeconds(20));
@@ -137,7 +138,7 @@ app.MapRazorPages();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
-app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
+app.MapLiveIntake(); app.MapLiveCenter(); app.MapEulerLiveReceipt(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
 app.MapLiveReplay(dataDir);
 app.MapLiveTranscription();
 app.MapLiveConversationMatching();
