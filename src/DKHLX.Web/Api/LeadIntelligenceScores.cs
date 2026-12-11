@@ -90,6 +90,7 @@ internal static class LeadIntelligenceScores
                 ORDER BY b.CreatedAtUtc DESC,b.Id DESC LIMIT 30
                 """).ToListAsync(ct);
             return Results.Ok(new { model = cfg["LeadIntelligence:ScoringModelVersion"] ?? Model, candidateEvidence, conversation,
+                postLiveAIEnabled = PostLiveAssessmentViews.Enabled(cfg),
                 matchingEnabled = cfg.GetValue<bool>("CONVERSATION_MATCHING_ENABLED"),
                 insights = insights.Select(i => new
                 {

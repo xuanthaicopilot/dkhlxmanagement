@@ -525,10 +525,86 @@ function liveMuseControls(sessionId) {
             })),
         btn('Duyệt batch Muse',()=>formDialog('Mở batch Muse',[f('batch','Mã batch','text','',{required:true,max:32})],v=>review(v.batch))));
 }
+const postLiveStates={PROPOSED:'Điểm đề xuất',REVIEW:'Cần xác minh',APPLIED:'Đã lưu điểm',RETRY:'Chờ thử lại',
+    ERROR:'Lỗi phân tích',PENDING:'Đang chờ',FAILED:'Lỗi phân tích',PROCESSING:'Đang xử lý'};
+const postLiveFields={service:'Dịch vụ',intent:'Ý định',licenseClass:'Hạng bằng',license_class:'Hạng bằng',
+    preferredArea:'Khu vực',area:'Khu vực',daysUntilService:'Số ngày đến khi cần',timing:'Thời điểm',
+    readiness:'Mức chuẩn bị',travel:'Khả năng đi lại',license:'Hạng bằng',location:'Khu vực'};
+const postLiveReasons={NO_PROCESSED_COMMENT:'Thiếu bình luận đã xử lý',NO_EVIDENCE:'Thiếu dẫn chứng',
+    SERVICE_MISMATCH:'Nhu cầu khác dịch vụ gắn trên lead',AMBIGUOUS:'Chưa rõ nhu cầu',PROVIDER_UNAVAILABLE:'Chưa kết nối được model',
+    UNCLEAR_NEED:'Nhu cầu chưa đủ rõ',VERIFY_SERVICE:'Cần xác minh đúng dịch vụ hoặc hạng bằng',
+    VERIFY_TIMING:'Cần xác minh ngày cần dịch vụ',INVALID_EVIDENCE:'Dẫn chứng AI không khớp',
+    PROVIDER_FAILURE:'Model chưa trả được kết quả hợp lệ',EXISTING_SCORE_PRESERVED:'Giữ nguyên lịch sử điểm',
+    VERIFY_SPEAKER:'Bình luận có thể thuộc chủ kênh; kiểm tra người nói',
+    VERIFY_BEFORE_APPLY:'Chưa đủ dẫn chứng để tự lưu điểm',
+    CONTACT_REVIEW:'Kiểm tra yêu cầu không liên hệ; AI không thay quyền liên hệ',
+    CLOSED_LEAD:'Lead đã đóng',EVIDENCE_LIMIT:'Thiếu dẫn chứng hoặc vượt giới hạn xét',
+    NO_VALID_SCORE:'Chưa đủ dữ kiện để tính điểm',
+    EXISTING_HUMAN_SCORE:'Giữ điểm nhân viên',STALE_EVIDENCE:'Dẫn chứng đã thay đổi'};
+const postLiveValues={training:'Học lái xe',exchange:'Cấp đổi GPLX',loss:'Cấp lại do mất GPLX',
+    asking:'Hỏi thông tin',considering:'Đang cân nhắc',requesting:'Muốn được tư vấn',registering:'Muốn đăng ký',
+    preparing:'Đang chuẩn bị',ready:'Sẵn sàng',documents_ready:'Đã chuẩn bị giấy tờ',unclear:'Chưa rõ'};
+function postLiveFacts(row){
+    if(!row.facts?.length)return 'Chưa có dữ kiện đủ rõ.';
+    return el('ul','',...row.facts.map(f=>el('li','',
+        el('strong','',(postLiveFields[f.field]||f.field)+': '),(postLiveValues[f.value]||f.value)+' · bình luận #'+f.commentId,
+        f.quote?el('div','muted small',f.quote):null)));
+}
+function postLiveRows(rows,byLead){
+    return table([[byLead?'Phiên LIVE':'Lead',r=>byLead?
+        (admin()?btn('Phiên #'+r.sessionId,()=>sessionDetail(r.sessionId)):'#'+r.sessionId):
+        btn('Lead #'+r.leadId,()=>leadIntelligenceScreen(r.leadId))],
+        ['Kết quả',r=>el('div','',postLiveStates[r.status]||'Chưa xác định',
+            r.reason?el('div','muted small',postLiveReasons[r.reason]||r.reason):null)],
+        ['Điểm',r=>r.score==null?'—':r.score+(r.status==='APPLIED'?' đã lưu':' dự kiến')],
+        ['Dữ kiện và dẫn chứng',postLiveFacts],
+        ['Cập nhật',r=>date(r.updatedAtUtc)]],rows);
+}
+function postLiveSessionPanel(id,token){
+    const box=el('div','',el('p','muted','Đang đọc trạng thái…'));
+    box.setAttribute('aria-live','polite');
+    const reload=async(after=null)=>{
+        try{
+            const result=await api('/live/sessions/'+id+'/post-live-ai'+(after?'?after='+after:''));
+            if(token!==loadId || !box.isConnected)return;
+            const notes={needs_migration:'SQLite chưa có bảng phân tích AI sau LIVE.',
+                live_not_ended:'Phiên chưa kết thúc; AI chưa đọc bình luận.',
+                needs_start:'Chưa cấu hình ngày bắt đầu xử lý.',
+                needs_model:'Chưa cấu hình model AI cục bộ hợp lệ.',
+                before_start:'Phiên nằm trước mốc bắt đầu xử lý tự động.',
+                waiting_comments:'Đang chờ hệ thống xử lý hết bình luận của phiên.',
+                no_linked_leads:'Chưa có lead gắn với bình luận đã xử lý.',
+                call_limit_reached:'Đã chạm giới hạn lượt gọi model hôm nay (tính theo ngày UTC). Kết quả đã có vẫn giữ nguyên.'};
+            const count=k=>(result.counts||[]).find(c=>c.status===k)?.count||0;
+            const seen=(result.counts||[]).reduce((sum,c)=>sum+c.count,0);
+            box.replaceChildren(el('p','muted',notes[result.state]||
+                (!seen?'Chưa có kết quả. Worker tự chạy, không cần giữ tab.':
+                    result.apply?'Chỉ lưu tự động khi đủ dẫn chứng và không thay điểm nhân viên.':'Chế độ đề xuất; chưa ghi vào lịch sử điểm.')));
+            if(result.total!=null)box.append(kv([
+                ['Lead có bình luận đã xử lý',result.total],['Chưa có kết quả',Math.max(result.total-seen,0)],
+                ['Điểm đề xuất',count('PROPOSED')],['Đã lưu điểm',count('APPLIED')],
+                ['Cần xác minh',count('REVIEW')],['Chờ thử lại / Lỗi',count('RETRY')+count('ERROR')+count('FAILED')],
+                ['Bình luận chờ xử lý',result.pending],['Bình luận chưa gắn lead',result.unlinked],['Bình luận lỗi',result.failed],
+                ['Lượt gọi model hôm nay (UTC)',result.callsToday+' / '+result.callLimit]
+            ]));
+            if(result.rows?.length)box.append(postLiveRows(result.rows,false));
+            if(result.next||after)box.append(el('div','row',
+                after?btn('Về trang đầu',()=>reload()):null,result.next?btn('Trang sau',()=>reload(result.next)):null));
+        }catch(e){
+            if(token===loadId && box.isConnected)box.replaceChildren(el('p','error','Không đọc được tiến độ AI: '+e.message));
+        }
+    };
+    // Render first, then make the read-only status call; it never starts or mutates a job.
+    setTimeout(()=>{if(token===loadId&&box.isConnected)void reload();},0);
+    return panel('AI phân tích sau LIVE',btn('Làm mới kết quả AI',()=>reload()),box);
+}
+
 async function leadIntelligenceScreen(id) {
     const token=++loadId;
     const path='/leads/'+id+'/intelligence';
     const data=await api(path);if(token!==loadId)return;
+    const ai=data.postLiveAIEnabled?await api('/leads/'+id+'/post-live-ai').catch(e=>({error:e.message})):null;
+    if(token!==loadId)return;
     const score=()=>formDialog('Chấm điểm theo dẫn chứng',[
         select('evidenceId','Bình luận',data.candidateEvidence.map(r=>[r.id,r.content]),data.candidateEvidence[0].id,false,true),
         select('intent','Ý định',[[0,'Không có nhu cầu'],[1,'Tham khảo'],[2,'Xác nhận nhu cầu'],[3,'Hỏi cho nhu cầu cá nhân'],[4,'Yêu cầu đăng ký hoặc tư vấn']],0,false,true),
@@ -553,6 +629,10 @@ async function leadIntelligenceScreen(id) {
             ['Tương tác gần',r=>r.score.recency],['Quyền tư vấn',r=>r.score.doNotContact?'Đã rút quyền':
                 r.score.phonePermission?'Đã cấp qua điện thoại':'Chưa xác nhận qua điện thoại'],
             ['Dẫn chứng',r=>'#'+r.evidenceId],['Phiên bản',r=>r.score.model]],data.history)),
+        ...(ai?[panel('AI phân tích sau LIVE',
+            ai.error?el('p','error','Không đọc được kết quả AI: '+ai.error):
+            ai.state==='needs_migration'?el('p','muted','SQLite chưa có bảng phân tích AI.'):
+            ai.rows?.length?postLiveRows(ai.rows,true):el('p','muted','Lead này chưa có kết quả AI sau LIVE.'))]:[]),
         panel('Hội thoại LIVE đã xác nhận',table([['Thời điểm',r=>date(r.occurredAt)],['Khách hàng',r=>r.customerComment],
             ['Người LIVE',r=>r.hostReply],['Dẫn chứng',r=>admin()&&data.matchingEnabled?btn('Mở phiên #'+r.liveSessionId,
                 ()=>matchLiveTurn(r.liveSessionId,r.replayId,r.transcriptId)):'#'+r.commentId]],data.conversation)),
@@ -660,14 +740,14 @@ async function sessionDetail(id,page=1) {
     show(panel('Phiên '+d.session.externalRoomId,el('div','row',btn('Danh sách phiên',()=>navigate('live')),btn('Làm mới',()=>sessionDetail(id,page)),
         btn('Lead trong phiên',async()=>{leadFilters={session:id};leadPage=1;await navigate('leads');}),
         d.replayEnabled?btn('Dữ liệu hậu kỳ',()=>sessionIntelligenceReport(id)):null,
-        d.replayEnabled&&me.leadScoringEnabled&&d.session.endedAt?btn('Phân tích toàn bộ phiên',()=>analyzeLiveSession(id)):null,
+        d.replayEnabled&&me.leadScoringEnabled&&d.session.endedAt?btn(d.postLiveAIEnabled?'Xem trước theo quy tắc':'Phân tích toàn bộ phiên',()=>analyzeLiveSession(id)):null,
         d.museEnabled&&d.session.endedAt?liveMuseControls(id):null),
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,
         table([['Thời điểm',r=>date(r.occurredAt)],['Khách',r=>r.leadId?btn(r.displayName||'Mở Lead',()=>openLeadCare(r.leadId)):r.displayName],
             ['Bình luận',r=>r.content],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
                 r.answered?'Đã trả lời':r.state==='Processed'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
-        morePages(page,d.rows,50,p=>sessionDetail(id,p))), ...[replay,jobs].filter(Boolean));
+        morePages(page,d.rows,50,p=>sessionDetail(id,p))), ...[d.postLiveAIEnabled?postLiveSessionPanel(id,token):null,replay,jobs].filter(Boolean));
     if(!d.session.endedAt || d.pending)refreshWhileViewing(token,()=>sessionDetail(id,page));
 }
 async function integrationScreen(token) {

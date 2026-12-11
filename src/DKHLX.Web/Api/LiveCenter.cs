@@ -26,6 +26,7 @@ internal static class LiveCenter
     }
     internal static void MapLiveCenter(this WebApplication app)
     {
+        app.MapPostLiveAssessmentViews();
         var admin=app.MapGroup("/api").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
@@ -257,7 +258,7 @@ internal static class LiveCenter
         admin.MapGet("/live/sessions/{id:int}",async(int id,int? page,AppDb db)=>{
             var s=await db.LiveSessions.FindAsync(id);if(s==null)return Results.NotFound();
             var q=db.LiveComments.Where(x=>x.LiveSessionId==id);
-            return Results.Ok(new {session=s,replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
+            return Results.Ok(new {session=s,postLiveAIEnabled=PostLiveAssessmentViews.Enabled(app.Configuration),replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
                 transcriptionEnabled=app.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"),
                 matchingEnabled=app.Configuration.GetValue<bool>("CONVERSATION_MATCHING_ENABLED"),
                 museEnabled=app.Configuration.GetValue<bool>("AI_TAGGING_ENABLED"),

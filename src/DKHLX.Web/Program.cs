@@ -64,6 +64,8 @@ if (builder.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"))
         sp.GetRequiredService<TranscriptionAvailability>(), dataDir));
 }
 builder.Services.AddHostedService<OfficeAutomation>();
+if (builder.Configuration.GetValue<bool>("PostLiveAI:Enabled") && builder.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED"))
+    builder.Services.AddHostedService<PostLiveAssessmentWorker>();
 if (builder.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED"))
     builder.Services.AddHostedService<LeadScoreRefresh>();
 builder.Services.AddHttpClient("customer-notices", client => client.Timeout=TimeSpan.FromSeconds(15))
