@@ -93,3 +93,37 @@ Chữ ký HMAC được mô tả tại [Euler](https://www.eulerstream.com/docs/
   `python3 tests/euler_live_autoconnect.py`. Mẫu tổng hợp kiểm tra start/stop,
   hai kênh, phòng sai, retry, Test, và không ngắt luồng bật thủ công. Không thay
   cho nghiệm thu phiên thật sau deploy.
+
+## Tự tạo và xóa Alert qua API từ màn Kênh TikTok
+
+Trên Coolify, thêm hai biến **Runtime**: `EulerAlerts__Manage=true` và
+`EulerAlerts__ApiKey` (API Key có quyền quản lý Alert). **Giữ nguyên**
+`EulerWebhook__Secret` để xác thực tín hiệu đến; hai khóa không thay thế nhau.
+Có thể đặt `EulerAlerts__AccountId` để khóa phạm vi một tài khoản. Callback mặc
+định là `https://managed.daotaolaixe.ggff.net/api/intake/euler/live`; nếu dùng
+host DKHLX khác thì phải cấu hình `EulerAlerts__WebhookUrl` bằng URL cố định đã
+được duyệt. Không dùng Quick Tunnel. Mặc định tính năng quản lý Alert tắt.
+Không cần PowerShell trên VPS và không đổi schema SQLite.
+
+- **Thêm kênh:** DKHLX lưu kênh rồi kiểm tra tài khoản/hạn mức, tìm Alert qua API,
+  tạo Alert API và Target nếu cần. Kênh mới vẫn tắt tự thu cho đến khi được
+  bật riêng. Nếu Euler lỗi, kênh vẫn nằm trong DKHLX và màn hình báo rõ chưa
+  đồng bộ. Chọn **Đồng bộ Alert** để kiểm tra lại, không thêm lại kênh.
+- **Kênh đang có:** dùng **Đồng bộ Alert**. Alert có sẵn trỏ đúng callback được
+  dùng lại, không nhận quyền sở hữu. Alert read-only hoặc trỏ chỗ khác không bị
+  tự sửa. Kiểm tra Dashboard/script cũ nếu cần dọn Alert thủ công.
+- **Xóa kết nối:** chỉ xóa Alert do bản DKHLX này tạo và xác minh không có Target
+  của hệ thống khác. Euler phải xác nhận Alert đã biến mất trước khi lưu trữ
+  kênh; lỗi xóa không làm mất kênh hoặc lịch sử. Alert có sẵn từ script/Dashboard
+  được giữ nguyên. Nếu kết quả tạo trước bị mất, DKHLX kiểm tra danh sách trước
+  và không gửi lại một lệnh tạo không biết kết quả.
+- Sao lưu `/data/euler-alerts.v1.json` cùng bộ backup server (ngoài tệp backup
+  SQLite). Chỉ chứa ID/trạng thái quản lý; không chứa API Key hoặc webhook
+  secret. Không chỉnh file này bằng tay khi app đang chạy.
+- Thử với **một kênh được phép** và còn suất. Đối chiếu **Đã đồng bộ** trong
+  DKHLX, mở phiên LIVE thử để xác minh biên nhận, rồi thử xóa trên kênh thử.
+  Không tự nâng gói. [API Alert](https://www.eulerstream.com/docs/api/tiktok-live-alerts)
+  · [API Target](https://www.eulerstream.com/docs/api/tiktok-live-alert-targets).
+
+`python3 tests/euler_managed_alerts.py` chạy qua API Euler giả lập trên loopback;
+không tạo, xóa hoặc truy cập Alert thật.

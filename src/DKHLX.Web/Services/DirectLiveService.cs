@@ -267,6 +267,7 @@ internal sealed class DirectLiveService(
         };
 
         psi.Environment.Remove("EulerWebhook__Secret");
+        psi.Environment.Remove("EulerAlerts__ApiKey");
         Process proc;
         try
         {

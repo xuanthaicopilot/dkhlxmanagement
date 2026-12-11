@@ -43,6 +43,15 @@ if (args.Length > 0 && args[0] == "upgrade-staging")
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 15 }.ToString();
 builder.Services.AddSingleton<DirectLiveService>();
 builder.Services.AddSingleton<EulerLiveLifecycle>();
+builder.Services.AddSingleton(sp=>new EulerManagedAlerts(dataDir,sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<ILogger<EulerManagedAlerts>>()));
+builder.Services.AddHttpClient("euler-alert-manager", c=>{
+    var testBase=builder.Environment.IsDevelopment()?builder.Configuration["EulerAlerts:TestBaseUrl"]:null;
+    c.BaseAddress=Uri.TryCreate(testBase,UriKind.Absolute,out var local) && local.Scheme=="http" &&
+        local.Host=="127.0.0.1" && local.UserInfo.Length==0 ? local : new Uri("https://api.eulerstream.com/");
+    c.Timeout=TimeSpan.FromSeconds(10);
+}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false})
+  .RedactLoggedHeaders(["X-Api-Key"]);
 builder.Services.AddSingleton(sp => new EulerChannelPolicy(dataDir, sp.GetRequiredService<ILogger<EulerChannelPolicy>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DirectLiveService>());
 builder.Services.AddHostedService<LiveWorker>();

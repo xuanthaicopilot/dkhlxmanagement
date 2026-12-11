@@ -61,7 +61,13 @@ function morePages(page,rows,size,reload) {
 function copyText(text) { return navigator.clipboard.writeText(text).then(()=>notice('Đã sao chép.')); }
 function channelForm() {
     formDialog('Thêm kênh TikTok',[f('channelExternalId','ID kênh ổn định','text','',{required:true}),f('username','Username','text','',{required:true}),
-        f('displayName','Tên hiển thị','text','',{required:true})],async v=>{await api('/live/channels','POST',v);await navigate('live');});
+        f('displayName','Tên hiển thị','text','',{required:true})],async v=>{
+            const result=await api('/live/channels','POST',v);
+            await navigate('live');
+            if(result?.eulerAlert)notice(result.eulerAlert.ready?result.eulerAlert.message:
+                'Đã lưu kênh. Chưa đồng bộ Euler: '+result.eulerAlert.message,!result.eulerAlert.ready);
+            else notice('Đã lưu kênh.');
+        },'',{quiet:true});
 }
 function editChannelForm(channel) {
     formDialog('Sửa kênh TikTok',[
@@ -219,12 +225,19 @@ async function liveScreen(token) {
 
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             info.mode!=='Disabled' && channels.some(x=>x.enabled)?btn('Nhập tệp JSON',()=>importFile(channels)):null),
-            info.eulerAutoEnabled?el('p','muted small','Kênh mới mặc định tắt tự kết nối. Mỗi kênh cần có Alert của riêng nó trên Euler, dùng chung URL webhook.'):null,
+            info.eulerAutoEnabled?el('p','muted small',info.eulerAlertManage?
+                'DKHLX tạo Alert khi thêm kênh. Tự kết nối vẫn mặc định tắt; chỉ bật sau khi Alert đồng bộ.':
+                'Kênh mới mặc định tắt tự kết nối. Mỗi kênh cần có Alert của riêng nó trên Euler, dùng chung URL webhook.'):null,
             table([['Kênh',c=>c.displayName],['Username',c=>c.username],['Nhận gần nhất',c=>date(c.lastReceivedAt)],
                 ['Trạng thái LIVE',c=>liveBadge(channelState(c))],
                 ['Tự kết nối',c=>!c.eulerPolicyAvailable?'Cấu hình không đọc được':
                     c.eulerAuto?(!info.eulerAutoEnabled?'Đã chọn · máy chủ đang tắt':c.enabled?'Đã bật':'Tạm dừng tiếp nhận'):'Đang tắt'],
+                ...(info.eulerAlertManage?[['Alert Euler',c=>c.eulerAlert?.message||'Chưa đồng bộ']]:[]),
                 ['Tiếp nhận',c=>el('div','row',
+                    info.eulerAlertManage && !c.eulerAlert?.ready?btn('Đồng bộ Alert',async()=>{
+                        const result=await api('/live/channels/'+c.id+'/euler-alert','POST',{});
+                        await navigate('live');notice(result.message,!result.ready);
+                    }):null,
                     btn('Sửa kênh',()=>editChannelForm(c)),
                     c.eulerPolicyAvailable && (c.eulerAuto || (info.eulerAutoEnabled && c.enabled))?
                         btn(c.eulerAuto?'Tắt tự kết nối':'Bật tự kết nối',async()=>{
@@ -240,7 +253,8 @@ async function liveScreen(token) {
                             : btn('Kết nối',async()=>{await api('/live/connect','POST',{uniqueId:c.username});localStorage.setItem(key,c.username);await liveScreen(token);}))
                         : null,
                     btn('Xóa kết nối',async()=>{
-                        if(!confirm('Xóa kết nối @'+c.username+'? Kênh sẽ ngừng nhận sự kiện và các phiên cũ vẫn xem được.'))return;
+                        const effect=c.eulerAlert?.owned?' Alert do DKHLX tạo cũng sẽ bị xóa khỏi Euler.':' Alert không do DKHLX tạo sẽ giữ nguyên.';
+                        if(!confirm('Xóa kết nối @'+c.username+'? Các phiên cũ vẫn xem được.'+effect))return;
                         await api('/live/channels/'+c.id,'DELETE');
                         const stored=localStorage.getItem(key)?.trim().toLowerCase();
                         if(stored===c.username.toLowerCase() || stored===channelState(c)?.uniqueId || stored===c.channelExternalId.toLowerCase())localStorage.removeItem(key);
