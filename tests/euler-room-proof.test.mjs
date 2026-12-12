@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyRoomStatus } from '../live-worker/index.mjs';
+import { checkTikTokRoomRedirect, verifyRoomStatus } from '../live-worker/index.mjs';
 
 const handle = 'synthetic.channel', id = '7999000111198';
 const response = (status, owner = { display_id: handle }, room = id, code = 0) =>
@@ -21,4 +21,13 @@ test('a missing response or invalid input cannot verify a room', async () => {
   assert.equal(await verifyRoomStatus(handle, '00000', async () => { called = true; }), 'unknown');
   assert.equal(called, false);
   assert.equal(await verifyRoomStatus(handle, id, async () => { throw Error('timeout'); }), 'unknown');
+});
+
+
+test('one redirect may stay on the verified TikTok HTTPS host only', () => {
+  const check = value => checkTikTokRoomRedirect({ url: new URL(value) });
+  assert.doesNotThrow(() => check('https://webcast.tiktok.com/webcast/room/info/'));
+  for (const value of ['http://webcast.tiktok.com/', 'https://webcast.tiktok.com:444/',
+    'https://webcast.tiktok.com.example/', 'https://tiktok.com/',
+    'https://user@webcast.tiktok.com/']) assert.throws(() => check(value));
 });

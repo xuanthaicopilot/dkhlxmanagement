@@ -152,10 +152,20 @@ export async function verifyRoomStatus(uniqueId, roomId, readRoom) {
   }
 }
 
+export function checkTikTokRoomRedirect({ url }) {
+  if (url?.protocol !== 'https:' || url.hostname !== 'webcast.tiktok.com' ||
+      (url.port && url.port !== '443') || url.username || url.password) {
+    throw new Error('Unexpected TikTok room redirect');
+  }
+}
+
 async function readTikTokRoom(uniqueId, roomId) {
   const { TikTokLiveConnection } = await import('tiktok-live-connector');
   const c = new TikTokLiveConnection(uniqueId, {
-    webClientOptions: { timeout: { request: 4500 }, retry: { limit: 0 }, followRedirect: false }
+    webClientOptions: {
+      timeout: { request: 4500 }, retry: { limit: 0 }, maxRedirects: 1,
+      hooks: { beforeRedirect: [checkTikTokRoomRedirect] }
+    }
   });
   // The library can emit a Node error event as well as reject the promise.
   c.on('error', () => {});
