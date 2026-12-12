@@ -88,3 +88,62 @@ test('createWorker auto-reconnects on disconnect and stops when disconnected exp
   assert.ok(disconnectCalls >= 1);
   assert.equal(emitted.at(-2)?.status, 'idle');
 });
+
+test('Euler wrong room ignores early comments and never retries', async () => {
+  let calls=0, closes=0;
+  const seen=[];
+  const worker=createWorker({emit:x=>seen.push(x),errorRetryDelayMs:10,reconnectDelayMs:10,
+    connectFactory:async (_u,h)=>{
+      calls++; h.onChat({comment:'before check',user:{idStr:'400'}});
+      return {roomId:'999999',disconnect:async()=>{closes++;h.onDisconnected();}};
+    }});
+  await worker.handleCommand({cmd:'connect',uniqueId:'kenh_test',expectedRoom:'123456',connectionId:'test-id'});
+  await delay(45);
+  assert.equal(calls,1);
+  assert.equal(closes,1);
+  assert.equal(seen.filter(x=>x.t==='event').length,0);
+  assert.equal(seen.at(-1).status,'error');
+  await worker.stopAll();
+});
+
+test('Euler stop cancels an in-flight handshake, ignores wrong room, and closes eventual socket', async () => {
+  const seen=[];
+  let resolveConnect, closeCount=0;
+  const handshake=new Promise(resolve=>{resolveConnect=resolve;});
+  const worker=createWorker({emit:x=>seen.push(x),connectFactory:async()=>handshake});
+  const pending=worker.handleCommand({cmd:'connect',uniqueId:'kenh_test',expectedRoom:'123456',connectionId:'handshake'});
+  await delay(5);
+  await worker.handleCommand({cmd:'disconnect',uniqueId:'kenh_test',endRoom:'123457',connectionId:'handshake'});
+  assert.equal(seen.filter(x=>x.t==='end').length,0);
+  await worker.handleCommand({cmd:'disconnect',uniqueId:'kenh_test',endRoom:'123456',connectionId:'handshake',endedAt:'fixture'});
+  resolveConnect({roomId:'123456',disconnect:async()=>{closeCount++;}});
+  await pending;
+  assert.equal(closeCount,1);
+  assert.equal(seen.filter(x=>x.t==='end').length,1);
+  assert.ok(!seen.some(x=>x.status==='connected'));
+});
+
+test('Euler retries are bounded and natural stream end stops both manual and Euler reconnect', async () => {
+  const seen=[];
+  let calls=0, handlers;
+  const worker=createWorker({emit:x=>seen.push(x),errorRetryDelayMs:12,reconnectDelayMs:12,
+    connectFactory:async (_u,h)=>{
+      calls++;handlers=h;
+      if(calls<=3)throw Error('outage');
+      return {roomId:'123456',disconnect:async()=>h.onDisconnected()};
+    }});
+  await worker.handleCommand({cmd:'connect',uniqueId:'kenh_test',expectedRoom:'123456',connectionId:'retry'});
+  await delay(80);
+  assert.equal(calls,3);
+  for (const expectedRoom of ['123456','']) {
+    await worker.handleCommand({cmd:'connect',uniqueId:'kenh_test',expectedRoom,connectionId:expectedRoom});
+    handlers.onStreamEnd();
+    handlers.onDisconnected();
+    handlers.onStreamEnd();
+    await delay(50);
+  }
+  assert.equal(calls,5);
+  assert.equal(seen.filter(x=>x.t==='end').length,2);
+  assert.equal(seen.at(-1).status,'idle');
+  await worker.stopAll();
+});

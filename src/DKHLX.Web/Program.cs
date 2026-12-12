@@ -42,6 +42,17 @@ if (args.Length > 0 && args[0] == "upgrade-staging")
 }
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 15 }.ToString();
 builder.Services.AddSingleton<DirectLiveService>();
+builder.Services.AddSingleton<EulerLiveLifecycle>();
+builder.Services.AddSingleton(sp=>new EulerManagedAlerts(dataDir,sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<ILogger<EulerManagedAlerts>>()));
+builder.Services.AddHttpClient("euler-alert-manager", c=>{
+    var testBase=builder.Environment.IsDevelopment()?builder.Configuration["EulerAlerts:TestBaseUrl"]:null;
+    c.BaseAddress=Uri.TryCreate(testBase,UriKind.Absolute,out var local) && local.Scheme=="http" &&
+        local.Host=="127.0.0.1" && local.UserInfo.Length==0 ? local : new Uri("https://api.eulerstream.com/");
+    c.Timeout=TimeSpan.FromSeconds(10);
+}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false})
+  .RedactLoggedHeaders(["X-Api-Key"]);
+builder.Services.AddSingleton(sp => new EulerChannelPolicy(dataDir, sp.GetRequiredService<ILogger<EulerChannelPolicy>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DirectLiveService>());
 builder.Services.AddHostedService<LiveWorker>();
 if (builder.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"))
@@ -53,6 +64,8 @@ if (builder.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"))
         sp.GetRequiredService<TranscriptionAvailability>(), dataDir));
 }
 builder.Services.AddHostedService<OfficeAutomation>();
+if (builder.Configuration.GetValue<bool>("PostLiveAI:Enabled") && builder.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED"))
+    builder.Services.AddHostedService<PostLiveAssessmentWorker>();
 if (builder.Configuration.GetValue<bool>("LEAD_SCORING_ENABLED"))
     builder.Services.AddHostedService<LeadScoreRefresh>();
 builder.Services.AddHttpClient("customer-notices", client => client.Timeout=TimeSpan.FromSeconds(15))
@@ -91,6 +104,7 @@ builder.Services.AddRateLimiter(o => {
     o.AddPolicy("live-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("live-replay-upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("euler-receipt", _ => RateLimitPartition.GetFixedWindowLimiter("euler-receipt", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpClient<CalendarPublisher>(client => client.Timeout = TimeSpan.FromSeconds(20));
@@ -137,7 +151,7 @@ app.MapRazorPages();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();
-app.MapLiveIntake(); app.MapLiveCenter(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
+app.MapLiveIntake(); app.MapLiveCenter(); app.MapEulerLiveReceipt(); app.MapCare(); app.MapCareCopilot(); app.MapLegalKnowledgeApi(); app.MapLeadViews();
 app.MapLiveReplay(dataDir);
 app.MapLiveTranscription();
 app.MapLiveConversationMatching();

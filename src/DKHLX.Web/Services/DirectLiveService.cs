@@ -18,7 +18,9 @@ internal sealed record DirectChannelState(
     string Status,
     string RoomId,
     string Error,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string EulerRoom = "",
+    string ConnectionId = "");
 
 internal sealed class DirectLiveService(
     IServiceScopeFactory scopes,
@@ -28,6 +30,7 @@ internal sealed class DirectLiveService(
 {
     private readonly ConcurrentDictionary<string, DirectChannelState> _states = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<string> _logs = new();
+    private readonly SemaphoreSlim _controlLock = new(1, 1);
     private readonly SemaphoreSlim _procLock = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private Process? _process;
@@ -62,6 +65,7 @@ internal sealed class DirectLiveService(
         _procLock.Dispose();
     }
 
+    internal bool IsCollectingChannel(int channelId) => _states.Values.Any(s=>s.ChannelId==channelId && s.Status!="idle");
     internal bool IsCollecting(int channelId,string room) => _states.Values.Any(s=>s.ChannelId==channelId
         && (s.RoomId==room || s.RoomId.Length==0) && s.Status is "connecting" or "connected" or "disconnected");
     private static Task<bool> ManuallyClosed(AppDb db, int sessionId, CancellationToken ct) =>
@@ -93,15 +97,59 @@ internal sealed class DirectLiveService(
 
     internal async Task<DirectChannelState> ConnectAsync(int channelId, string rawUniqueId, CancellationToken ct = default)
     {
+        await _controlLock.WaitAsync(ct);
+        try { return await ConnectCoreAsync(channelId, rawUniqueId, "", ct); }
+        finally { _controlLock.Release(); }
+    }
+
+    internal async Task<bool> ConnectFromEulerAsync(int channelId, string uniqueId, string room, CancellationToken ct)
+    {
+        await _controlLock.WaitAsync(ct);
+        try
+        {
+            if (_states.Values.Any(x=>x.ChannelId==channelId &&
+                (x.Status is "connecting" or "connected" or "disconnected" ||
+                 (x.Status=="error" && x.EulerRoom==room)))) return false;
+            // Recheck the persisted channel before creating a worker. No upsert here.
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+            if (!await db.LiveChannels.AsNoTracking().AnyAsync(x=>x.Id==channelId && x.Enabled &&
+                x.ArchivedAt==null && x.Username.ToLower()==uniqueId, ct)) return false;
+            await ConnectCoreAsync(channelId, uniqueId, room, ct);
+            return true;
+        }
+        finally { _controlLock.Release(); }
+    }
+
+    internal async Task<bool> EndFromEulerAsync(int channelId, string uniqueId, string room, DateTime endedAt, CancellationToken ct)
+    {
+        await _controlLock.WaitAsync(ct);
+        try
+        {
+            if (!_states.TryGetValue(uniqueId, out var state) || state.ChannelId!=channelId ||
+                state.EulerRoom!=room || state.Status=="idle") return false;
+            _states[uniqueId] = state with { Status="idle", Error="", UpdatedAt=DateTime.UtcNow };
+            if (_process is { HasExited: false })
+                await SendCommandAsync(new { cmd="disconnect", uniqueId, endRoom=room, endedAt, connectionId=state.ConnectionId }, ct);
+            AppendLog($"Euler báo kết thúc LIVE @{uniqueId}.");
+        }
+        finally { _controlLock.Release(); }
+        await EndSessionAsync(uniqueId, room, endedAt, ct, channelId);
+        return true;
+    }
+
+    private async Task<DirectChannelState> ConnectCoreAsync(int channelId, string rawUniqueId, string expectedRoom, CancellationToken ct)
+    {
         Need(LiveIntake.Open(cfg, env), "Chức năng thu thập TikTok LIVE đang tắt.");
         var uniqueId = NormalizeHandle(rawUniqueId);
-        var state = new DirectChannelState(channelId, uniqueId, "connecting", "", "", DateTime.UtcNow);
+        var state = new DirectChannelState(channelId, uniqueId, "connecting", "", "", DateTime.UtcNow, expectedRoom,
+            expectedRoom.Length==0 ? "" : Guid.NewGuid().ToString("N"));
         _states[uniqueId] = state;
         AppendLog($"Đang kết nối @{uniqueId}...");
 
         try
         {
-            await SendCommandAsync(new { cmd = "connect", uniqueId }, ct);
+            await SendCommandAsync(new { cmd = "connect", uniqueId, expectedRoom, connectionId=state.ConnectionId }, ct);
             return _states.GetValueOrDefault(uniqueId, state);
         }
         catch (Exception ex)
@@ -113,7 +161,25 @@ internal sealed class DirectLiveService(
         }
     }
 
+    internal async Task StopAutomaticChannelAsync(int channelId, string handle, CancellationToken ct)
+    {
+        await _controlLock.WaitAsync(ct);
+        try
+        {
+            if (_states.TryGetValue(handle, out var state) && state.ChannelId==channelId && state.EulerRoom.Length>0 &&
+                state.Status!="idle") await DisconnectCoreAsync(handle,ct);
+        }
+        finally { _controlLock.Release(); }
+    }
+
     internal async Task DisconnectAsync(string? rawUniqueId = null, CancellationToken ct = default)
+    {
+        await _controlLock.WaitAsync(ct);
+        try { await DisconnectCoreAsync(rawUniqueId, ct); }
+        finally { _controlLock.Release(); }
+    }
+
+    private async Task DisconnectCoreAsync(string? rawUniqueId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(rawUniqueId))
         {
@@ -200,6 +266,8 @@ internal sealed class DirectLiveService(
             StandardErrorEncoding = Encoding.UTF8
         };
 
+        psi.Environment.Remove("EulerWebhook__Secret");
+        psi.Environment.Remove("EulerAlerts__ApiKey");
         Process proc;
         try
         {
@@ -338,6 +406,7 @@ internal sealed class DirectLiveService(
         var msgType = typeEl.GetString() ?? "";
         var uniqueId = root.TryGetProperty("uniqueId", out var uEl) ? (uEl.GetString() ?? "").Trim().ToLowerInvariant() : "";
 
+        var connectionId = root.TryGetProperty("connectionId", out var cid) ? (cid.GetString() ?? "") : "";
         switch (msgType)
         {
             case "log":
@@ -351,8 +420,9 @@ internal sealed class DirectLiveService(
                 var status = root.TryGetProperty("status", out var sEl) ? (sEl.GetString() ?? "idle") : "idle";
                 var roomId = root.TryGetProperty("roomId", out var rEl) ? (rEl.GetString() ?? "") : "";
                 var error = root.TryGetProperty("error", out var eEl) ? (eEl.GetString() ?? "") : "";
-                if (!_states.TryGetValue(uniqueId, out var cur)) return;
+                if (!_states.TryGetValue(uniqueId, out var cur) || cur.ConnectionId != connectionId) return;
                 if (cur.Status == "idle" && status != "idle") return;
+                if (cur.EulerRoom.Length>0 && status=="connected" && roomId!=cur.EulerRoom) return;
                 var next = cur with
                 {
                     Status = status,
@@ -365,15 +435,15 @@ internal sealed class DirectLiveService(
                 if (status == "connected" && !string.IsNullOrWhiteSpace(next.RoomId))
                 {
                     DateTime? startTime = ParseOptionalStartTime(root);
-                    await EnsureSessionAsync(next.ChannelId, uniqueId, next.RoomId, startTime, ct);
+                    await EnsureSessionAsync(next.ChannelId, uniqueId, next.RoomId, startTime, ct, connectionId);
                 }
                 break;
             }
             case "event":
             {
-                if (_states.TryGetValue(uniqueId, out var state) && state.Status != "idle" &&
+                if (_states.TryGetValue(uniqueId, out var state) && state.Status != "idle" && state.ConnectionId==connectionId &&
                     root.TryGetProperty("kind", out var kind) && kind.GetString() == "Comment")
-                    await IngestEventAsync(root, uniqueId, ct);
+                    await IngestEventAsync(root, uniqueId, ct, connectionId);
                 break;
             }
             case "end":
@@ -382,7 +452,9 @@ internal sealed class DirectLiveService(
                 var endedAt = root.TryGetProperty("endedAt", out var eEl) && DateTime.TryParse(eEl.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dt)
                     ? dt
                     : DateTime.UtcNow;
-                await EndSessionAsync(uniqueId, roomId, endedAt, ct);
+                if (!_states.TryGetValue(uniqueId, out var current) || current.ConnectionId!=connectionId ||
+                    (current.EulerRoom.Length>0 && current.EulerRoom!=roomId)) return;
+                await EndSessionAsync(uniqueId, roomId, endedAt, ct, current.ChannelId);
                 break;
             }
         }
@@ -405,12 +477,13 @@ internal sealed class DirectLiveService(
         catch { return null; }
     }
 
-    private async Task EnsureSessionAsync(int channelId, string uniqueId, string roomId, DateTime? startTime, CancellationToken ct)
+    private async Task EnsureSessionAsync(int channelId, string uniqueId, string roomId, DateTime? startTime, CancellationToken ct, string connectionId)
     {
         if (!LiveIntake.Open(cfg, env)) return;
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (connectionId.Length>0 && !CurrentEulerConnection(uniqueId, roomId, connectionId)) return;
         var channel = await ResolveChannelAsync(db, channelId, uniqueId, ct);
         if (channel == null || !channel.Enabled) return;
 
@@ -429,7 +502,11 @@ internal sealed class DirectLiveService(
         await tx.CommitAsync(ct);
     }
 
-    private async Task IngestEventAsync(JsonElement root, string uniqueId, CancellationToken ct)
+    private bool CurrentEulerConnection(string uniqueId, string roomId, string connectionId) =>
+        _states.TryGetValue(uniqueId, out var state) && state.Status!="idle" &&
+        state.ConnectionId==connectionId && state.EulerRoom==roomId;
+
+    private async Task IngestEventAsync(JsonElement root, string uniqueId, CancellationToken ct, string connectionId)
     {
         if (!LiveIntake.Open(cfg, env)) return;
         var roomId = root.TryGetProperty("roomId", out var rEl) ? (rEl.GetString() ?? "").Trim() : "";
@@ -441,6 +518,7 @@ internal sealed class DirectLiveService(
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        if (connectionId.Length>0 && !CurrentEulerConnection(uniqueId, roomId, connectionId)) return;
         var channel = await ResolveChannelAsync(db, curChannelId, uniqueId, ct);
         if (channel == null || !channel.Enabled) return;
 
@@ -479,6 +557,7 @@ internal sealed class DirectLiveService(
         if (occurredAt > DateTime.UtcNow) occurredAt = DateTime.UtcNow;
         if (occurredAt < session.StartedAt) occurredAt = session.StartedAt;
         if (session.EndedAt != null && occurredAt > session.EndedAt) {
+            if (connectionId.Length>0) return;
             if (await ManuallyClosed(db, session.Id, ct)) return;
             session.EndedAt = null;
         }
@@ -499,10 +578,9 @@ internal sealed class DirectLiveService(
         await tx.CommitAsync(ct);
     }
 
-    private async Task EndSessionAsync(string uniqueId, string roomId, DateTime endedAt, CancellationToken ct)
+    private async Task EndSessionAsync(string uniqueId, string roomId, DateTime endedAt, CancellationToken ct, int curChannelId)
     {
         if (!LiveIntake.Open(cfg, env) || string.IsNullOrWhiteSpace(roomId)) return;
-        var curChannelId = _states.TryGetValue(uniqueId, out var cur) ? cur.ChannelId : 0;
 
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -511,7 +589,7 @@ internal sealed class DirectLiveService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var session = await db.LiveSessions.SingleOrDefaultAsync(s => s.LiveChannelId == channel.Id && s.ExternalRoomId == roomId, ct);
-        if (session == null || (session.EndedAt != null && await ManuallyClosed(db,session.Id,ct))) return;
+        if (session == null || session.EndedAt != null) return;
 
         var maxEvent = await db.LiveComments
             .Where(x => x.LiveSessionId == session.Id)

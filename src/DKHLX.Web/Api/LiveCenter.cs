@@ -11,6 +11,7 @@ namespace DKHLX.Web.Api;
 internal record IdentityBinding(int ContactId,int ChannelId,string ExternalUserId,string Evidence);
 internal record ChannelInput(string ChannelExternalId,string Username,string DisplayName);
 internal record SwitchInput(bool Enabled);
+internal record ChannelEditInput(string Username,string DisplayName);
 internal record ClientInput(int ChannelId,string Name,string[] Scopes,int Days);
 internal record DirectConnectInput(string UniqueId);
 internal record DirectDisconnectInput(string? UniqueId);
@@ -25,10 +26,14 @@ internal static class LiveCenter
     }
     internal static void MapLiveCenter(this WebApplication app)
     {
+        app.MapPostLiveAssessmentViews();
         var admin=app.MapGroup("/api").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
             mode=LiveIntake.Sandbox(app.Configuration,app.Environment)?"Sandbox":LiveIntake.Open(app.Configuration,app.Environment)?"ApprovedImport":"Disabled",
+            eulerReceiptEnabled=EulerLiveReceipt.Enabled(app.Configuration),
+            eulerAlertManage=app.Configuration.GetValue<bool>("EulerAlerts:Manage"),
+            eulerAutoEnabled=EulerLiveReceipt.Enabled(app.Configuration) && app.Configuration.GetValue<bool>("EulerWebhook:AutoConnect"),
             sendingEnabled=false, pending=await db.LiveComments.CountAsync(x=>x.State=="Pending"),
             failed=await db.LiveComments.CountAsync(x=>x.State=="DeadLetter"),
             clients=await db.IntegrationClients.Where(x=>db.LiveChannels.Any(c=>c.Id==x.LiveChannelId && c.ArchivedAt==null)).OrderByDescending(x=>x.CreatedAt).Take(100).Select(x=>new {x.Id,x.Name,x.LiveChannelId,x.Scopes,x.Enabled,x.CreatedAt,x.LastUsedAt,x.ExpiresAt}).ToListAsync() }));
@@ -61,52 +66,142 @@ internal static class LiveCenter
             db.SocialIdentities.Add(identity);Audit(db,UserId(u),"VerifyLiveIdentity","Contact",input.ContactId);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{identity.Id});
         });
-        admin.MapGet("/live/channels",async(AppDb db)=>await db.LiveChannels.Where(x=>x.ArchivedAt==null)
-            .OrderBy(x=>x.Id).Select(x=>new {x.Id,x.DisplayName,x.Username,x.ChannelExternalId,x.Enabled,x.LastReceivedAt}).ToListAsync());
-        admin.MapPost("/live/channels",async(ChannelInput input,AppDb db,ClaimsPrincipal user)=>{
+        admin.MapGet("/live/channels",async(AppDb db,EulerChannelPolicy policy,EulerManagedAlerts alerts)=>{
+            var rows=await db.LiveChannels.AsNoTracking().Where(x=>x.ArchivedAt==null).OrderBy(x=>x.Id)
+                .Select(x=>new {x.Id,x.DisplayName,x.Username,x.ChannelExternalId,x.Enabled,x.LastReceivedAt}).ToListAsync();
+            return rows.Select(x=>new {x.Id,x.DisplayName,x.Username,x.ChannelExternalId,x.Enabled,x.LastReceivedAt,
+                eulerAuto=policy.Has(x.Id,x.Username),eulerPolicyAvailable=policy.Available,eulerAlert=alerts.Status(x.Id)});
+        });
+        admin.MapPost("/live/channels",async(ChannelInput input,AppDb db,ClaimsPrincipal user,EulerChannelPolicy policy,
+            EulerLiveLifecycle lifecycle,EulerManagedAlerts alerts,CancellationToken ct)=>await alerts.ChangeAsync(async()=>{
             var externalId=Required(input.ChannelExternalId,160);
+            var username=DirectLiveService.NormalizeHandle(input.Username);
+            var savedId=0;
+            var local=await lifecycle.AdminChangeAsync(async()=>{
             await using var tx=await db.Database.BeginTransactionAsync();
             var channel=await db.LiveChannels.SingleOrDefaultAsync(x=>x.ChannelExternalId==externalId);
             if(channel!=null && channel.ArchivedAt==null)return Results.Conflict();
+            var currentId=channel?.Id??0;
+            if(await db.LiveChannels.AnyAsync(x=>x.ArchivedAt==null && x.Username.ToLower()==username && x.Id!=currentId,ct))return Results.Conflict(new {error="Username TikTok đã có trong danh sách."});
             var action=channel==null?"Create":"Restore";
             if(channel==null){
                 channel=new LiveChannel {ChannelExternalId=externalId};
                 db.LiveChannels.Add(channel);
             }
-            channel.Username=Required(input.Username,100);
+            if(channel.Id!=0){
+                if(alerts.HasEntry(channel.Id))return Results.Conflict(new {error="Kênh cũ vẫn có sổ Alert Euler cần kiểm tra."});
+                if(!string.Equals(channel.Username,username,StringComparison.OrdinalIgnoreCase) &&
+                    await db.LiveSessions.AnyAsync(x=>x.LiveChannelId==channel.Id,ct))
+                    return Results.Conflict(new {error="Dùng ID kênh mới nếu đổi sang tài khoản khác; lịch sử cũ được giữ nguyên."});
+                policy.Set(channel.Id,null);
+            }
+            channel.Username=username;
             channel.DisplayName=Required(input.DisplayName,160);
             channel.ArchivedAt=null;
             Audit(db,UserId(user),action,"LiveChannel",externalId);
-            await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new {channel.Id});
-        });
-        admin.MapPut("/live/channels/{id:int}",async(int id,SwitchInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
+            await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+            savedId=channel.Id;
+            return Results.Ok(new {channel.Id});
+            },ct);
+            if(savedId==0 || !alerts.Enabled)return local;
+            var result=await alerts.EnsureAsync(savedId,username,ct);
+            return Results.Ok(new {id=savedId,eulerAlert=result});
+        },ct));
+
+        admin.MapPost("/live/channels/{id:int}/euler-alert",async(int id,AppDb db,EulerManagedAlerts alerts,CancellationToken ct)
+            =>await alerts.ChangeAsync(async()=>{
+            var channel=await db.LiveChannels.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id && x.ArchivedAt==null,ct);
+            if(channel is null)return Results.NotFound();
+            return alerts.Enabled?Results.Ok(await alerts.EnsureAsync(id,channel.Username,ct)):
+                Results.Conflict(new {error="Quản lý Alert qua DKHLX đang tắt."});
+        },ct));
+
+        admin.MapPut("/live/channels/{id:int}/details",async(int id,ChannelEditInput input,AppDb db,
+            EulerChannelPolicy policy,EulerLiveLifecycle lifecycle,DirectLiveService direct,EulerManagedAlerts alerts,ClaimsPrincipal user,CancellationToken ct)
+            =>await alerts.ChangeAsync(()=>lifecycle.AdminChangeAsync(async()=>{
+            var row=await db.LiveChannels.SingleOrDefaultAsync(x=>x.Id==id && x.ArchivedAt==null,ct);
+            if(row is null)return Results.NotFound();
+            var handle=DirectLiveService.NormalizeHandle(input.Username);
+            if(!string.Equals(row.Username,handle,StringComparison.OrdinalIgnoreCase)){
+                if(alerts.HasEntry(id))return Results.Conflict(new {error="Kênh đã gắn Alert Euler. Dùng kênh mới nếu đổi tài khoản; tên hiển thị vẫn sửa được."});
+                if(direct.IsCollectingChannel(id) || await db.LiveSessions.AnyAsync(x=>x.LiveChannelId==id,ct) ||
+                    await db.IntegrationClients.AnyAsync(x=>x.LiveChannelId==id && x.Enabled,ct) ||
+                    await db.SocialIdentities.AnyAsync(x=>x.IdScope=="channel/"+id,ct))
+                    return Results.Conflict(new {error="Kênh đã có kết nối, lịch sử hoặc liên kết khách. Chỉ sửa tên hiển thị; muốn dùng tài khoản khác hãy thêm kênh mới."});
+                if(await db.LiveChannels.AnyAsync(x=>x.Id!=id && x.ArchivedAt==null &&
+                    (x.Username.ToLower()==handle || x.ChannelExternalId.ToLower()==handle),ct))
+                    return Results.Conflict(new {error="Username TikTok đã có trong danh sách."});
+                policy.Set(id,null);
+                row.Username=handle;
+            }
+            row.DisplayName=Required(input.DisplayName,160);
+            Audit(db,UserId(user),"EditLiveChannel","LiveChannel",id);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok();
+        },ct),ct));
+
+        admin.MapPut("/live/channels/{id:int}/euler",async(int id,SwitchInput input,AppDb db,EulerChannelPolicy policy,
+            EulerLiveLifecycle lifecycle,DirectLiveService direct,EulerManagedAlerts alerts,ClaimsPrincipal user,CancellationToken ct)
+            =>await lifecycle.AdminChangeAsync(async()=>{
+            var row=await db.LiveChannels.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id && x.ArchivedAt==null,ct);
+            if(row is null)return Results.NotFound();
+            if (input.Enabled)
+            {
+                Need(EulerLiveReceipt.Enabled(app.Configuration) && app.Configuration.GetValue<bool>("EulerWebhook:AutoConnect"),
+                    "Bộ tự kết nối Euler chưa được bật trên máy chủ.");
+                Need(row.Enabled,"Hãy bật Cho phép nhận cho kênh trước.");
+                Need(!alerts.Enabled || alerts.Status(id).Ready,"Hãy đồng bộ Alert Euler cho kênh trước.");
+                Need(EulerLiveLifecycle.ValidHandle(row.Username),"Username TikTok của kênh chưa hợp lệ.");
+                if(await db.LiveChannels.AnyAsync(x=>x.Id!=id && x.ArchivedAt==null && x.Enabled &&
+                    x.Username.ToLower()==row.Username.ToLower(),ct))
+                    return Results.Conflict(new {error="Có hai kênh trùng username. Hãy xử lý trước."});
+            }
+            policy.Set(id,input.Enabled?row.Username:null);
+            if(!input.Enabled)await direct.StopAutomaticChannelAsync(id,row.Username,ct);
+            Audit(db,UserId(user),input.Enabled?"EnableEulerAuto":"DisableEulerAuto","LiveChannel",id);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok();
+        },ct));
+
+        admin.MapPut("/live/channels/{id:int}",async(int id,SwitchInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user,
+            EulerLiveLifecycle lifecycle,CancellationToken ct)=>await lifecycle.AdminChangeAsync(async()=>{
             await using var tx=await db.Database.BeginTransactionAsync();
             var c=await db.LiveChannels.SingleOrDefaultAsync(x=>x.Id==id && x.ArchivedAt==null);
             if(c==null)return Results.NotFound();c.Enabled=input.Enabled;
             if(!input.Enabled)await direct.DisconnectAsync(c.Username);
             Audit(db,UserId(user),input.Enabled?"StartIntake":"StopIntake","LiveChannel",id);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
-        });
-        admin.MapDelete("/live/channels/{id:int}",async(int id,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
+        },ct));
+        admin.MapDelete("/live/channels/{id:int}",async(int id,AppDb db,DirectLiveService direct,ClaimsPrincipal user,
+            EulerChannelPolicy policy,EulerLiveLifecycle lifecycle,EulerManagedAlerts alerts,CancellationToken ct)=>await alerts.ChangeAsync(async()=>{
+            var snapshot=await db.LiveChannels.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
+            if(snapshot==null)return Results.NotFound();
+            if(snapshot.ArchivedAt!=null){alerts.Forget(id);return Results.NoContent();}
+            await alerts.RemoveAsync(id,snapshot.Username,ct);
+            return await lifecycle.AdminChangeAsync(async()=>{
             await using var tx=await db.Database.BeginTransactionAsync();
             var channel=await db.LiveChannels.FindAsync(id);
             if(channel==null)return Results.NotFound();
             if(channel.ArchivedAt!=null)return Results.NoContent();
+            policy.Set(id,null);
             await direct.RemoveChannelAsync(id);
             channel.Enabled=false;
             channel.ArchivedAt=DateTime.UtcNow;
             await db.IntegrationClients.Where(x=>x.LiveChannelId==id && x.Enabled)
                 .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
             Audit(db,UserId(user),"ArchiveConnection","LiveChannel",id);
-            await db.SaveChangesAsync();await tx.CommitAsync();return Results.NoContent();
-        });
+            await db.SaveChangesAsync();await tx.CommitAsync();
+            alerts.Forget(id);
+            return Results.NoContent();
+            },ct);
+        },ct));
         admin.MapGet("/live/direct-status",(DirectLiveService direct)=>Results.Ok(direct.GetSnapshot()));
         admin.MapPost("/live/connect",async(DirectConnectInput input,AppDb db,DirectLiveService direct,ClaimsPrincipal user)=>{
             if(!LiveIntake.Open(app.Configuration,app.Environment))
                 return Results.Json(new { error = "Chức năng thu thập TikTok LIVE đang tắt (Live:Mode chưa bật Sandbox hoặc ApprovedImport)." }, statusCode: 503);
             var handle=DirectLiveService.NormalizeHandle(input.UniqueId);
             await using var tx=await db.Database.BeginTransactionAsync();
-            var channel=await db.LiveChannels.Where(x=>x.Username.ToLower()==handle || x.ChannelExternalId.ToLower()==handle)
+            var channel=await db.LiveChannels.Where(x=>x.Username.ToLower()==handle)
                 .OrderBy(x=>x.ArchivedAt!=null).ThenBy(x=>x.Id).FirstOrDefaultAsync();
             if(channel==null){
                 channel=new LiveChannel {ChannelExternalId=handle,Username=handle,DisplayName="@"+handle,Enabled=true};
@@ -163,7 +258,7 @@ internal static class LiveCenter
         admin.MapGet("/live/sessions/{id:int}",async(int id,int? page,AppDb db)=>{
             var s=await db.LiveSessions.FindAsync(id);if(s==null)return Results.NotFound();
             var q=db.LiveComments.Where(x=>x.LiveSessionId==id);
-            return Results.Ok(new {session=s,replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
+            return Results.Ok(new {session=s,postLiveAIEnabled=PostLiveAssessmentViews.Enabled(app.Configuration),replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
                 transcriptionEnabled=app.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"),
                 matchingEnabled=app.Configuration.GetValue<bool>("CONVERSATION_MATCHING_ENABLED"),
                 museEnabled=app.Configuration.GetValue<bool>("AI_TAGGING_ENABLED"),

@@ -86,6 +86,17 @@ internal static class LiveReplay
                 Status TEXT NOT NULL CHECK(Status IN ('PENDING','APPROVED','REJECTED')),
                 PRIMARY KEY(BatchId, LeadId)
             );
+            CREATE TABLE IF NOT EXISTS PostLiveAILeaseV1(
+                SessionId INTEGER NOT NULL,LeadId INTEGER NOT NULL,Token TEXT NOT NULL,UntilUnix INTEGER NOT NULL,
+                PRIMARY KEY(SessionId,LeadId)
+            );
+            CREATE TABLE IF NOT EXISTS PostLiveAIBudgetV1(DayUtc TEXT PRIMARY KEY, Calls INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS PostLiveAssessmentV1(
+                SessionId INTEGER NOT NULL REFERENCES LiveSessions(Id), LeadId INTEGER NOT NULL REFERENCES Leads(Id),
+                Fingerprint TEXT NOT NULL, Status TEXT NOT NULL, Reason TEXT NOT NULL, ResultJson TEXT NOT NULL,
+                ScoreJson TEXT NOT NULL, UpdatedAtUtc TEXT NOT NULL, Attempts INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(SessionId, LeadId)
+            );
             CREATE TABLE IF NOT EXISTS LeadScoreConfigurationV1(
                 Id INTEGER PRIMARY KEY,
                 Version TEXT NOT NULL UNIQUE,
