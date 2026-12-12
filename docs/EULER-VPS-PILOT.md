@@ -127,3 +127,7 @@ Không cần PowerShell trên VPS và không đổi schema SQLite.
 
 `python3 tests/euler_managed_alerts.py` chạy qua API Euler giả lập trên loopback;
 không tạo, xóa hoặc truy cập Alert thật.
+
+### Đối chiếu webhook Test và LIVE
+
+Nếu một lần LIVE có chữ ký đúng nhưng hệ thống hiển thị tín hiệu Test, **không bỏ chặn tín hiệu Test chỉ vì LIVE thật cũng có trường `_note`**. Khi được duyệt thử trên staging, bật tạm `EulerWebhook__CompareReceipts=true` và dùng cùng đích để đối chiếu theo thứ tự: Test khi kênh không LIVE, bắt đầu LIVE thử, rồi kết thúc phiên. Không bấm Kết nối thủ công trong đợt đối chiếu. Admin đọc trường `diagnostics` tại `/api/admin/live/euler-receipt`. Tối đa 12 sự kiện có chữ ký gần nhất trong 30 phút có thể xem, chỉ trong bộ nhớ; không đọc lưu nguyên văn chú thích, mã phòng, tên kênh, bình luận hay bí mật. Tắt cấu hình sau khi đối chiếu. Tùy chọn này không thay đổi quyết định kết nối, không thêm polling và không cần migration. Chỉ sửa nhận diện khi có dấu hiệu đủ phân biệt; nếu mẫu vẫn trùng, xác minh bằng trạng thái phòng từ nguồn độc lập trước khi cân nhắc sửa.

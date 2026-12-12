@@ -15,6 +15,7 @@ internal static partial class EulerLiveReceipt
     internal static bool Enabled(IConfiguration cfg) => cfg.GetValue<bool>("EulerWebhook:Enabled");
 
     private sealed record Receipt(DateTimeOffset ReceivedAt, string[] Fields, string Action);
+    private sealed record Diagnostic(DateTimeOffset ReceivedAt, string Action, object Signals);
     private sealed record Rejection(DateTimeOffset ReceivedAt, string Code);
 
     internal static void MapEulerLiveReceipt(this WebApplication app)
@@ -25,12 +26,23 @@ internal static partial class EulerLiveReceipt
             secret != "DKHLX-DEMO-ONLY-local-2026" ? Encoding.UTF8.GetBytes(secret) : null;
         Receipt? receipt = null;
         Rejection? rejection = null;
+        var compare = app.Configuration.GetValue<bool>("EulerWebhook:CompareReceipts");
+        var diagnostics = new Queue<Diagnostic>(12);
+        var diagnosticLock = new object();
+
+        Diagnostic[]? ReadDiagnostics()
+        {
+            if (!compare) return null;
+            var cutoff = DateTimeOffset.UtcNow.AddMinutes(-30);
+            lock (diagnosticLock) return diagnostics.Where(d => d.ReceivedAt >= cutoff).ToArray();
+        }
 
         app.MapGet("/api/admin/live/euler-receipt", () => Results.Ok(new
         {
             configured = key is not null,
             receipt = Volatile.Read(ref receipt),
-            rejection = Volatile.Read(ref rejection)
+            rejection = Volatile.Read(ref rejection),
+            diagnostics = ReadDiagnostics()
         })).RequireAuthorization(policy => policy.RequireRole(Roles.Admin));
 
         IResult Reject(int status, string code)
@@ -79,6 +91,15 @@ internal static partial class EulerLiveReceipt
                 var receivedAt = DateTimeOffset.UtcNow;
                 var fields = Shape(root).Take(40).ToArray();
                 var action = await lifecycle.RouteAsync(root, db, ct);
+                if (compare)
+                {
+                    var diagnostic = new Diagnostic(receivedAt, action, EulerLiveLifecycle.DescribeForDiagnostics(root));
+                    lock (diagnosticLock)
+                    {
+                        if (diagnostics.Count == 12) diagnostics.Dequeue();
+                        diagnostics.Enqueue(diagnostic);
+                    }
+                }
                 if (action == "busy") return Reject(503, "busy");
                 Volatile.Write(ref receipt, new Receipt(receivedAt, fields, action));
                 return Results.Ok(new { status = "verified_capture", action });

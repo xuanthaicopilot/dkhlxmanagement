@@ -55,7 +55,8 @@ def run():
         a.post('/admin/users',{'username':'receipt_advisor','displayName':'Test Advisor','role':'Advisor','password':qa.api.PASS})
         advisor=qa.api.Client(); advisor.login('receipt_advisor')
         advisor.get('/admin/live/euler-receipt',expected=403)
-        assert a.get('/admin/live/euler-receipt')['receipt'] is None
+        before=a.get('/admin/live/euler-receipt')
+        assert before['receipt'] is None and before['diagnostics'] is None
         request(expected=401,sign=False)
         assert a.get('/admin/live/euler-receipt')['rejection']['code']=='signature_missing_or_malformed'
         request(expected=401,key='different-synthetic-secret')
@@ -84,6 +85,45 @@ def run():
             request(expected=401,sign=False)
         request(expected=429,sign=False)
     qa.api.check('Production config works without enabling intake; endpoint rate limited')
+
+def compare_receipts():
+    with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {
+        'EulerWebhook__Enabled':'true','EulerWebhook__Secret':SECRET,'EulerWebhook__AutoConnect':'true',
+        'EulerWebhook__CompareReceipts':'true','Live__Mode':'Sandbox','Live__OwnerUsername':'admin'
+    }), qa.server(Path(t)):
+        a=qa.api.Client(); a.login('admin')
+        assert a.get('/admin/live/euler-receipt')['diagnostics']==[]
+        qa.api.Client().get('/admin/live/euler-receipt',expected=401)
+        a.post('/admin/users',{'username':'diag_advisor','displayName':'Advisor','role':'Advisor','password':qa.api.PASS})
+        advisor=qa.api.Client(); advisor.login('diag_advisor')
+        advisor.get('/admin/live/euler-receipt',expected=403)
+        sample={'previousState':0,'newState':1,'newStateLabel':'LIVE',
+            'data':{'unique_id':'synthetic_unique','room_info':{
+                    'id':'7999000111123','is_live':True,'_note':'sample non-retained text'},
+                'user':{'unique_id':'synthetic_unique'},'raw':{'_note':None}}}
+        payload=json.dumps(sample).encode()
+        request(payload,expected=401,key='invalid-key')
+        assert a.get('/admin/live/euler-receipt')['diagnostics']==[]
+        assert request(payload)=={'status':'verified_capture','action':'test_ignored'}
+        history=a.get('/admin/live/euler-receipt')['diagnostics']
+        assert len(history)==1
+        one=history[0]
+        assert one['action']=='test_ignored'
+        assert one['signals']=={'previousState':0,'newState':1,'previousLabel':'missing','newLabel':'live_label',
+            'isLive':True,'validRoom':True,'validHandle':True,'creatorMatches':True,'rootNote':'missing',
+            'dataNote':'missing','roomNote':'test_word','userNote':'missing','rawNote':'non_text'}
+        assert not any(v in json.dumps(history) for v in ('7999000111123','synthetic_unique','non-retained'))
+        sample['data']['room_info']['_note']='private descriptive non-marker words'
+        sample['data']['room_info']['is_live']=False
+        sample['previousState']=1
+        sample['newState']=0
+        for _ in range(12):
+            assert request(json.dumps(sample).encode())['action']=='test_ignored'
+        history=a.get('/admin/live/euler-receipt')['diagnostics']
+        assert len(history)==12 and all(x['signals']['roomNote']=='other_text' for x in history)
+        assert not a.get('/live/sessions')
+    qa.api.check('opt-in signed Test/LIVE comparison is bounded, admin-only and does not change routing')
+
 
 def browser():
     from playwright.sync_api import sync_playwright, expect
@@ -121,3 +161,4 @@ if __name__=='__main__':
         browser()
     else:
         run()
+        compare_receipts()

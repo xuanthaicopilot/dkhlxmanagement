@@ -75,6 +75,58 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
         finally { gate.Release(); }
     }
 
+    // Keep ambiguous events fail-closed; classify only fixed categories for
+    // an opt-in, admin-only comparison of authentic Test and LIVE callbacks.
+    internal static object DescribeForDiagnostics(JsonElement root)
+    {
+        var data = Child(root, "data");
+        var roomInfo = Child(data, "room_info");
+        var user = Child(data, "user");
+        var channel = Label(data, "unique_id")?.Trim().TrimStart('@').ToLowerInvariant();
+        var creator = Label(user, "unique_id")?.Trim().TrimStart('@').ToLowerInvariant();
+        var room = Label(roomInfo, "id");
+        return new
+        {
+            previousState = ReadState(root, "previousState"),
+            newState = ReadState(root, "newState"),
+            previousLabel = DescribeLabel(Label(root, "previousStateLabel")),
+            newLabel = DescribeLabel(Label(root, "newStateLabel")),
+            isLive = Child(roomInfo, "is_live").ValueKind switch
+                { JsonValueKind.True => (bool?)true, JsonValueKind.False => false, _ => null },
+            validRoom = room is not null && Room().IsMatch(room) && room.Any(c => c != '0'),
+            validHandle = ValidHandle(channel),
+            creatorMatches = creator is null || creator == channel,
+            rootNote = DescribeNote(root),
+            dataNote = DescribeNote(data),
+            roomNote = DescribeNote(roomInfo),
+            userNote = DescribeNote(user),
+            rawNote = DescribeNote(Child(data, "raw"))
+        };
+    }
+
+    private static int? ReadState(JsonElement root, string name)
+    {
+        var value = Child(root, name);
+        // Keep only small state-enum values, never identifier-like integers.
+        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var state)
+            && state is >= -1 and <= 32 ? state : null;
+    }
+
+    private static string DescribeLabel(string? label) => label?.Trim().ToLowerInvariant() switch
+    {
+        null => "missing",
+        "live" or "online" => "live_label",
+        "offline" or "not live" => "offline_label",
+        _ => LooksLikeTest(label) ? "test_word" : "other"
+    };
+
+    private static string DescribeNote(JsonElement parent) => Child(parent, "_note") switch
+    {
+        { ValueKind: JsonValueKind.Undefined } => "missing",
+        { ValueKind: JsonValueKind.String } note => LooksLikeTest(note.GetString()) ? "test_word" : "other_text",
+        _ => "non_text"
+    };
+
     private static bool HasTransition(JsonElement root)
     {
         var oldValue = Child(root, "previousState");
