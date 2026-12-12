@@ -133,6 +133,35 @@ async function defaultConnectFactory(uniqueId, handlers) {
   };
 }
 
+// This uses the pinned connector's TikTok room-info route only. No Euler
+// fallback, no chat connection, and no printing provider response content.
+export async function verifyRoomStatus(uniqueId, roomId, readRoom) {
+  if (!/^[a-z0-9._]{1,24}$/.test(uniqueId ?? '') ||
+      !/^[0-9]{5,32}$/.test(roomId ?? '') || /^0+$/.test(roomId)) return 'unknown';
+  try {
+    const response = await readRoom(uniqueId, roomId);
+    const room = response?.data;
+    const owner = [room?.owner?.display_id, room?.owner?.unique_id]
+      .filter(x => typeof x === 'string' && x.length)
+      .map(x => x.toLowerCase());
+    if (response?.status_code !== 0 || room?.id_str !== roomId ||
+        !owner.length || owner.some(x => x !== uniqueId)) return 'unknown';
+    return room.status === 2 ? 'live' : room.status === 4 ? 'ended' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function readTikTokRoom(uniqueId, roomId) {
+  const { TikTokLiveConnection } = await import('tiktok-live-connector');
+  const c = new TikTokLiveConnection(uniqueId, {
+    webClientOptions: { timeout: { request: 4500 }, retry: { limit: 0 }, followRedirect: false }
+  });
+  // The library can emit a Node error event as well as reject the promise.
+  c.on('error', () => {});
+  return c.fetchRoomInfo(roomId);
+}
+
 export function createWorker({
   connectFactory = defaultConnectFactory,
   emit = (msg) => process.stdout.write(JSON.stringify(msg) + '\n'),
@@ -378,7 +407,11 @@ async function runCli() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  runCli().catch((err) => {
+  const task = process.argv[2] === '--verify-room'
+    ? verifyRoomStatus(process.argv[3], process.argv[4], readTikTokRoom)
+        .then(result => process.stdout.write(result + '\n'))
+    : runCli();
+  task.catch((err) => {
     process.stderr.write(String(err?.stack || err) + '\n');
     process.exitCode = 1;
   });

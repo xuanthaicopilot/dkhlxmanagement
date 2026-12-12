@@ -102,6 +102,54 @@ internal sealed class DirectLiveService(
         finally { _controlLock.Release(); }
     }
 
+    // Invoked only after a signed event has passed channel and room checks.
+    // A short, isolated Node invocation cannot open/close a collector or access app secrets.
+    internal async Task<bool> VerifyEulerRoomAsync(string uniqueId, string room, bool live, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, _shutdownCts.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        Process? proc = null;
+        try
+        {
+            var script = ResolveWorkerScript();
+            var psi = new ProcessStartInfo("node")
+            {
+                WorkingDirectory = Path.GetDirectoryName(script)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var arg in new[] { script, "--verify-room", uniqueId, room }) psi.ArgumentList.Add(arg);
+            var platform = new[] { "PATH", "SystemRoot", "WINDIR", "HOME", "USERPROFILE", "TMP", "TEMP" };
+            foreach (var k in psi.Environment.Keys.ToArray())
+                if (!platform.Contains(k, StringComparer.OrdinalIgnoreCase)) psi.Environment.Remove(k);
+            proc = Process.Start(psi);
+            if (proc is null) return false;
+            var output = proc.StandardOutput.ReadToEndAsync(deadline.Token);
+            var errors = proc.StandardError.ReadToEndAsync(deadline.Token);
+            await Task.WhenAll(output, errors, proc.WaitForExitAsync(deadline.Token));
+            return proc.ExitCode == 0 && string.Equals(output.Result.Trim(), live ? "live" : "ended", StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or System.ComponentModel.Win32Exception
+            or RuleException or IOException or InvalidOperationException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (proc is not null)
+            {
+                try
+                {
+                    if (!proc.HasExited) proc.Kill();
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                proc.Dispose();
+            }
+        }
+    }
+
     internal async Task<bool> ConnectFromEulerAsync(int channelId, string uniqueId, string room, CancellationToken ct)
     {
         await _controlLock.WaitAsync(ct);

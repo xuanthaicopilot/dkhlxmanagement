@@ -10,6 +10,7 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<(int, string), DateTimeOffset> ended = new();
     private readonly Dictionary<(int, string), DateTimeOffset> started = new();
+    private readonly Dictionary<(int, string, bool), DateTimeOffset> proofAttempts = new();
 
     internal static bool ValidHandle(string? value) => value!=null && Handle().IsMatch(value);
 
@@ -26,14 +27,20 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
         if (!Api.LiveIntake.Open(cfg, env)) return "intake_disabled";
         var data = Child(root, "data");
         var roomInfo = Child(data, "room_info");
-        // The verified Euler Test target includes _note in these objects. Never
-        // treat a diagnostic body as LIVE even if the synthetic flag is true.
-        if (Child(root, "_note").ValueKind != JsonValueKind.Undefined ||
-            Child(data, "_note").ValueKind != JsonValueKind.Undefined ||
-            Child(roomInfo, "_note").ValueKind != JsonValueKind.Undefined ||
-            Child(Child(data, "raw"), "_note").ValueKind != JsonValueKind.Undefined ||
-            Child(Child(data, "user"), "_note").ValueKind != JsonValueKind.Undefined ||
-            LooksLikeTest(Label(root, "newStateLabel")) || LooksLikeTest(Label(root, "previousStateLabel")))
+        // Euler's real and Test events can both contain descriptive _note fields.
+        // Keep explicit diagnostics blocked; ambiguous notes are only hints, not proof.
+        var notes = new[] { Child(roomInfo, "_note"), Child(Child(data, "raw"), "_note"),
+            Child(Child(data, "user"), "_note") };
+        if (HasNote(root) || HasNote(data) ||
+            LooksLikeTest(Label(root, "newStateLabel")) || LooksLikeTest(Label(root, "previousStateLabel")) ||
+            notes.Any(n => n.ValueKind == JsonValueKind.String && LooksLikeTest(n.GetString())))
+            return "test_ignored";
+        var noteContainers = new[] { roomInfo, Child(data, "raw"), Child(data, "user") };
+        if (noteContainers.Any(n => n.ValueKind == JsonValueKind.Object &&
+            n.EnumerateObject().Count(p => p.NameEquals("_note")) > 1)) return "test_ignored";
+        var needsProof = notes.Any(n => n.ValueKind != JsonValueKind.Undefined);
+        if (needsProof && (!cfg.GetValue<bool>("EulerWebhook:VerifyNotedEvents") ||
+            notes.Any(n => n.ValueKind is not (JsonValueKind.String or JsonValueKind.Undefined))))
             return "test_ignored";
 
         var channelName = Label(data, "unique_id")?.Trim().TrimStart('@').ToLowerInvariant();
@@ -46,7 +53,13 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
         if (room is null || !Room().IsMatch(room) || room.All(c => c=='0'))
             return live == JsonValueKind.False ? "stop_room_missing" : "event_unrecognized";
 
-        if (!await gate.WaitAsync(0, ct)) return "busy";
+        if (needsProof && (userName != channelName || !CanonicalTransition(root, live == JsonValueKind.True)))
+            return "event_unrecognized";
+
+        // Two channels may transition simultaneously. Allow signed candidate
+        // transitions to wait for one bounded proof before asking Euler to retry.
+        var wait = needsProof ? TimeSpan.FromSeconds(7) : TimeSpan.Zero;
+        if (!await gate.WaitAsync(wait, ct)) return "busy";
         try
         {
             var ids = await db.LiveChannels.AsNoTracking()
@@ -58,6 +71,22 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
             var now = DateTimeOffset.UtcNow;
             foreach (var key in ended.Where(p => p.Value < now.AddHours(-2)).Select(p => p.Key).ToArray()) ended.Remove(key);
             foreach (var key in started.Where(p => p.Value < now.AddHours(-2)).Select(p => p.Key).ToArray()) started.Remove(key);
+            if (needsProof)
+            {
+                var goingLive = live == JsonValueKind.True;
+                if (goingLive && started.ContainsKey((id,room))) return "already_active";
+                if (ended.ContainsKey((id,room))) return goingLive ? "already_ended" : "stop_no_match";
+                if (goingLive && await db.LiveSessions.AsNoTracking().AnyAsync(
+                    s => s.LiveChannelId == id && s.ExternalRoomId == room && s.EndedAt != null, ct))
+                    return "already_ended";
+                foreach (var key in proofAttempts.Where(p => p.Value < now.AddSeconds(-15)).Select(p => p.Key).ToArray())
+                    proofAttempts.Remove(key);
+                var proofKey = (id, room, goingLive);
+                if (proofAttempts.ContainsKey(proofKey) || proofAttempts.Count >= 16) return "room_unconfirmed";
+                proofAttempts[proofKey] = now;
+                if (!await direct.VerifyEulerRoomAsync(channelName, room, goingLive, ct)) return "room_unconfirmed";
+                ct.ThrowIfCancellationRequested();
+            }
             if (live == JsonValueKind.False)
             {
                 if (ended.Count < 512) ended[(id,room)] = now;
@@ -73,6 +102,23 @@ internal sealed partial class EulerLiveLifecycle(IConfiguration cfg, IHostEnviro
             return "start_requested";
         }
         finally { gate.Release(); }
+    }
+
+    private static bool HasNote(JsonElement item) =>
+        item.ValueKind == JsonValueKind.Object && item.EnumerateObject().Any(p => p.NameEquals("_note"));
+
+    private static bool CanonicalTransition(JsonElement root, bool live)
+    {
+        var before = Child(root, "previousState");
+        var after = Child(root, "newState");
+        if (!before.TryGetInt32(out var oldState) || !after.TryGetInt32(out var newState)) return false;
+        var oldLabel = Label(root, "previousStateLabel")?.Trim().ToLowerInvariant();
+        var newLabel = Label(root, "newStateLabel")?.Trim().ToLowerInvariant();
+        static bool IsOnline(string? s) => s is "live" or "online";
+        static bool IsOffline(string? s) => s is "offline" or "not live";
+        return live
+            ? oldState == 2 && newState == 1 && IsOffline(oldLabel) && IsOnline(newLabel)
+            : oldState == 1 && newState == 2 && IsOnline(oldLabel) && IsOffline(newLabel);
     }
 
     private static bool HasTransition(JsonElement root)

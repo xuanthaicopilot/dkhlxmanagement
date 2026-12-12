@@ -192,6 +192,7 @@ async function liveScreen(token) {
             const actions={
                 capture_only:'Chỉ nhận tín hiệu.', intake_disabled:'Chế độ thu bình luận đang tắt.',
                 test_ignored:'Đã bỏ qua tín hiệu Test, không kết nối.',
+                room_unconfirmed:'TikTok chưa xác nhận đúng kênh, phòng và trạng thái; không đổi phiên thu.',
                 event_unrecognized:'Không đủ dữ liệu nhận dạng chuyển trạng thái LIVE.',
                 channel_not_allowed:'Kênh chưa nằm trong danh sách cho phép tự kết nối.',
                 channel_not_enabled:'Kênh chưa được bật tiếp nhận trong DKHLX.',

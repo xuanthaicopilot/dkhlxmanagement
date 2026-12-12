@@ -11,6 +11,14 @@ from euler_live_receipt import request, SECRET
 ROOT=qa.api.ROOT
 WORKER=r"""
 import {createInterface} from 'node:readline';
+import {readFileSync} from 'node:fs';
+if (process.argv[2] === '--verify-room') {
+  const rooms=JSON.parse(readFileSync(new URL('fake-room-status.json', import.meta.url),'utf8'));
+  process.stdout.write((rooms[process.argv[4]] ?? 'unknown') + '\n');
+  process.exitCode = 0;
+  // Do not run the collector in probe mode.
+  process.stdin.destroy();
+}
 import {createWorker} from 'WORKER_URI';
 const rooms=new Map();
 const worker=createWorker({connectFactory:async(uid,h)=>{
@@ -19,7 +27,7 @@ const worker=createWorker({connectFactory:async(uid,h)=>{
     user:{userId:'555666777',uniqueId:'demo_viewer'},createTime:Date.now(),roomId:room}),120);
   return {roomId:room, startTime:Math.floor(Date.now()/1000),disconnect:async()=>{clearTimeout(t);h.onDisconnected();}};
 }});
-for await(const line of createInterface({input:process.stdin,crlfDelay:Infinity})){
+if (process.argv[2] !== '--verify-room') for await(const line of createInterface({input:process.stdin,crlfDelay:Infinity})){
   const m=JSON.parse(line);
   if(m.cmd==='stop')break;
   if(m.cmd==='connect'){
@@ -33,8 +41,10 @@ await worker.stopAll();
 def run(folder):
     script=folder/'fake-adapter.mjs'
     script.write_text(WORKER.replace('WORKER_URI',(ROOT/'live-worker/index.mjs').as_uri()),encoding='utf-8')
+    proof=folder/'fake-room-status.json'
+    proof.write_text('{}')
     with patch.dict(os.environ, {'EulerWebhook__Enabled':'true','EulerWebhook__Secret':SECRET,
-           'EulerWebhook__AutoConnect':'true',
+           'EulerWebhook__AutoConnect':'true','EulerWebhook__VerifyNotedEvents':'true',
            'Live__Mode':'Sandbox','Live__OwnerUsername':'admin','Live__WorkerScript':str(script)}), qa.server(folder):
         admin=qa.api.Client();admin.login('admin')
         for who in ('euler_demo','euler_second'):
@@ -83,6 +93,35 @@ def run(folder):
         assert not row('7999000111122')['endedAt']
         admin.post('/live/disconnect',{'uniqueId':'euler_demo'})
         poll(lambda: all(s['status']=='idle' for s in admin.get('/live/direct-status')['channels']))
+        def verified_event(on,room,who='euler_demo',*,bad_labels=False,note='Information about this source'):
+            p={'previousState':2 if on else 1,'newState':1 if on else 2,
+                'previousStateLabel':'Offline' if on else 'LIVE',
+                'newStateLabel':'Idle' if bad_labels else ('LIVE' if on else 'Offline'),
+                'data':{'unique_id':who,'room_info':{'is_live':on,'id':room,'_note':note},
+                    'user':{'unique_id':who,'_note':'Creator information'},
+                    'raw':{'_note':'Source information'}}}
+            return request(json.dumps(p).encode())['action']
+        absent='7999000111139'
+        three='7999000111140'
+        proof.write_text(json.dumps({absent:'ended',three:'live'}))
+        assert verified_event(True,absent)=='room_unconfirmed'
+        assert not row(absent)
+        assert verified_event(True,three,note='Test fixture')=='test_ignored'
+        assert verified_event(True,three,bad_labels=True)=='event_unrecognized'
+        assert verified_event(True,three,who='foreign_channel')=='channel_not_enabled'
+        assert verified_event(True,three)=='start_requested'
+        assert verified_event(True,three)=='already_active'
+        poll(lambda:row(three).get('comments')==1)
+        assert verified_event(False,three)=='room_unconfirmed'
+        assert not row(three)['endedAt']
+        four='7999000111141'
+        proof.write_text(json.dumps({four:'live'}))
+        assert verified_event(True,four,'euler_second')=='start_requested'
+        poll(lambda:row(four).get('comments')==1)
+        proof.write_text(json.dumps({four:'ended'}))
+        assert verified_event(False,four,'euler_second')=='stop_requested'
+        assert row(four)['endedAt'] and not row(three)['endedAt']
+    qa.api.check('verified ambiguous LIVE start and end, reject a Test with an ended room, not close a still-live room')
     qa.api.check('two simultaneous channels, valid start/stop and dedup, reject Test, protect manual, no cross-room disconnect')
 
 if __name__=='__main__':

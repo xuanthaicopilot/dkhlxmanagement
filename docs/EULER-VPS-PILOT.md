@@ -127,3 +127,7 @@ Không cần PowerShell trên VPS và không đổi schema SQLite.
 
 `python3 tests/euler_managed_alerts.py` chạy qua API Euler giả lập trên loopback;
 không tạo, xóa hoặc truy cập Alert thật.
+
+### Dấu chú thích trong webhook
+
+Tùy chọn runtime `EulerWebhook__VerifyNotedEvents=true` mặc định tắt. Khi bật, trường ghi chú mô tả của Euler không tự mở hoặc đóng phiên. DKHLX kiểm tra chuyển trạng thái, kênh đã cho phép và mã phòng, rồi đọc trạng thái của đúng phòng từ TikTok qua worker đã cài; mã phòng, chủ kênh và trạng thái phải cùng khớp. Nếu TikTok không xác nhận thì giữ nguyên trạng thái phiên. Dấu Test rõ ràng vẫn bị bỏ qua. Nếu tín hiệu Test không có dấu phân biệt lúc chính phòng đích thực sự LIVE, nó chỉ có thể dẫn đến ghi nhận chính phiên LIVE đã xác nhận, không thể mở phiên giả hoặc ngắt phiên đang LIVE. Chỉ kiểm tra khi nhận webhook, không thăm dò định kỳ, không thêm gói hay migration.
