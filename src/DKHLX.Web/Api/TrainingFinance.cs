@@ -72,14 +72,15 @@ public static partial class Management
         finance.MapPut("/finance/{id:int}/installments", SetInstallments);
     }
 
-    internal static async Task<object> Installments(AppDb db, int id, long tuitionNet)
+    internal record InstallmentRow(int Number, DateOnly DueOn, long Amount, long Paid, long Remaining);
+    internal static async Task<List<InstallmentRow>> Installments(AppDb db, int id, long tuitionNet)
     {
         var rows=await db.TuitionInstallments.Where(x=>x.EnrollmentId==id).OrderBy(x=>x.Number).ToListAsync();
         long balance=Math.Max(0,tuitionNet);
         return rows.Select(x=>
         {
             var paid=Math.Min(x.Amount,balance);balance-=paid;
-            return new {x.Number,x.DueOn,x.Amount,paid,remaining=x.Amount-paid};
+            return new InstallmentRow(x.Number,x.DueOn,x.Amount,paid,x.Amount-paid);
         }).ToList();
     }
 
@@ -92,7 +93,7 @@ public static partial class Management
         Need(row.Status!="Cancelled","Hồ sơ đã hủy.");
         Need(input.Lines is {Count:<=24},"Tối đa 24 đợt thanh toán.");
         var lines=input.Lines!;
-        Need(lines.All(x=>x.Amount>0&&x.DueOn.Year>=2000&&Money(x.Amount)==x.Amount),"Kiểm tra số tiền và ngày hạn mỗi đợt.");
+        Need(lines.All(x=>x!=null&&x.Amount>0&&x.DueOn.Year is >=2000 and <9999&&Money(x.Amount)==x.Amount),"Kiểm tra số tiền và ngày hạn mỗi đợt.");
         Need(lines.Select(x=>x.DueOn).SequenceEqual(lines.Select(x=>x.DueOn).Distinct().Order()),"Các đợt phải có ngày hạn tăng dần.");
         var total = checked(row.TuitionAgreed + await V3.ReceivableAdjustment(db, id));
         Need(lines.Count==0||lines.Sum(x=>x.Amount)==total,"Tổng các đợt phải bằng học phí thỏa thuận sau điều chỉnh.");

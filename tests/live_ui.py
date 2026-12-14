@@ -58,7 +58,7 @@ def browser_flow(folder):
         button("Tự động hóa").click()
         button("Duyệt tạo việc").first.click()
         expect(page.get_by_text("Đã tạo việc",exact=True).first).to_be_visible()
-        button("Hiệu quả LIVE").click()
+        button("LIVE · Báo cáo chăm sóc").click()
         expect(page.get_by_text("Khách duy nhất",exact=True)).to_be_visible()
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

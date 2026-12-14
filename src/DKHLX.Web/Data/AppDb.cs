@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DKHLX.Web.Data;
 public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
 {
+    public DbSet<EnrollmentDeal> EnrollmentDeals => Set<EnrollmentDeal>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
     public DbSet<Partner> Partners => Set<Partner>();
@@ -111,6 +112,9 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
         b.Entity<LiveSessionCost>().HasKey(x => x.LiveSessionId);
         b.Entity<OfficeAutomationRun>().HasIndex(x => x.Key).IsUnique();
         b.Entity<CustomerNotice>().HasIndex(x => new { x.ContactId, x.CreatedAt });
+        b.Entity<EnrollmentDeal>().HasKey(x => x.EnrollmentId);
+        b.Entity<EnrollmentDeal>().HasOne<Enrollment>().WithOne().HasForeignKey<EnrollmentDeal>(x => x.EnrollmentId)
+            .OnDelete(DeleteBehavior.Restrict);
         ConfigureV3(b);
         // Deliberately no delete API; preserve references and financial history.
     }

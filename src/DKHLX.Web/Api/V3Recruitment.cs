@@ -74,18 +74,21 @@ internal static partial class V3
                 {
                     e.Id, e.Service, e.Status, e.PartnerId, e.CourseId, e.CreatedAt,
                     ownerId = Staff(user) ? e.OwnerId : null,
-                    agreed = includeFees ? (long?)e.TuitionAgreed : null,
+                    agreed = includeFees ? (long?)(e.TuitionAgreed + db.V3ReceivableChanges.Where(c=>c.EnrollmentId==e.Id).Sum(c=>c.Amount)) : null,
                     paid = includeFees ? (long?)db.Payments.Where(t => t.EnrollmentId == e.Id &&
                         (t.Kind == "TuitionReceipt" || t.Kind == "TuitionRefund"))
                         .Sum(t => t.Kind == "TuitionReceipt" ? t.Amount : -t.Amount) : null,
                     completedSteps = onlyFinance ? (int?)null : e.Steps.Count(t => t.Status == "Done" || t.Status == "Skipped"),
                     totalSteps = onlyFinance ? (int?)null : e.Steps.Count()
                 }).ToListAsync();
+            var labels = await Management.ServiceLabels(db, features, rows.Select(x=>x.Id));
             Log(db, ctx, "Read", "Student360", id);
             await db.SaveChangesAsync();
             return Results.Ok(new { contact.Id, name = onlyFinance ? null : contact.Name,
                 consentAt = includeConsent ? contact.ConsentAt : null, page = p, size = s,
-                enrollmentTotal = await enrollments.CountAsync(), leadTotal = await leads.CountAsync(), enrollments = rows,
+                enrollmentTotal = await enrollments.CountAsync(), leadTotal = await leads.CountAsync(), enrollments = rows.Select(e=>new {
+                    e.Id, service=labels.GetValueOrDefault(e.Id)?.Label(e.Service)??e.Service, e.Status, e.PartnerId, e.CourseId,
+                    e.CreatedAt, e.ownerId, e.agreed, e.paid, e.completedSteps, e.totalSteps }),
                 leads = await leads.OrderByDescending(l => l.Id).Skip((p - 1) * s).Take(s)
                     .Select(l => new { l.Id, l.Service, l.Source, l.Status, l.OwnerId, l.FollowUpAt, l.CreatedAt }).ToListAsync() });
         });

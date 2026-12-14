@@ -107,12 +107,14 @@ const topics = [
         ]},
     {id:'contacts', title:'Hồ sơ cá nhân', summary:'Giữ thông tin và các nhu cầu của một người trong cùng hồ sơ.',
         steps:[
+            'Quản trị có thể bấm + Thêm hồ sơ cá nhân để lưu người mới mà không cần tạo Lead.',
             'Tìm hồ sơ theo tên hoặc số điện thoại. Đối chiếu tên và khu vực nếu nhiều người dùng chung một số.',
             'Dùng Nhu cầu mới để gắn một Lead khác vào hồ sơ. Dùng Ghi danh khi cần mở hồ sơ học viên trực tiếp.',
             'Quản trị có thể bấm Sửa để cập nhật thông tin và ghi căn cứ chia sẻ cho đối tác. Việc đồng ý chia sẻ hồ sơ và quyền nhắn tư vấn được ghi ở hai nơi riêng.'
         ]},
     {id:'students', title:'Học viên', summary:'Theo dõi ghi danh, checklist và bàn giao đào tạo.',
         steps:[
+            'Chọn + Thêm học viên nếu đã chốt ở ngoài. Nếu số điện thoại trùng, đối chiếu và chọn hồ sơ có sẵn. Không tạo Lead.',
             'Tìm theo tên hoặc trạng thái, rồi mở hồ sơ để xem đối tác, lớp, lộ trình và công việc.',
             'Trong Lộ trình học viên, bấm Cập nhật ở từng công đoạn. Trong Checklist hồ sơ, thêm mục và xác nhận khi đã kiểm tra.',
             'Dùng Chỉnh sửa để xếp lớp hoặc chọn đối tác. Khi bàn giao, ghi căn cứ chia sẻ và cập nhật trạng thái bàn giao phù hợp.',
@@ -143,7 +145,9 @@ const topics = [
         ]},
     {id:'finance', title:'Tài chính', summary:'Ghi nhận học phí, phí giới thiệu và công nợ.',
         steps:[
-            'Tìm học viên trong Tài chính và mở hồ sơ. Dùng Thỏa thuận phí để ghi học phí và phí giới thiệu thành hai khoản riêng.',
+            'Tìm học viên và mở Thỏa thuận phí. Giá chốt chưa cộng phí. Tự khám không thu tiền khám; khám tại trung tâm cộng 200.000 ₫. Chỉ đánh dấu tra cứu hoặc cập nhật thông tin khi phát sinh trong cấp mất, cấp đổi.',
+            'Chọn cách tính lãi: dịch vụ dùng tổng sau điều chỉnh, thu hộ chỉ dùng phí giới thiệu. Trừ đúng phần giá vốn trung tâm chịu. Để trống chi phí chưa biết. Không tính hồ sơ hủy hay thiếu dữ liệu vào lãi gộp dự kiến.',
+            'Nếu tổng thay đổi, kiểm tra số tiền và đặt lại lịch đóng. Hạn chung chỉ áp dụng khi chưa chia đợt.',
             'Bấm Giao dịch, chọn loại thu hoặc hoàn, bên nhận, số tiền VND, ngày và mã chứng từ. Đối chiếu chứng từ trước khi lưu.',
             'Kiểm tra số thu ròng và số còn lại sau giao dịch. Nếu hạch toán nhầm, ghi nhận nghiệp vụ hoàn hoặc điều chỉnh theo quy trình đã duyệt. Giao dịch cũ được giữ để đối soát.'
         ]},
@@ -215,9 +219,15 @@ const topics = [
             'Chọn Chạy thử để rà kết quả, hoặc Cần duyệt để lượt chạy xuất hiện trong lịch sử và chờ quản trị duyệt trước khi tạo việc.',
             'Theo dõi Lịch sử thực thi và bấm Duyệt tạo việc khi còn phù hợp. Các quy tắc hiện tại tạo công việc nội bộ.'
         ]},
-    {id:'conversion', title:'Hiệu quả LIVE', summary:'Đo từ bình luận và khách đến Lead, số liên hệ và ghi danh.',
+    {id:'live-performance', title:'Hiệu quả LIVE', summary:'So sánh tương tác quan sát được giữa các phiên, ngày, tuần và tháng.',
         steps:[
-            'Mở Hiệu quả LIVE và chọn Lọc báo cáo theo kênh, phiên, hạng bằng hoặc người phụ trách.',
+            'Mở Báo cáo → Hiệu quả LIVE. Chọn kênh, khoảng ngày và nhóm thời gian.',
+            'Đổi chỉ số xu hướng hoặc chọn 2–4 phiên để so sánh. Đọc số tài khoản bình luận cùng bình luận/phút.',
+            'Phiên chưa đóng, quá ngắn hoặc có gián đoạn không được tính bình luận/phút. Tỷ lệ trên toàn bộ người xem cần mẫu số người xem duy nhất.'
+        ]},
+    {id:'conversion', title:'LIVE · Báo cáo chăm sóc', summary:'Đo từ bình luận và khách đến Lead, số liên hệ và ghi danh.',
+        steps:[
+            'Mở LIVE · Báo cáo chăm sóc và chọn Lọc báo cáo theo kênh, phiên, hạng bằng hoặc người phụ trách.',
             'Đọc riêng số bình luận, khách duy nhất và Lead. Một khách có thể bình luận nhiều lần hoặc tạo Lead cho một nhu cầu khác.',
             'So sánh Lead có SĐT, khách phản hồi và ghi danh để xem khách đang dừng ở bước nào.'
         ]},

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
+using DKHLX.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using static DKHLX.Web.Services.Rules;
 
@@ -26,7 +27,7 @@ public static partial class Management
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
         });
         staff.MapGet("/search",SearchRecords);
-        staff.MapGet("/contacts/{id:int}/overview",async(int id,AppDb db,ClaimsPrincipal u)=>
+        staff.MapGet("/contacts/{id:int}/overview",async(int id,AppDb db,ClaimsPrincipal u,V3Features features)=>
         {
             var contact=await VisibleContacts(db,u).Where(x=>x.Id==id).Select(x=>new
                 {x.Id,x.Name,x.Area,Phone=MaskPhone(x.Phone,IsAdmin(u))}).SingleOrDefaultAsync();
@@ -35,11 +36,13 @@ public static partial class Management
                 .Select(x=>new{x.Id,x.Service,x.Source,x.Status}).ToListAsync();
             var enrollments=await Enrollments(db,u).Where(x=>x.ContactId==id)
                 .Select(x=>new{x.Id,x.Service,x.Status,x.CreatedAt}).ToListAsync();
-            return Results.Ok(new{contact,leads,enrollments});
+            var labels=await ServiceLabels(db,features,enrollments.Select(x=>x.Id));
+            return Results.Ok(new{contact,leads,enrollments=enrollments.Select(x=>new{x.Id,
+                service=labels.GetValueOrDefault(x.Id)?.Label(x.Service)??x.Service,x.Status,x.CreatedAt})});
         });
     }
 
-    private static async Task<IResult> SearchRecords(string? q, AppDb db,ClaimsPrincipal u)
+    private static async Task<IResult> SearchRecords(string? q, AppDb db,ClaimsPrincipal u,V3Features features)
     {
         var term=Required(q,100);
         Need(term.Length>=2,"Nhập ít nhất 2 ký tự.");
@@ -51,14 +54,16 @@ public static partial class Management
             .OrderByDescending(x=>x.Id).Take(12).Select(x=>new{x.Id,x.Contact.Name,x.Service,x.Status}).ToListAsync();
         var classes=await db.Courses.Where(x=>x.Name.Contains(term)||x.Id==code)
             .OrderByDescending(x=>x.StartAt).Take(12).Select(x=>new{x.Id,x.Name,x.Service}).ToListAsync();
-        return Results.Ok(new{leads,learners,classes});
+        var labels=await ServiceLabels(db,features,learners.Select(x=>x.Id));
+        return Results.Ok(new{leads,learners=learners.Select(x=>new{x.Id,x.Name,
+            service=labels.GetValueOrDefault(x.Id)?.Label(x.Service)??x.Service,x.Status}),classes});
     }
 
     private record FunnelKey(string Source,string Owner,int? PartnerId);
     private record FunnelBucket(FunnelKey Key,string Partner,int Leads,int Contacts,int Enrolled,int Paying,int Completed,
         long Tuition,long Revenue,long KnownCost,int Unpriced);
 
-    private static async Task<IResult> Funnel(AppDb db,DateOnly? from,DateOnly? to,string? source,string? owner,int? partnerId)
+    private static async Task<IResult> Funnel(AppDb db, V3Features features, DateOnly? from,DateOnly? to,string? source,string? owner,int? partnerId)
     {
         CheckDays(from,to);
         var end=to??LocalDay;var first=from??(end.Year==2000&&end.DayOfYear<30?new DateOnly(2000,1,1):end.AddDays(-29));
@@ -83,6 +88,8 @@ public static partial class Management
         var all=cohort.Select(x=>(Row:x,IsLead:true)).Concat(direct.Where(x=>string.IsNullOrWhiteSpace(source)||x.Source==source)
             .Select(x=>(Row:x,IsLead:false))).ToList();
         var ids=all.Where(x=>x.Row.EnrollmentId.HasValue).Select(x=>x.Row.EnrollmentId!.Value).ToArray();
+        var costs=features.StudentFinance?await db.EnrollmentDeals.AsNoTracking().Where(x=>ids.Contains(x.EnrollmentId))
+            .ToDictionaryAsync(x=>x.EnrollmentId,x=>x.Cost):new Dictionary<int,long?>();
         var ledger=await db.Payments.AsNoTracking().Where(x=>ids.Contains(x.EnrollmentId)&&x.PaidAt<ends)
             .GroupBy(x=>x.EnrollmentId).Select(g=>new{Id=g.Key,
                 Tuition=g.Sum(x=>x.Kind=="TuitionReceipt"?x.Amount:x.Kind=="TuitionRefund"?-x.Amount:0),
@@ -96,7 +103,8 @@ public static partial class Management
             return new FunnelBucket(g.Key,g.First().Row.Partner,g.Count(x=>x.IsLead),g.Select(x=>x.Row.ContactId).Distinct().Count(),
                 enrolled.Count,enrolled.Count(x=>ledger.GetValueOrDefault(x.Row.EnrollmentId!.Value)?.Tuition>0),
                 enrolled.Count(x=>x.Row.Status=="Completed"),paid.Sum(x=>x!.Tuition),paid.Sum(x=>x!.Revenue),
-                enrolled.Sum(x=>x.Row.Cost??0),enrolled.Count(x=>!x.Row.Cost.HasValue));
+                enrolled.Sum(x=>costs.GetValueOrDefault(x.Row.EnrollmentId!.Value,x.Row.Cost)??0),
+                enrolled.Count(x=>!costs.GetValueOrDefault(x.Row.EnrollmentId!.Value,x.Row.Cost).HasValue));
         }).Select(x=>new{x.Key.Source,x.Key.Owner,ownerName=owners.GetValueOrDefault(x.Key.Owner,"Chưa phân công"),
             x.Key.PartnerId,x.Partner,x.Leads,x.Contacts,x.Enrolled,x.Paying,x.Completed,x.Tuition,x.Revenue,x.KnownCost,x.Unpriced})
             .OrderByDescending(x=>x.Enrolled).ThenByDescending(x=>x.Leads).ToList();

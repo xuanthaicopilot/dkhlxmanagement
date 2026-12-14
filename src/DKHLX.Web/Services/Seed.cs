@@ -22,6 +22,7 @@ public static class Seed
         if (version is not (SchemaInfo.LegacyVersion or SchemaInfo.CurrentVersion))
             throw new InvalidOperationException("Unsupported SQLite schema. Stop writers and apply the offline upgrades for the applicable source schema.");
         var features = scope.ServiceProvider.GetRequiredService<V3Features>();
+        features.StudentFinance = StudentFinanceSchema.Available(file);
         features.Available = version == SchemaInfo.CurrentVersion;
         if (features.Available)
             V3Migration.VerifyShape(file);

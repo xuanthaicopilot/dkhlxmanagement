@@ -1,5 +1,6 @@
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
+using DKHLX.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using static DKHLX.Web.Services.Rules;
 
@@ -16,13 +17,13 @@ public static partial class Management
         Need((from == null || from.Value.Year >= 2000) && (to == null || to.Value.Year is >= 2000 and < 9999)
             && (from == null || to == null || from <= to), "Khoảng ngày không hợp lệ.");
 
-    private static async Task<IResult> FinanceOverview(AppDb db, string? q, int? partnerId,
+    private static async Task<IResult> FinanceOverview(AppDb db, V3Features features, string? q, int? partnerId,
         DateOnly? from, DateOnly? to, int? page, int? size,string? sort)
     {
         CheckDays(from,to);
         var (pageNumber,pageSize)=Paging(page,size);
         var query=db.Enrollments.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(q)) query=query.Where(e=>e.Contact.Name.Contains(q)||e.Service.Contains(q));
+        query=FindStudents(query,db,features,q);
         if (partnerId.HasValue) query=query.Where(e=>e.PartnerId==partnerId);
         if (from.HasValue) query=query.Where(e=>e.CreatedAt>=StartOfLocalDay(from.Value));
         if (to.HasValue) query=query.Where(e=>e.CreatedAt<StartOfLocalDay(to.Value.AddDays(1)));
@@ -35,6 +36,18 @@ public static partial class Management
             e.TuitionAgreed,e.ReferralAgreed,e.TuitionDueOn,e.Version
         }).ToListAsync();
         var scope=query.Select(x=>x.Id);
+        var deals = features.StudentFinance
+            ? await db.EnrollmentDeals.AsNoTracking().Where(x=>scope.Contains(x.EnrollmentId)).ToDictionaryAsync(x=>x.EnrollmentId)
+            : new Dictionary<int,EnrollmentDeal>();
+        var adjustments = features.Available
+            ? await db.V3ReceivableChanges.Where(x=>scope.Contains(x.EnrollmentId)).GroupBy(x=>x.EnrollmentId)
+                .Select(g=>new { Id=g.Key, Amount=g.Sum(x=>x.Amount) }).ToDictionaryAsync(x=>x.Id,x=>x.Amount)
+            : new Dictionary<int,long>();
+        var credit = (await db.AttributionEvents.AsNoTracking()
+            .Where(x=>x.Kind=="Enrolled" && x.EnrollmentId.HasValue && scope.Contains(x.EnrollmentId.Value))
+            .OrderBy(x=>x.Id).Select(x=>new { Id=x.EnrollmentId!.Value, x.CreditedTo }).ToListAsync())
+            .GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>g.First().CreditedTo);
+        var owners = await db.Users.Select(x=>new { x.Id, x.DisplayName }).ToDictionaryAsync(x=>x.Id,x=>x.DisplayName);
         var plans=(await db.TuitionInstallments.AsNoTracking().Where(x=>scope.Contains(x.EnrollmentId))
             .OrderBy(x=>x.Number).Select(x=>new{x.EnrollmentId,x.Number,x.DueOn,x.Amount}).ToListAsync())
             .ToLookup(x=>x.EnrollmentId);
@@ -51,38 +64,65 @@ public static partial class Management
             var payments=ledger.GetValueOrDefault(x.Id);
             var tuition=payments?.Tuition??0;var referral=payments?.Referral??0;var dkhlx=payments?.Dkhlx??0;
             var cancelled=x.Status=="Cancelled";
-            var slices=plans[x.Id];
+            var deal=deals.GetValueOrDefault(x.Id);
+            var owner=credit.GetValueOrDefault(x.Id) ?? "";
+            var adjusted=checked(x.TuitionAgreed + adjustments.GetValueOrDefault(x.Id));
+            var margin=EstimatedMargin(deal,adjusted,x.ReferralAgreed,cancelled);
+            var slices=plans[x.Id].ToList();
+            var review=!cancelled && slices.Count>0 && slices.Sum(line=>line.Amount)!=adjusted;
             long dueTotal=0;
             DateOnly? nextDue=null;
-            if(slices.Any())
+            int? remaining=null;
+            if(!review && !cancelled && slices.Count>0)
             {
+                remaining=0;
                 var allocated=tuition;
                 foreach(var installment in slices)
                 {
                     allocated-=installment.Amount;
-                    if(allocated<0)nextDue??=installment.DueOn;
+                    if(allocated<0)
+                    {
+                        nextDue??=installment.DueOn;
+                        remaining++;
+                    }
                     if(installment.DueOn<today)dueTotal+=installment.Amount;
                 }
             }
-            else
+            else if(!review && !cancelled && tuition<adjusted && x.TuitionDueOn.HasValue)
             {
                 nextDue=x.TuitionDueOn;
-                if(nextDue<today)dueTotal=x.TuitionAgreed;
+                remaining=1;
+                if(nextDue<today)dueTotal=adjusted;
             }
             var overdue=cancelled?0:Math.Max(0,dueTotal-tuition);
             return new
             {
                 x.Id,x.Name,x.Service,x.Status,x.Partner,x.TuitionAgreed,x.ReferralAgreed,x.TuitionDueOn,x.Version,NextDue=nextDue,
+                PendingQuote=deal?.Medical=="Pending",AdjustedTotal=adjusted, ServiceLabel=deal?.Label(x.Service)??x.Service, Margin=margin, EmployeeId=owner,
+                Employee=owners.GetValueOrDefault(owner,"Chưa xác định"), Cost=deal?.Cost, ScheduleNeedsReview=review,
+                InstallmentsRemaining=remaining, FinalDue=review || cancelled ? null : slices.LastOrDefault()?.DueOn ?? x.TuitionDueOn,
                 TuitionPaid=tuition,ReferralPaid=referral,TuitionDkhlx=dkhlx,TuitionPartner=tuition-dkhlx,
-                TuitionRemaining=cancelled?0:x.TuitionAgreed-tuition,ReferralRemaining=cancelled?0:x.ReferralAgreed-referral,
+                TuitionRemaining=cancelled?0:Math.Max(0,adjusted-tuition),Overpaid=cancelled?0:Math.Max(0,tuition-adjusted),
+                ReferralRemaining=cancelled?0:x.ReferralAgreed-referral,
                 OverdueAmount=overdue,OverdueDays=overdue>0&&nextDue.HasValue?today.DayNumber-nextDue.Value.DayNumber:0
             };
         }).ToList();
+        var active=balances.Where(x=>x.Status!="Cancelled").ToList();
+        var byEmployee=active.GroupBy(x=>new { x.EmployeeId,x.Employee }).Select(group=>new
+        {
+            group.Key.EmployeeId,group.Key.Employee,Count=group.Count(),
+            Priced=group.Count(x=>x.Margin.HasValue),
+            Margin=group.Any(x=>x.Margin.HasValue)?group.Sum(x=>x.Margin):null,
+            Outstanding=group.Sum(x=>x.TuitionRemaining)
+        }).OrderByDescending(x=>x.Margin).ThenBy(x=>x.Employee).ToList();
         var totals=new
         {
             Count=balances.Count,TuitionPaid=balances.Sum(x=>x.TuitionPaid),TuitionRemaining=balances.Sum(x=>x.TuitionRemaining),
             ReferralPaid=balances.Sum(x=>x.ReferralPaid),ReferralRemaining=balances.Sum(x=>x.ReferralRemaining),
-            OverdueCount=balances.Count(x=>x.OverdueAmount>0),OverdueAmount=balances.Sum(x=>x.OverdueAmount)
+            OverdueCount=balances.Count(x=>x.OverdueAmount>0),OverdueAmount=balances.Sum(x=>x.OverdueAmount),
+            Overpaid=active.Sum(x=>x.Overpaid), ScheduleReviewCount=active.Count(x=>x.ScheduleNeedsReview),
+            Priced=active.Count(x=>x.Margin.HasValue),Unpriced=active.Count(x=>!x.Margin.HasValue),
+            Margin=active.Any(x=>x.Margin.HasValue)?active.Sum(x=>x.Margin):null
         };
         var ordered=sort switch
         {
@@ -94,7 +134,7 @@ public static partial class Management
         };
         var rows=ordered.Skip((pageNumber-1)*pageSize).Take(pageSize).ToList();
         await tx.CommitAsync();
-        return Results.Ok(new {rows,total=totals.Count,page=pageNumber,size=pageSize,totals});
+        return Results.Ok(new {rows,total=totals.Count,page=pageNumber,size=pageSize,totals,byEmployee});
     }
 
     private static IQueryable<Payment> FinanceLedger(AppDb db, DateOnly? from, DateOnly? to, int? partnerId)

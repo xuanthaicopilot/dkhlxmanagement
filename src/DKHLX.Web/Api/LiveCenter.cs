@@ -276,6 +276,7 @@ internal static class LiveCenter
             Audit(db,UserId(user),action,"LiveInteraction",id);await db.SaveChangesAsync();return Results.Ok();
         });
         admin.MapGet("/live/analytics",Analytics);
+        admin.MapGet("/live/performance",LivePerformance.Read);
     }
     private static async Task<IResult> Analytics(AppDb db,int? channel,int? session,string? service,string? owner)
     {

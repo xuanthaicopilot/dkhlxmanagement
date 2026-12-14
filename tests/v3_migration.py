@@ -60,7 +60,7 @@ def after_cutover(client):
     payment = client.post("/finance/payments", {"enrollmentId": enrollment["id"], "amount": 1, "kind": "TuitionReceipt",
         "recipient": "DKHLX", "method": "Bank", "paidAt": now.isoformat(), "operationId": str(uuid4())})
     assert payment["id"]
-    channel = client.post("/live/channels", {"channelExternalId": "migration-qa", "username": "migration-qa",
+    channel = client.post("/live/channels", {"channelExternalId": "migration-qa", "username": "migration_qa",
         "displayName": "QA synthetic"})["id"]
     client.put(f"/live/channels/{channel}", {"enabled": True})
     credentials = client.post("/integrations/clients", {"channelId": channel, "name": "QA migration",
@@ -243,7 +243,14 @@ def rehearse(root, old_app, app):
         assert len(admin.get("/v3/services")) == 20
     checkpoint(database(fresh))
     assert tables(database(fresh), v3=True) == tables(source, v3=True)
+    addon_backup = root / "before-student-finance.db"
+    run_command(app, env, "migrate-student-finance", addon_backup, "--confirm-offline")
+    assert tables(addon_backup) == legacy_shape
+    assert row_snapshot(addon_backup) == baseline
+    assert row_snapshot(source) == {**baseline, "EnrollmentDeals": []}
+    assert "already installed" in run_command(app, env, "migrate-student-finance", addon_backup, "--confirm-offline")
     assert tables(database(fresh)) == tables(source)
+    assert tables(database(fresh), v3=True) == tables(source, v3=True)
     print("QA-M03 PASS: fresh and migrated SQLite have identical legacy and V3 tables, constraints, and indexes")
 
     with patch.object(qa, "APP", app), qa.server(candidate):

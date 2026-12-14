@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay" or "migrate-student-finance") ? Array.Empty<string>() : args);
 // Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
@@ -26,6 +26,7 @@ if (args.Length > 0 && args[0] == "schema-version")
 }
 if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-operations") { OperationsMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-student-finance") { StudentFinanceSchema.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live-replay") { LiveReplay.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live") { LiveMigration.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live-channels") { LiveMigration.RunChannels(args, dbPath); return 0; }

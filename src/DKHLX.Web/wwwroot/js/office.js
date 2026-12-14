@@ -18,7 +18,7 @@ function officeCsv(path, filename, filters=[]) {
 const consentNames={InPerson:'Trực tiếp',Website:'Website',Phone:'Điện thoại',Zalo:'Zalo',Email:'Email',Paper:'Văn bản',Other:'Khác'};
 function consentFields(x={}) {
     return [
-        f('consent','Đã ghi nhận đồng ý chia sẻ','checkbox',!!x.consentAt),
+        f('consent','Đã ghi nhận đồng ý chia sẻ','checkbox',x.consent??!!x.consentAt),
         select('consentChannel','Kênh ghi nhận',Object.entries(consentNames),x.consentChannel,true),
         f('consentAt','Thời điểm đồng ý (giờ VN)','datetime-local',local(x.consentAt)),
         f('consentEvidence','Căn cứ đồng ý','textarea',x.consentEvidence??'',{wide:true,max:500})
@@ -93,18 +93,23 @@ async function officeFinance(token) {
         metric('Phí giới thiệu đã thu',money(t.referralPaid),totalCaption,'green'),
         metric('Phí giới thiệu còn lại',money(t.referralRemaining),totalCaption),
         metric('Học phí quá hạn',money(t.overdueAmount),t.overdueCount+' hồ sơ','warning')),
+    t.scheduleReviewCount?el('p','notice-box',t.scheduleReviewCount+' hồ sơ có lịch khác tổng phải thu. Chưa tính quá hạn cho đến khi lập lại lịch.'):null,
+    t.overpaid?el('p','notice-box','Thu thừa cần đối soát: '+money(t.overpaid)+'. Không bù với nợ hồ sơ khác.'):null,
     panel('Học phí & đối soát',el('div','toolbar',
         searchBox(financeFilters.q??'',q=>{financeFilters.q=q;financePage=1;navigate('finance');},'Tìm học viên hoặc dịch vụ'),
         btn('Lọc hồ sơ',apply),btn('Đối soát theo ngày',()=>navigate('reconciliation')),btn('Xuất sổ giao dịch CSV',exportLedger)),
         financeFilters.from||financeFilters.to||financeFilters.partnerId?el('p','muted',
             'Ngày ghi danh '+dayDisplay(financeFilters.from)+' – '+dayDisplay(financeFilters.to)+' · '+
             (partners.find(p=>p.id===financeFilters.partnerId)?.name??'Tất cả đối tác')):null,
-        table([['Học viên',r=>btn(r.name,()=>financeDetail(r.id),'ghost')],['Hạng bằng',r=>r.service],['Đối tác',r=>r.partner],
-            ['Học phí',r=>money(r.tuitionAgreed)],['Đã thu',r=>money(r.tuitionPaid)],['Còn lại',r=>money(r.tuitionRemaining)],
+        table([['Học viên',r=>btn(r.name,()=>financeDetail(r.id),'ghost')],['Dịch vụ / hạng bằng',r=>r.serviceLabel??r.service],['Nhân viên',r=>r.employee],['Đối tác',r=>r.partner],
+            ['Phải thu',r=>money(r.adjustedTotal??r.tuitionAgreed)],['Đã thu',r=>money(r.tuitionPaid)],
+            ['Còn lại',r=>r.status==='Cancelled'?'Đã hủy':r.pendingQuote?'Chờ chốt phí':r.overpaid?'Thừa '+money(r.overpaid):money(r.tuitionRemaining)],
+            ['Đợt còn lại',r=>r.status==='Cancelled'?'—':r.pendingQuote?'—':r.scheduleNeedsReview?'Rà soát lịch':r.installmentsRemaining??(r.tuitionRemaining?'Chưa lập':'Đã đủ')],
+            ['Hạn cuối',r=>dayDisplay(r.finalDue),r=>r.finalDue],
             ['Đợt đến hạn kế tiếp',r=>dayDisplay(r.nextDue),r=>r.nextDue],['Nợ quá hạn',r=>money(r.overdueAmount)],['Tuổi nợ',r=>r.overdueDays?r.overdueDays+' ngày':'—'],
             ['Thu DKHLX',r=>money(r.tuitionDkhlx)],['Thu đối tác',r=>money(r.tuitionPartner)],
             ['Phí giới thiệu còn',r=>money(r.referralRemaining)]],data.rows),
-        pager(data,p=>{financePage=p;navigate('finance');})));
+        pager(data,p=>{financePage=p;navigate('finance');})),meta.studentFinance?profitSummary(data):null);
 }
 
 async function officeReconciliation(token) {

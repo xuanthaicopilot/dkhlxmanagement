@@ -6,6 +6,8 @@ V3 dùng chung project và SQLite của V2.x. Bản V3 đã chạy trên Coolify
 
 ## Hướng dẫn sử dụng
 
+[Ghi danh trực tiếp, tính phí và nâng cấp SQLite](docs/STUDENT-FINANCE.md)
+
 Sau khi đăng nhập, mở **Trợ giúp → Hướng dẫn sử dụng**. Tìm theo tên chức năng hoặc thao tác, ví dụ `doi soat`, `thi lai` hoặc `kiem tra live dien thoai`. Trên điện thoại, bấm **Mở menu** trước khi chọn nhóm. Các mục hiển thị theo vai trò và cấu hình V3.
 
 | Công việc | Vị trí trong menu |
@@ -15,7 +17,7 @@ Sau khi đăng nhập, mở **Trợ giúp → Hướng dẫn sử dụng**. Tìm
 | Theo dõi hồ sơ, giấy tờ, lớp, tiến độ và lượt thi | **Học viên & đào tạo** → Học viên 360, Học viên, Lớp & lịch học, Giáo viên, Thi & cấp bằng, Sát hạch V3 |
 | Thiết lập đối tác, checklist và lộ trình | **Đối tác & quy trình** → Đối tác, Mẫu giấy tờ, Lộ trình phiên bản, Mẫu lộ trình |
 | Quản lý tiền, giá và đối soát | **Tài chính** → Tài chính, Giá và đối soát, Bảng giá dịch vụ, Đối soát quỹ, Đối soát CTV |
-| So sánh kết quả theo kỳ và phiên LIVE | **Báo cáo** → Báo cáo theo kỳ, Báo cáo ghi danh, Hiệu quả LIVE, Chi phí & doanh thu LIVE |
+| So sánh kết quả theo kỳ và phiên LIVE | **Báo cáo** → Báo cáo theo kỳ, Báo cáo ghi danh, [Hiệu quả LIVE](docs/LIVE-PERFORMANCE.md), LIVE · Báo cáo chăm sóc, Chi phí & doanh thu LIVE |
 | Cấp quyền, nhập xuất, tích hợp và sao lưu | **Quản trị** → Tài khoản, Import / Export, Ứng dụng tích hợp, Nhật ký, Sao lưu |
 | Xem hồ sơ học viên hoặc nhận bàn giao đối tác | **Cổng thông tin** → Hồ sơ của tôi |
 

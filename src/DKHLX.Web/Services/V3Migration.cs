@@ -230,7 +230,7 @@ internal static class V3Migration
         command.ExecuteNonQuery();
     }
 
-    private static bool HasSidecars(string file) =>
+    internal static bool HasSidecars(string file) =>
         File.Exists(file + "-wal") || File.Exists(file + "-shm") || File.Exists(file + "-journal");
 
     private static bool Within(string directory, string path)
@@ -240,7 +240,7 @@ internal static class V3Migration
             && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    private static void NoLinks(string path)
+    internal static void NoLinks(string path)
     {
         for (string? entry = path; entry is not null; entry = Path.GetDirectoryName(entry))
             if ((File.Exists(entry) || Directory.Exists(entry))

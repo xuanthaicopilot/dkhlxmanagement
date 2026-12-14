@@ -12,8 +12,8 @@ function registerCustomerChannels() {
         ConsentGranted:'Khách đồng ý', ConsentWithdrawn:'Khách từ chối', MissingPhone:'Chưa có SĐT', HasPhone:'Có SĐT', Always:'Mọi trường hợp',
         LIVE:'TikTok LIVE', Care:'Chăm sóc', Activity:'Công việc', Message:'Tin nhắn', Enrollment:'Ghi danh', Automation:'Tự động hóa' });
     menu.push(['live','TikTok LIVE','◉',['Admin']],['inbox','Hộp thư','✉',['Admin','Advisor']],
-        ['automation','Tự động hóa','↻',['Admin']],['integrations','Ứng dụng tích hợp','⇄',['Admin']],['conversion','Hiệu quả LIVE','▥',['Admin']]);
-    Object.assign(screens, {live:liveScreen, inbox:inboxScreen, automation:automationScreen, integrations:integrationScreen, conversion:analyticsScreen});
+        ['automation','Tự động hóa','↻',['Admin']],['integrations','Ứng dụng tích hợp','⇄',['Admin']],['live-performance','Hiệu quả LIVE','▥',['Admin']],['conversion','LIVE · Báo cáo chăm sóc','▥',['Admin']]);
+    Object.assign(screens, {live:liveScreen, inbox:inboxScreen, automation:automationScreen, integrations:integrationScreen, 'live-performance':livePerformanceScreen, conversion:analyticsScreen});
 }
 
 function leadCheckbox(lead) {
@@ -262,7 +262,7 @@ async function liveScreen(token) {
                         await navigate('live');
                         notice('Đã xóa kết nối TikTok.');
                     }))]],channels)),
-        panel('Phiên LIVE',table([['Phòng',s=>btn(s.externalRoomId,()=>sessionDetail(s.id))],['Kênh',s=>s.channelName],
+        panel('Phiên LIVE',btn('Xem hiệu quả LIVE',()=>navigate('live-performance')),table([['Phòng',s=>btn(s.externalRoomId,()=>sessionDetail(s.id))],['Kênh',s=>s.channelName],
             ['Bắt đầu',s=>date(s.startedAt)],['Kết thúc',s=>{const c=channels.find(x=>x.id===s.liveChannelId),state=c?channelState(c)?.status:null;return s.endedAt?date(s.endedAt):state==='connected'?'Đang thu bình luận':state==='disconnected'?'Gián đoạn kết nối':'Chưa ghi nhận kết thúc';}],['Thời lượng',s=>Math.max(0,Math.floor(((dt(s.endedAt)||new Date())-dt(s.startedAt))/60000))+' phút'],['Bình luận',s=>s.comments],['Khách',s=>s.contacts],['Lead mới',s=>s.newLeads]],sessions),
             morePages(sessionPage,sessions,30,async p=>{sessionPage=p;await navigate('live');})));
     pollDirectStatus(token, badgeWrap, logBox, direct.active?.status || 'idle');

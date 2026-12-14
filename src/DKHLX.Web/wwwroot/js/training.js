@@ -11,7 +11,7 @@ const trainingOptions=values=>values.map(value=>[value,trainingLabel(value)]);
 async function studentFiltersForm() {
     const partners=await api('/partners');
     formDialog('Lọc danh sách học viên',[
-        select('service','Hạng bằng / dịch vụ',meta.services,studentFilters.service,true),
+        select('service','Hạng bằng / dịch vụ',meta.studentFinance?[...meta.services,'Cấp mất GPLX']:meta.services,studentFilters.service,true),
         select('partnerId','Đối tác',partners.map(r=>[r.id,r.name]),studentFilters.partnerId,true,true),
         select('docs','Giấy tờ',[['missing','Còn thiếu'],['ready','Đã đủ']],studentFilters.docs,true),
         select('sort','Sắp xếp toàn bộ kết quả',[['newest','Mới nhất'],['oldest','Cũ nhất'],

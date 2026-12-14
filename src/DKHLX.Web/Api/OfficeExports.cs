@@ -1,4 +1,5 @@
 using DKHLX.Web.Data;
+using DKHLX.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
@@ -23,11 +24,12 @@ public static partial class Management
             await RecordExport(db,u,"Lead",rows.Count,reason);
             return file;
         });
-        admin.MapPost("/enrollments.csv",async(ExportRequest input,AppDb db,ClaimsPrincipal u)=>{
+        admin.MapPost("/enrollments.csv",async(ExportRequest input,AppDb db,ClaimsPrincipal u,V3Features features)=>{
             var reason=Required(input.Reason,500);
             var rows=await db.Enrollments.Include(e=>e.Contact).Include(e=>e.Partner).Include(e=>e.Course).OrderBy(e=>e.Id).ToListAsync();
+            var labels=await ServiceLabels(db,features,rows.Select(e=>e.Id));
             var file=Csv("enrollments.csv",["id","name","phone","service","status","partner","course"],
-                rows.Select(e=>new[]{e.Id.ToString(),e.Contact.Name,e.Contact.Phone,e.Service,e.Status,e.Partner?.Name??"",e.Course?.Name??""}));
+                rows.Select(e=>new[]{e.Id.ToString(),e.Contact.Name,e.Contact.Phone,labels.GetValueOrDefault(e.Id)?.Label(e.Service)??e.Service,e.Status,e.Partner?.Name??"",e.Course?.Name??""}));
             await RecordExport(db,u,"Enrollment",rows.Count,reason);
             return file;
         });

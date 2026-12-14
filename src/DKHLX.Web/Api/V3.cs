@@ -79,7 +79,7 @@ internal static partial class V3
 
     private static bool CanEditDocuments(ClaimsPrincipal user) => user.IsInRole(Roles.Admin) || user.IsInRole(Roles.Coordinator);
 
-    private static string EvidenceReference(string? input)
+    internal static string EvidenceReference(string? input)
     {
         var value = Required(input, 80);
         Need(Regex.IsMatch(value, @"^[A-Za-z][A-Za-z0-9-]{1,30}:[A-Za-z0-9_-]{2,48}$")

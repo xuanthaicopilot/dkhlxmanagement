@@ -2,6 +2,7 @@ namespace DKHLX.Web.Services;
 
 internal sealed class V3Features(IConfiguration configuration)
 {
+    internal bool StudentFinance { get; set; }
     internal bool Available { get; set; }
 
     internal bool Enabled(string module) => Available

@@ -133,6 +133,9 @@ internal static partial class V3
         var enrollment = await db.Enrollments.FindAsync(id);
         if (enrollment == null) return Results.NotFound();
         Version(enrollment.Version, i.Version);
+        Need(enrollment.Status != "Cancelled", "Không điều chỉnh khoản phải thu đã hủy.");
+        Need(!f.StudentFinance || !await db.EnrollmentDeals.AnyAsync(x=>x.EnrollmentId==id && x.Medical=="Pending"),
+            "Xác nhận giá chốt trước khi điều chỉnh.");
         Money(checked(enrollment.TuitionAgreed + await ReceivableAdjustment(db, id) + i.Amount));
         var row = new V3ReceivableChange { EnrollmentId = id, Amount = i.Amount, ReasonRef = reason, ActorId = actor, OperationId = i.OperationId };
         db.V3ReceivableChanges.Add(row);
@@ -164,10 +167,12 @@ internal static partial class V3
         var terms = canFinance ? await db.V3Terms.FindAsync(id) : null;
         Log(db, ctx, "Read", "Receivable", id);
         await db.SaveChangesAsync();
-        return Results.Ok(new { enrollment.TuitionAgreed, tuitionNet = paid, adjustment = adjusted,
-            signedBalance = checked(enrollment.TuitionAgreed + adjusted - paid), entries, plan, terms,
-            dueOn = enrollment.TuitionDueOn, hasDueDates = enrollment.TuitionDueOn != null || scheduled != null,
-            scheduleNeedsReview = scheduled != null && scheduled != checked(enrollment.TuitionAgreed + adjusted) });
+        var cancelled = enrollment.Status == "Cancelled";
+        var stale = !cancelled && scheduled != null && scheduled != checked(enrollment.TuitionAgreed + adjusted);
+        return Results.Ok(new { cancelled, enrollment.TuitionAgreed, tuitionNet = paid, adjustment = adjusted,
+            signedBalance = cancelled ? 0 : checked(enrollment.TuitionAgreed + adjusted - paid), entries, plan=cancelled||stale?[]:plan, terms,
+            dueOn = cancelled || stale ? null : enrollment.TuitionDueOn, hasDueDates = !cancelled && !stale && (enrollment.TuitionDueOn != null || scheduled != null),
+            scheduleNeedsReview = stale });
     }
 
     private static async Task<IResult> CreateSettlement(SettlementInput i, AppDb db, V3Features f, HttpContext ctx)

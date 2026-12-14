@@ -110,7 +110,7 @@ async function contactOverview(id) {
     if(token!==loadId)return;
     pushRoute('contacts',id);setActiveNavigation('contacts');
     show(panel('Chi tiết hồ sơ cá nhân',titleRow(data.contact.name,'Hồ sơ #'+id,
-        btn('Danh sách',()=>navigate('contacts')),admin()?btn('Sửa',()=>contactEdit(data.contact)):null),
+        btn('Danh sách',()=>navigate('contacts')),btn('Ghi danh',()=>directEnrollment(data.contact),'primary'),admin()?btn('Sửa',()=>contactEdit(data.contact)):null),
         kv([['Điện thoại',data.contact.phone],['Khu vực',data.contact.area]])),
         panel('Nhu cầu',table([['Mã Lead',r=>btn('#'+r.id,()=>leadDetail(r.id),'ghost')],
             ['Hạng bằng',r=>r.service],['Nguồn',r=>r.source],['Trạng thái',r=>status(r.status)]],data.leads)),

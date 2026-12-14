@@ -48,29 +48,64 @@ function installmentTable(rows) {
 }
 
 function installmentPanel(x,details) {
+    const lines=details.installments??[],due=x.adjustedTotal??x.tuitionAgreed;
+    const open=lines.filter(line=>line.remaining>0);
+    const mismatch=lines.length>0&&lines.reduce((a,line)=>a+line.amount,0)!==due;
+    const cancelled=x.status==='Cancelled',paid=net(x.payments,'Tuition');
+    const next=lines.length?open[0]?.dueOn:x.tuitionDueOn;
+    const ready=!mismatch&&!cancelled;
+    const remaining=x.deal?.medical==='Pending'?'Chờ chốt phí':lines.length?open.length+'/'+lines.length:paid>=due?'Đã đủ':x.tuitionDueOn?'1/1':'Chưa lập';
     return [
-        panel('Các đợt học phí',kv([['Giá gốc lúc ghi danh',details.baseCostAgreed==null?'Chưa có giá gốc':money(details.baseCostAgreed)],
-            ['Số đợt',details.installments.length]]),x.status==='Cancelled'?null:btn('Đặt kế hoạch đóng tiền',()=>installmentsForm(x,details)),
-            installmentTable(details.installments)),
+        panel('Các đợt học phí',kv([['Đợt còn lại',ready?remaining:'—'],
+            ['Hạn tiếp theo',ready&&paid<due?dayDisplay(next):'—'],
+            ['Hạn cuối',ready?dayDisplay(lines.at(-1)?.dueOn??x.tuitionDueOn):'—']]),
+            cancelled||x.deal?.medical==='Pending'?null:progress(due>0?Math.min(100,Math.round(100*paid/due)):0),
+            !cancelled&&mismatch?el('p','notice-box','Lịch cũ khác tổng phải thu. Đặt lại lịch trước khi theo dõi quá hạn.'):null,
+            cancelled||(!due&&!lines.length)?null:btn('Đặt kế hoạch đóng tiền',()=>installmentsForm(x,details)),
+            !cancelled&&!mismatch&&lines.length?installmentTable(lines):null),
         panel('Phí thi lại',table([['Lượt',r=>r.attemptNo],['Đợt thi',r=>r.title],['Phải thu',r=>money(r.feeAgreed)],
             ['Đã thu ròng',r=>money(r.paid)],['Còn lại',r=>money(r.feeAgreed-r.paid)],
-            ['Thao tác',r=>btn('Thu / hoàn',()=>paymentForm(x,r))]],details.examFees))
+            ['Thao tác',r=>btn('Thu / hoàn',()=>paymentForm(x,r))]],details.examFees??[]))
     ];
 }
 
 function installmentsForm(x,details) {
-    const text=details.installments.map(r=>r.dueOn+' | '+r.amount).join('\n');
-    formDialog('Đặt kế hoạch đóng học phí',[
-        f('lines','Mỗi dòng gồm ngày hạn và số tiền','textarea',text,{wide:true,max:3000})
-    ],async values=>{
-        const lines=(values.lines??'').split(/\r?\n/).filter(line=>line.trim()).map(line=>{
-            const parts=line.split('|').map(s=>s.trim());
-            if(parts.length!==2||!/^\d{4}-\d{2}-\d{2}$/.test(parts[0])||!/^\d+$/.test(parts[1]))
-                throw new Error('Nhập mỗi dòng theo mẫu 2026-12-31 | 1500000.');
-            return {dueOn:parts[0],amount:Number(parts[1])};
-        });
+    const total=x.adjustedTotal??x.tuitionAgreed;
+    const rows=el('div','schedule-edit wide');
+    const amount=el('div','deal-preview wide');amount.setAttribute('aria-live','polite');
+    const add=btn('+ Thêm đợt',()=>append({amount:Math.max(0,total-scheduled())||''}));
+    const initial=details.installments??[];
+    const form=formDialog('Đặt kế hoạch đóng học phí',[],async()=>{
+        const lines=read();
+        if(lines.length&&scheduled()!==total)throw new Error('Tổng các đợt chưa khớp khoản phải thu.');
+        if(!lines.length&&initial.length&&!confirm('Bỏ kế hoạch chia đợt? Khoản thu và hoàn đã ghi vẫn được giữ.'))return false;
         await api('/finance/'+x.id+'/installments','PUT',{lines,version:x.version});await financeDetail(x.id);
-    },'Ví dụ 2026-12-31 | 1500000. Tổng các đợt bằng học phí thỏa thuận. Ô trống sẽ bỏ kế hoạch chia đợt.');
+    },'Nhập đủ lịch từ đợt đầu, kể cả phần đã đóng. Ngày tăng dần, tối đa 24 đợt. Thu ròng phân bổ từ đợt đầu tiên.');
+    form.querySelector('.form-grid').append(rows,add,amount);
+    function read(){
+        return Array.from(rows.children,row=>({dueOn:row.querySelector('input[type=date]').value,
+            amount:row.querySelector('input[type=number]').valueAsNumber}));
+    }
+    function scheduled(){return read().reduce((a,line)=>a+(line.amount||0),0);}
+    function update(){
+        const sum=scheduled();
+        amount.textContent=rows.children.length?'Đã xếp '+money(sum)+' / '+money(total)+(sum===total?' · Đã khớp':sum<total?
+            ' · Thiếu '+money(total-sum):' · Vượt '+money(sum-total)):'Chưa chia đợt. Dùng hạn thanh toán chung nếu có.';
+        add.disabled=rows.children.length>=24;
+        Array.from(rows.children).forEach((row,n)=>{
+            row.querySelector('label span').textContent='Hạn đợt '+(n+1);
+            row.querySelector('button').setAttribute('aria-label','Bỏ đợt '+(n+1));
+        });
+    }
+    function append(line){
+        const [day]=fieldNode(f('dueOn','Ngày hạn','date',line.dueOn??'',{required:true}));
+        const [value]=fieldNode(f('amount','Số tiền (₫)','number',line.amount,{min:1,inputMode:'numeric',required:true}));
+        const row=el('div','schedule-line',day,value,btn('Bỏ',()=>{row.remove();update();},'ghost'));
+        rows.append(row);update();
+    }
+    rows.addEventListener('input',update);
+    if(initial.length)initial.forEach(append);else append({dueOn:x.tuitionDueOn,amount:total});
+    modal.scrollTop=0;
 }
 
 function receiptView(x,p) {

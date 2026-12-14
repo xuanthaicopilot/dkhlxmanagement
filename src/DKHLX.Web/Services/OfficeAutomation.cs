@@ -56,7 +56,7 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
         var active=db.Enrollments.Where(x=>(x.Status=="Pending"||x.Status=="Active") && (x.LeaveUntil==null||x.LeaveUntil<today));
         IQueryable<Candidate> candidates=trigger switch
         {
-            "OverdueTuition" => OverdueCandidates(db,active,today,dayKey),
+            "OverdueTuition" => OverdueCandidates(db,active,today,dayKey,await Api.V3.SchemaAvailable(db)),
             "MissingDocuments" => active.Where(e=>db.Documents.Any(x=>x.EnrollmentId==e.Id&&x.Required&&!x.Complete))
                 .Select(e=>new Candidate {EnrollmentId=e.Id,Owner=e.OwnerId,Key="documents:"+e.Id+":"+dayKey}),
             "UpcomingExam" => from attempt in db.ExamAttempts
@@ -104,18 +104,22 @@ internal sealed class OfficeAutomation(IServiceScopeFactory scopes,IConfiguratio
         return new{preview,count=rows.Count,created};
     }
 
-    private static IQueryable<Candidate> OverdueCandidates(AppDb db,IQueryable<Enrollment> active,DateOnly today,string dayKey)
+    private static IQueryable<Candidate> OverdueCandidates(AppDb db,IQueryable<Enrollment> active,DateOnly today,string dayKey,bool v3)
     {
         var due=db.TuitionInstallments.GroupBy(x=>x.EnrollmentId).Select(g=>new
-            {Id=g.Key,Overdue=(long?)g.Sum(x=>x.DueOn<today?x.Amount:0)});
+            {Id=g.Key,Sum=(long?)g.Sum(x=>x.Amount),Overdue=(long?)g.Sum(x=>x.DueOn<today?x.Amount:0)});
         var paid=db.Payments.GroupBy(x=>x.EnrollmentId).Select(g=>new
             {Id=g.Key,Total=(long?)g.Sum(x=>x.Kind=="TuitionReceipt"?x.Amount:x.Kind=="TuitionRefund"?-x.Amount:0)});
-        return from e in active
+        var agreed = v3 ? active.Select(e=>new { e.Id,e.OwnerId,e.TuitionDueOn,
+                Total=e.TuitionAgreed+db.V3ReceivableChanges.Where(c=>c.EnrollmentId==e.Id).Sum(c=>c.Amount) })
+            : active.Select(e=>new { e.Id,e.OwnerId,e.TuitionDueOn,Total=e.TuitionAgreed });
+        return from e in agreed
             join plan in due on e.Id equals plan.Id into plans
             from plan in plans.DefaultIfEmpty()
             join payment in paid on e.Id equals payment.Id into ledger
             from payment in ledger.DefaultIfEmpty()
-            where (plan.Overdue??(e.TuitionDueOn<today?e.TuitionAgreed:0))>(payment.Total??0)
+            where (plan.Sum==null || plan.Sum==e.Total)
+                && (plan.Overdue??(e.TuitionDueOn<today?e.Total:0))>(payment.Total??0)
             select new Candidate{EnrollmentId=e.Id,Owner=e.OwnerId,Key="tuition:"+e.Id+":"+dayKey};
     }
 }

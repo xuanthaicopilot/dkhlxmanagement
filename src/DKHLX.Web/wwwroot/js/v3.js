@@ -45,7 +45,7 @@ async function v3StudentList(request) {
     ], v3StudentFilter.sort));
     sort.addEventListener('change', () => reload({sort: sort.value}));
     show(panel('Học viên 360',
-        el('div', 'toolbar', searchBox(v3StudentFilter.q, q => reload({q}), 'Tìm học viên hoặc mã hồ sơ'), sort),
+        el('div', 'toolbar', searchBox(v3StudentFilter.q, q => reload({q}), 'Tìm học viên hoặc mã hồ sơ'), sort,staff()?btn('+ Thêm học viên',()=>directContact(true),'primary'):null),
         table([['Học viên', r => btn(r.name ?? ('Hồ sơ ' + r.id), () => v3StudentDetail(r.id), 'ghost')],
             ['Ghi danh', r => r.enrollments], ['Nhu cầu', r => r.leads]], rows.rows),
         pager(rows, page => reload({page}))));
@@ -67,7 +67,7 @@ async function v3StudentDetail(id) {
     const list = () => detail.replaceChildren(...[
         panel('Ghi danh', table([
             ['Mã', r => r.id], ['Dịch vụ', r => r.service], ['Trạng thái', r => v3Label(r.status)],
-            ['Thao tác', r => btn('Xem hồ sơ', () => refresh(() => v3EnrollmentDetail(r, detail, list)))]
+            ['Thao tác', r => el('div','row',btn('Xem hồ sơ', () => refresh(() => v3EnrollmentDetail(r, detail, list))),finance()?btn('Tài chính',()=>financeDetail(r.id)):null)]
         ], data.enrollments)),
         data.leads.length ? panel('Nhu cầu', table([
             ['Mã', r => btn(String(r.id), () => leadDetail(r.id), 'ghost')], ['Dịch vụ', r => r.service],
@@ -156,6 +156,7 @@ async function v3ReceivableView(id, target) {
     target.replaceChildren(panel('Học phí', kv([['Thỏa thuận', money(data.tuitionAgreed)], ['Đã thu ròng', money(data.tuitionNet)],
         ['Điều chỉnh', money(data.adjustment)], [data.signedBalance < 0 ? 'Thu thừa' : 'Còn phải thu', money(Math.abs(data.signedBalance))],
         ['Hạn chung', data.dueOn ?? 'Chưa xác định']]),
+    data.cancelled ? el('p','notice-box','Hồ sơ đã hủy. Chỉ hiển thị lịch sử thu và hoàn.') : null,
     data.scheduleNeedsReview ? el('p','notice-box','Tổng các đợt cần rà soát sau khi điều chỉnh học phí.') : null,
     table([['Đợt', r => r.number], ['Ngày đến hạn', r => r.dueOn], ['Số tiền', r => money(r.amount), r => r.amount],
         ['Đã thu', r => money(r.paid), r => r.paid], ['Còn lại', r => money(r.remaining), r => r.remaining]], data.plan),
