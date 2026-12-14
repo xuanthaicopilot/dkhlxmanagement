@@ -205,17 +205,22 @@ public static partial class Management
             Need(i.ReferralAgreed==0||i.PartnerId.HasValue,"Cần đối tác để theo dõi phí giới thiệu.");
             Need(i.TuitionDueOn==null || IsFinance(u), "Cần quyền tài chính để đặt hạn thanh toán.");
             CheckDays(null,i.TuitionDueOn);
+            Need(!i.UseGeneralPrice || i.Deal == null && i.PriceVersionId == null && i.TuitionAgreed == 0,
+                "Không kết hợp giá chung và giá khác trên cùng hồ sơ.");
+            var tariffKey = TariffKey(service, i.Deal?.Procedure);
+            var tariff = await db.ServicePrices.AsNoTracking().SingleOrDefaultAsync(p => p.Service == tariffKey);
+            if (i.UseGeneralPrice) CheckGeneralPrice(tariff, i.ExpectedGeneralQuote);
             EnrollmentDeal? deal = null;
             if (i.Deal != null)
             {
                 Need(features.StudentFinance, "Chưa cài dữ liệu chi tiết chi phí.");
                 Need(i.PriceVersionId==null && i.TuitionAgreed==0, "Không kết hợp giá tổng hoặc bảng giá V3 với chi tiết giá chốt.");
-                deal = ValidateDeal(service,i.Deal,IsFinance(u),i.PartnerId!=null);
+                deal = ValidateDeal(service,i.Deal,IsFinance(u),i.PartnerId!=null,tariff);
                 if (deal.Medical=="Pending") Need(i.ReferralAgreed==0 && i.TuitionDueOn==null,"Chưa xác nhận giá.");
             }
             var x=new Enrollment{ContactId=cid,LeadId=lead?.Id,Service=service,JourneyTemplateId=t.Id,PartnerId=i.PartnerId,
-                RequestedCourseId=i.CourseId,OwnerId=owner,TuitionDueOn=i.TuitionDueOn,TuitionAgreed=deal?.Total ?? Money(i.TuitionAgreed),ReferralAgreed=Money(i.ReferralAgreed),
-                BaseCostAgreed=await db.ServicePrices.Where(price=>price.Service==service).Select(price=>(long?)price.BaseCost).SingleOrDefaultAsync(),
+                RequestedCourseId=i.CourseId,OwnerId=owner,TuitionDueOn=i.TuitionDueOn,TuitionAgreed=deal?.Total ?? Money(i.UseGeneralPrice ? tariff!.DefaultQuote : i.TuitionAgreed),ReferralAgreed=Money(i.ReferralAgreed),
+                BaseCostAgreed=tariff?.BaseCost,
                 Steps=t.Steps.OrderBy(s=>s.Position).Select(s=>new StudentStep{Title=s.Title,Position=s.Position,
                     DueAt=s.DueDays.HasValue?Now.AddDays(s.DueDays.Value):null}).ToList()};
             await V3.SetStepDueDates(db,x,features);db.Enrollments.Add(x);
@@ -228,6 +233,8 @@ public static partial class Management
                 x.BaseCostAgreed=deal.ServiceCost;
             }
             if (i.OperationId.HasValue) Audit(db,Actor(u),"Create","EnrollmentRequest",i.OperationId.Value);
+            if (i.UseGeneralPrice || i.Deal?.UseGeneralPrice == true)
+                AuditChange(db,u,"EnrollmentDefaultPrice",x.Id,new { },new { Tariff = tariffKey, DefaultQuote = tariff!.DefaultQuote });
             if (deal?.Medical != "Pending") await V3.SnapshotTerms(db,x,i,features,u);
             else Need(i.PricingReasonRef == null,"Chưa xác nhận giá.");
             if (!await V3.SnapshotDocuments(db,x,features)) await AddStandardDocuments(db,x);

@@ -177,6 +177,7 @@ async function contactEdit(row) {
 }
 async function enrollForm(lead=null,contact=null,draft={}) {
     await refs();
+    const prices=await api('/pricing/quotes');
     const ts=templateCache.filter(t=>t.active&&(!lead||t.service===lead.service));
     if(!ts.length)throw new Error('Chưa có mẫu lộ trình phù hợp. Quản trị có thể tạo trong Mẫu lộ trình.');
     const template=ts.find(t=>t.id===draft.templateId)??ts[0];
@@ -194,13 +195,34 @@ async function enrollForm(lead=null,contact=null,draft={}) {
         select('templateId','Mẫu lộ trình',ts.map(t=>[t.id,`${t.service} · ${t.name} v${t.version}`]),template.id,false,true),
         partnerField(draft.partnerId),{...courseField(draft.courseId,template.service,draft.partnerId),title:'Lớp dự kiến'},
         ...(lead?[]:ownerField(draft.ownerId)),
-        ...(admin()?[f('tuitionAgreed','Học phí thỏa thuận (VND)','number',draft.tuitionAgreed??0),
+        ...(admin()?[f('manualQuote','Nhập giá thỏa thuận khác','checkbox',!!draft.manualQuote),
+            f('tuitionAgreed','Học phí thỏa thuận (VND)','number',draft.tuitionAgreed??'',{required:true}),
             f('referralAgreed','Phí giới thiệu (VND)','number',draft.referralAgreed??0)]:[])
     ],async v=>{
+        const tariff=priceFor(v.templateId);
+        const useGeneral=!!tariff&&!v.manualQuote;
+        if(!tariff&&!admin())throw new Error('Dịch vụ chưa có bảng giá chung. Nhờ Admin/Finance cấu hình giá trước; hoặc dùng ghi danh trực tiếp để lưu hồ sơ chờ xác nhận.');
         const r=await api('/enrollments','POST',{...v,leadId:lead?.id??null,contactId:contact?.id??null,
-            tuitionAgreed:v.tuitionAgreed||0,referralAgreed:v.referralAgreed||0});
+            useGeneralPrice:useGeneral,expectedGeneralQuote:useGeneral?tariff.defaultQuote:null,
+            tuitionAgreed:useGeneral?0:v.tuitionAgreed??0,referralAgreed:v.referralAgreed??0});
         await studentDetail(r.id);
     },'Chọn mẫu lộ trình và lớp dự kiến nếu đã có. Xác nhận xếp lớp khi đủ checklist.',{actions});
+    const priceFor=id=>prices.find(p=>p.service===ts.find(t=>t.id===Number(id))?.service);
+    const priceNotice=el('p','notice-box wide');
+    form.querySelector('.form-grid').append(priceNotice);
+    const showPrice=()=>{
+        const tariff=priceFor(form.elements.templateId.value);
+        const manual=form.elements.manualQuote;
+        if(manual){
+            manual.closest('label').hidden=!tariff;
+            manual.disabled=!tariff;
+            const price=form.elements.tuitionAgreed;
+            price.readOnly=!!tariff&&!manual.checked;
+            if(price.readOnly)price.value=tariff.defaultQuote;
+        }
+        priceNotice.textContent=tariff?'Giá chung: '+money(tariff.defaultQuote)+(manual?.checked?' · Đang nhập giá thỏa thuận khác.':' · Áp dụng khi ghi danh.') :
+            'Dịch vụ chưa có giá chung.'+(admin()?' Nhập giá chốt hoặc thiết lập bảng giá trước.':'');
+    };
     const sync=()=>{
         const current=Number(form.elements.courseId.value)||null;
         const service=ts.find(t=>t.id===Number(form.elements.templateId.value))?.service;
@@ -212,8 +234,12 @@ async function enrollForm(lead=null,contact=null,draft={}) {
         form.elements.courseId.disabled=partner==null;
     };
     form.elements.partnerId.addEventListener('change',sync);
-    form.elements.templateId.addEventListener('change',sync);
-    sync();
+    form.elements.templateId.addEventListener('change',()=>{
+        if(admin()){form.elements.manualQuote.checked=false;form.elements.tuitionAgreed.value='';}
+        sync();showPrice();
+    });
+    form.elements.manualQuote?.addEventListener('change',showPrice);
+    sync();showPrice();
 }
 let studentQ='',studentState='',studentPage=1,studentFilters={};screens.students=async id=>{const d=await api(`/enrollments?q=${encodeURIComponent(studentQ)}&status=${encodeURIComponent(studentState)}&page=${studentPage}&${queryArgs(studentFilters)}`);if(id!==loadId)return;show(panel('Danh sách học viên',el('div','toolbar',searchBox(studentQ,q=>{studentQ=q;studentPage=1;navigate('students');}),filterSelect(meta.enrollmentStates,studentState,s=>{studentState=s;studentPage=1;navigate('students');}),btn('Lọc toàn bộ hồ sơ',studentFiltersForm),btn('Ghi danh từ hồ sơ',()=>navigate('contacts')),btn('+ Thêm học viên',()=>directContact(true),'primary')),table([['Học viên',r=>btn(r.name,()=>studentDetail(r.id),'ghost')],['Điện thoại',r=>r.phone],['Dịch vụ / hạng bằng',r=>r.serviceLabel??r.service],['Đối tác',r=>r.partner],['Lớp',r=>r.course],['Trạng thái',r=>status(r.status)],['Tiến độ',r=>`${r.done}/${r.steps}`],['Thiếu giấy tờ',r=>r.missingDocuments]],d.rows),pager(d,p=>{studentPage=p;navigate('students');})));};
 function stepList(steps,edit){return el('div','',steps.map(s=>el('div','step',el('div','step-no '+(['Done','Skipped'].includes(s.status)?'done':''),s.position),el('div','',el('strong','',s.title),el('small','',`Dự kiến: ${date(s.dueAt)} · Hoàn thành: ${date(s.completedAt)}`),s.notes?el('small','',s.notes):null),el('div','row',status(s.status),edit?btn('Cập nhật',()=>edit(s)):null))));}

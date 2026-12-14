@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
+using DKHLX.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using static DKHLX.Web.Services.Rules;
 
@@ -8,8 +9,10 @@ namespace DKHLX.Web.Api;
 
 public static partial class Management
 {
-    private record PricingInput(string? Service, long BaseCost, long DefaultQuote);
+    private record PricingInput(string? Service, long? BaseCost, long? DefaultQuote, bool VerifyExisting = false, long? ExpectedBaseCost = null, long? ExpectedDefaultQuote = null);
     private record AdvisorQuoteInput(string? Service, string? AdvisorId, long Quote);
+    private static string PriceService(string? code) => code == "Cấp mất GPLX" ? code : Choice(code, ServiceCodes);
+
     private record InstallmentInput(DateOnly DueOn, long Amount);
     private record InstallmentPlan(List<InstallmentInput>? Lines, Guid Version);
 
@@ -35,17 +38,20 @@ public static partial class Management
         finance.MapPut("/pricing/service", async (PricingInput i, AppDb db, ClaimsPrincipal u) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
-            var key = Choice(i.Service, ServiceCodes);
+            var key = PriceService(i.Service);
             var row = await db.ServicePrices.FindAsync(key);
+            Need(i.BaseCost.HasValue && i.DefaultQuote.HasValue, "Nhập đủ giá gốc và giá bán mặc định.");
+            if (i.VerifyExisting && (row?.BaseCost != i.ExpectedBaseCost || row?.DefaultQuote != i.ExpectedDefaultQuote))
+                throw new ConflictException("Bảng giá đã được cập nhật. Mở lại để xem số mới.");
             if (row == null) db.ServicePrices.Add(row = new ServicePrice { Service = key });
             AuditChange(db,u,"ServicePrice",key,new{row.BaseCost,row.DefaultQuote},new{i.BaseCost,i.DefaultQuote});
-            row.BaseCost=Money(i.BaseCost);row.DefaultQuote=Money(i.DefaultQuote);
+            row.BaseCost=Money(i.BaseCost!.Value);row.DefaultQuote=Money(i.DefaultQuote!.Value);
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
         });
         finance.MapPut("/pricing/advisor", async (AdvisorQuoteInput i, AppDb db, ClaimsPrincipal u) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync();
-            var service = Choice(i.Service, ServiceCodes);
+            var service = PriceService(i.Service);
             var advisor = Required(i.AdvisorId);
             Need(await db.ServicePrices.AnyAsync(x=>x.Service==service),"Thiết lập bảng giá dịch vụ trước.");
             Need(await (from user in db.Users join ur in db.UserRoles on user.Id equals ur.UserId

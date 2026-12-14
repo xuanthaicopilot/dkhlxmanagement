@@ -67,7 +67,17 @@ public static partial class Management
         return 0;
     }
 
-    private static EnrollmentDeal ValidateDeal(string service, DealInput i, bool finance, bool hasPartner)
+    private static string TariffKey(string service, string? procedure = null) =>
+        service == "Cấp đổi GPLX" && procedure == "Lost" ? "Cấp mất GPLX" : service;
+
+    private static void CheckGeneralPrice(ServicePrice? price, long? expected)
+    {
+        Need(price != null, "Dịch vụ chưa có bảng giá chung. Cấu hình giá hoặc nhập giá thỏa thuận.");
+        if (expected.HasValue && price!.DefaultQuote != expected)
+            throw new ConflictException("Bảng giá đã thay đổi. Mở lại biểu mẫu để kiểm tra giá mới.");
+    }
+
+    private static EnrollmentDeal ValidateDeal(string service, DealInput i, bool finance, bool hasPartner, ServicePrice? tariff = null)
     {
         var procedure = service switch
         {
@@ -82,18 +92,31 @@ public static partial class Management
             "Phí tra cứu và cập nhật thông tin chỉ dành cho cấp mất hoặc cấp đổi GPLX.");
         var basis = Choice(i.RevenueBasis, ["Unconfirmed","Service","Referral"]);
         Need(basis != "Referral" || hasPartner, "Hồ sơ thu hộ phải có đối tác.");
-        var medical = Choice(i.Medical, ["Pending","Self","Center"]);
+        var medical = Choice(i.Medical, ["Pending","Unspecified","Self","Center"]);
+        if (i.UseGeneralPrice)
+        {
+            CheckGeneralPrice(tariff, i.ExpectedGeneralQuote);
+            Need(i.QuotedPrice == null, "Không kết hợp giá chung với giá thỏa thuận khác.");
+        }
+        if (!finance)
+            Need(i.QuotedPrice == null && i.ServiceCost == null && i.MedicalCost == null &&
+                i.LookupCost == null && i.CorrectionCost == null && !i.Lookup && !i.Correction &&
+                basis == "Unconfirmed" && (medical == "Pending" || i.UseGeneralPrice && medical == "Unspecified"),
+                "Chỉ Admin/Finance được nhập giá riêng hoặc xác nhận phụ phí.");
+        Need(!i.UseCatalogCost || tariff == null || i.ServiceCost == null, "Giá gốc lấy từ bảng giá chung.");
         if (medical == "Pending")
-            Need(i.QuotedPrice == null && i.ServiceCost == null && !i.Lookup && !i.Correction && basis == "Unconfirmed",
+            Need(!i.UseGeneralPrice && i.QuotedPrice == null && i.ServiceCost == null && !i.Lookup && !i.Correction && basis == "Unconfirmed",
                 "Chọn nơi khám trước khi xác nhận thỏa thuận.");
         else
-            Need(finance && i.QuotedPrice.HasValue, "Cần quyền tài chính và giá chốt dịch vụ.");
+            Need(i.UseGeneralPrice || finance && i.QuotedPrice.HasValue, "Cần giá chung hoặc giá chốt do Admin/Finance nhập.");
         var row = new EnrollmentDeal
         {
             Procedure = procedure, LicenseClass = license, FromClass = from,
             Medical = medical, MedicalFee = medical == "Center" ? ExtraFee : 0,
             LookupFee = i.Lookup ? ExtraFee : 0, CorrectionFee = i.Correction ? ExtraFee : 0,
-            QuotedPrice = Money(i.QuotedPrice ?? 0), ServiceCost = CostFor(true, i.ServiceCost),
+            QuotedPrice = Money(i.UseGeneralPrice ? tariff!.DefaultQuote : i.QuotedPrice ?? 0),
+            ServiceCost = medical == "Pending" ? null : CostFor(true,
+                i.UseGeneralPrice || i.UseCatalogCost && tariff != null ? tariff!.BaseCost : i.ServiceCost),
             MedicalCost = CostFor(medical == "Center", i.MedicalCost),
             LookupCost = CostFor(i.Lookup, i.LookupCost), CorrectionCost = CostFor(i.Correction, i.CorrectionCost),
             RevenueBasis = basis
@@ -121,7 +144,8 @@ public static partial class Management
         Version(row.Version, i.Version);
         Need(row.Status != "Cancelled", "Không thay đổi thỏa thuận đã hủy.");
         Need(i.Deal != null && i.Deal.Medical != "Pending", "Chọn nơi khám và xác nhận giá chốt.");
-        var next = ValidateDeal(row.Service, i.Deal!, true, row.PartnerId != null);
+        Need(!i.Deal!.UseGeneralPrice && !i.Deal.UseCatalogCost, "Chỉnh giá đã chốt trong hồ sơ, không áp lại bảng giá mới.");
+        var next = ValidateDeal(row.Service, i.Deal, true, row.PartnerId != null);
         next.EnrollmentId = id;
         var prior = await db.EnrollmentDeals.FindAsync(id);
         var firstQuote = prior?.Medical == "Pending";

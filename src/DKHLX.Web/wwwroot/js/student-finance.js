@@ -42,7 +42,9 @@ function directContact(asStudent=false,draft={}) {
 
 const dealMoney=n=>n==null?'Chưa xác định':money(n);
 const priceBases=[['Unconfirmed','Chưa xác định'],['Service','Trung tâm cung cấp dịch vụ'],['Referral','Thu hộ · chỉ hưởng phí giới thiệu']];
-function dealFields(x={}) {
+const catalogKey=(service,procedure)=>service==='Cấp đổi GPLX'&&procedure==='Lost'?'Cấp mất GPLX':service;
+const findTariff=(prices,service,procedure)=>prices?.find(p=>p.service===catalogKey(service,procedure));
+function dealFields(x={},newEnrollment=false) {
     const d=x.deal??{};
     const cost=(name,title,value)=>f(name,title+' (₫)','number',value??'',{inputMode:'numeric',placeholder:'Chưa xác định'});
     return [
@@ -50,8 +52,9 @@ function dealFields(x={}) {
         select('fromClass','Hạng hiện tại',meta.licenseClasses,d.fromClass),
         select('licenseClass','Hạng bằng cần cấp',meta.licenseClasses,d.licenseClass),
         ...(!finance()?[]:[
+            ...(newEnrollment?[f('manualQuote','Nhập giá thỏa thuận khác','checkbox',false)]:[]),
             f('quotedPrice','Giá chốt chưa cộng phí (₫)','number',d.medical==='Pending'?'':d.quotedPrice??x.tuitionAgreed??'',{required:true,inputMode:'numeric'}),
-            select('medical','Khám sức khỏe',[['Self','Tự khám · không thu'],['Center','Tại trung tâm · +'+money(meta.extraFee)]],d.medical),
+            select('medical','Khám sức khỏe',[['Unspecified','Chưa chọn nơi khám · chưa thu'],['Self','Tự khám · không thu'],['Center','Tại trung tâm · +'+money(meta.extraFee)]],d.medical),
             f('lookup','Tra cứu · +'+money(meta.extraFee),'checkbox',!!d.lookupFee),
             f('correction','Cập nhật thông tin sai · +'+money(meta.extraFee),'checkbox',!!d.correctionFee),
             f('tuitionDueOn','Hạn chung nếu chưa chia đợt','date',x.tuitionDueOn??''),
@@ -66,17 +69,21 @@ function dealFields(x={}) {
     ];
 }
 
-function readDeal(v,service) {
+function readDeal(v,service,prices=null) {
     const procedure=service==='Cấp đổi GPLX'?v.procedure:service==='Nâng hạng'?'Upgrade':'Standard';
     const identity={procedure,licenseClass:procedure==='Standard'?null:v.licenseClass,fromClass:procedure==='Upgrade'?v.fromClass:null};
-    if(!finance())return {...identity,medical:'Pending',revenueBasis:'Unconfirmed'};
+    const tariff=findTariff(prices,service,procedure);
+    const useDefault=!!tariff&&!v.manualQuote;
+    if(!finance())return {...identity,medical:useDefault?'Unspecified':'Pending',revenueBasis:'Unconfirmed',
+        useGeneralPrice:useDefault,expectedGeneralQuote:tariff?.defaultQuote??null};
     const lookup=service==='Cấp đổi GPLX'&&v.lookup,correction=service==='Cấp đổi GPLX'&&v.correction;
-    return {...identity,medical:v.medical,lookup,correction,quotedPrice:v.quotedPrice,serviceCost:v.serviceCost,
+    return {...identity,medical:v.medical,lookup,correction,quotedPrice:useDefault?null:v.quotedPrice,serviceCost:tariff?null:v.serviceCost,
+        useGeneralPrice:useDefault,expectedGeneralQuote:useDefault?tariff.defaultQuote:null,useCatalogCost:!!tariff,
         lookupCost:lookup?v.lookupCost:null,correctionCost:correction?v.correctionCost:null,
         medicalCost:v.medical==='Center'?v.medicalCost:null,revenueBasis:v.revenueBasis};
 }
 
-function bindDeal(form,getService,x={},prices=[]) {
+function bindDeal(form,getService,x={},prices=null) {
     const fields=form.elements;
     const grid=form.querySelector('.form-grid');
     const heading=(name,title)=>fields[name].closest('label').before(el('strong','wide deal-section',title));
@@ -91,12 +98,24 @@ function bindDeal(form,getService,x={},prices=[]) {
         heading('revenueBasis','Nội bộ · giá vốn và lợi nhuận');
         fields.revenueBasis.closest('label').before(el('p','wide muted small',
             'Chỉ nhập chi phí trung tâm chịu. Chưa biết thì để trống, không thay bằng 0. Phí thu hộ không phải doanh thu.'));
-        grid.append(preview);
     }
+    grid.append(preview);
     function sync(){
         const service=getService(),paper=service==='Cấp đổi GPLX',upgrade=service==='Nâng hạng';
         visible('procedure',paper);visible('fromClass',upgrade);visible('licenseClass',paper||upgrade);
-        if(!finance())return;
+        const tariff=(!paper||fields.procedure.value)?findTariff(prices,service,fields.procedure.value):null;
+        if(!finance()){
+            preview.textContent=tariff?'Giá chung: '+money(tariff.defaultQuote)+' · Chưa cộng phụ phí.':
+                'Chưa có giá chung cho lựa chọn này. Tài chính sẽ xác nhận.';
+            return;
+        }
+        if(prices){
+            visible('manualQuote',!!tariff);
+            fields.quotedPrice.readOnly=!!tariff&&!fields.manualQuote.checked;
+            fields.serviceCost.readOnly=!!tariff;
+            if(fields.quotedPrice.readOnly)fields.quotedPrice.value=tariff.defaultQuote;
+            if(tariff)fields.serviceCost.value=tariff.baseCost;
+        }
         const lookup=paper&&fields.lookup.checked,correction=paper&&fields.correction.checked;
         const center=fields.medical.value==='Center';
         visible('lookup',paper);visible('correction',paper);
@@ -111,20 +130,30 @@ function bindDeal(form,getService,x={},prices=[]) {
         if(fields.reasonRef)fields.reasonRef.required=next!==x.adjustedTotal;
         preview.replaceChildren(el('div','row between',el('span','','Tổng học viên phải trả'),
             el('strong','',!fields.medical.value||!Number.isSafeInteger(next)?'Chưa đủ thông tin':money(next))),
+            prices?el('div','small',tariff?(fields.manualQuote.checked?'Đang dùng giá thỏa thuận khác.':'Đang dùng giá chung · '+money(tariff.defaultQuote)):
+                'Chưa cấu hình giá chung cho lựa chọn này.'):null,
             el('div','small','Phí cộng thêm: '+money(fee)+(adjusted?' · Điều chỉnh khác: '+money(adjusted):'')),
             el('div','small','Lãi gộp dự kiến: '+(Number.isSafeInteger(margin)&&fields.medical.value?money(margin):'Chưa đủ dữ liệu')),
             x.installments?.length&&Number.isFinite(next)&&next!==x.adjustedTotal?
                 el('strong','','Cần kiểm tra lại lịch đóng sau khi đổi tổng tiền.'):null);
     }
     if(fields.templateId)fields.templateId.addEventListener('change',()=>{
-        const service=getService();
         if(finance()){
             fields.lookup.checked=fields.correction.checked=false;
             for(const key of ['medicalCost','lookupCost','correctionCost','quotedPrice','medical','revenueBasis'])
                 fields[key].value=key==='revenueBasis'?'Unconfirmed':'';
-            fields.serviceCost.value=prices.find(p=>p.service===service)?.baseCost??'';
+            fields.serviceCost.value='';
+            fields.manualQuote.checked=false;
+            fields.medical.value='Unspecified';
         }
         fields.procedure.value=fields.fromClass.value=fields.licenseClass.value='';
+        sync();
+    });
+    fields.procedure.addEventListener('change',()=>{
+        if(prices&&finance()){
+            fields.manualQuote.checked=false;
+            fields.quotedPrice.value=fields.serviceCost.value='';
+        }
         sync();
     });
     form.addEventListener('input',sync);form.addEventListener('change',sync);
@@ -139,23 +168,23 @@ async function directEnrollment(contact=null,newContact=null) {
     await refs();
     const templates=templateCache.filter(t=>t.active);
     if(!templates.length)throw new Error('Cần ít nhất một mẫu lộ trình đang hoạt động.');
-    const prices=finance()?(await api('/pricing')).services:[];
+    const prices=finance()?(await api('/pricing')).services:await api('/pricing/quotes');
     const operationId=crypto.randomUUID();
     const findService=id=>templates.find(t=>t.id===Number(id))?.service;
     const form=formDialog((newContact?'2 / 2 · ':'')+'Ghi danh trực tiếp',[
         {...select('templateId','Dịch vụ / hạng bằng',templates.map(t=>[t.id,
             (t.service==='Cấp đổi GPLX'?'Cấp đổi / cấp mất GPLX':t.service)+' · '+t.name+' v'+t.version]),'',false,true),wide:true},
         ...ownerField(me.id),partnerField(),
-        {...courseField('', '', 0),title:'Lớp dự kiến',disabled:true},...dealFields()
+        {...courseField('', '', 0),title:'Lớp dự kiến',disabled:true},...dealFields({},true)
     ],async v=>{
         const service=findService(v.templateId);
         const result=await api('/enrollments','POST',{
             newContact,contactId:contact?.id??null,operationId,templateId:v.templateId,
-            partnerId:v.partnerId,courseId:v.courseId,ownerId:v.ownerId,referralAgreed:v.referralAgreed??0,tuitionDueOn:v.tuitionDueOn||null,deal:readDeal(v,service)
+            partnerId:v.partnerId,courseId:v.courseId,ownerId:v.ownerId,referralAgreed:v.referralAgreed??0,tuitionDueOn:v.tuitionDueOn||null,deal:readDeal(v,service,prices)
         });
         modal.close();await studentDetail(result.id);
     },(contact?'Hồ sơ #'+contact.id+' · ':'Người mới · ')+(contact??newContact).name+
-        (finance()?' · Chưa ghi nhận thu tiền.':' · Bộ phận tài chính sẽ xác nhận giá và phí.'),
+        (finance()?' · Chưa ghi nhận thu tiền.':' · Dùng giá chung nếu đã có; tài chính xác nhận phụ phí.'),
         {submitLabel:'Ghi danh',actions:newContact?[['Quay lại',()=>directContact(true,newContact)]]:[]});
     const syncCourse=()=>{
         const {templateId,partnerId,courseId}=form.elements;
@@ -167,6 +196,7 @@ async function directEnrollment(contact=null,newContact=null) {
     };
     form.elements.templateId.addEventListener('change',syncCourse);
     form.elements.partnerId.addEventListener('change',syncCourse);
+    if(finance())form.elements.medical.value='Unspecified';
     bindDeal(form,()=>findService(form.elements.templateId.value),{},prices);
 }
 
@@ -186,7 +216,7 @@ function dealBreakdown(x) {
     if(!d||d.medical==='Pending')return el('p','notice-box',d?'Đang chờ xác nhận giá và nơi khám.':
         'Chưa tách chi phí. Không tự động cộng phí vào hồ sơ cũ.');
     const parts=[['Giá chốt dịch vụ',d.quotedPrice,d.serviceCost],
-        [d.medical==='Self'?'Tự khám':'Khám tại trung tâm',d.medicalFee,d.medicalCost],
+        [d.medical==='Self'?'Tự khám':d.medical==='Center'?'Khám tại trung tâm':'Chưa chọn nơi khám',d.medicalFee,d.medicalCost],
         ...(d.lookupFee?[['Tra cứu',d.lookupFee,d.lookupCost]]:[]),
         ...(d.correctionFee?[['Cập nhật thông tin',d.correctionFee,d.correctionCost]]:[])];
     return panel('Chi tiết giá và chi phí',el('div','deal-lines',

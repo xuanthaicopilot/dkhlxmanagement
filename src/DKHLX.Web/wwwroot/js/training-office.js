@@ -1,36 +1,41 @@
 'use strict';
 
-const financeAmount=(name,title,value=0)=>f(name,title,'number',value,{required:true});
+const financeAmount=(name,title,value)=>f(name,title,'number',value,{required:true});
 
 async function pricingScreen(token) {
     if(!finance()){
         const rows=await api('/pricing/quotes');
         if(token!==loadId)return;
         show(panel('Giá báo dịch vụ',table([
-            ['Dịch vụ',r=>r.service],['Giá báo áp dụng',r=>money(r.advisorQuote??r.defaultQuote)],
-            ['Bảng giá',r=>r.advisorQuote==null?'Mặc định':'Riêng cho CTV']
+            ['Dịch vụ',r=>r.service],['Giá chung khi ghi danh',r=>money(r.defaultQuote)],
+            ['Giá báo riêng tham khảo',r=>r.advisorQuote==null?'—':money(r.advisorQuote)]
         ],rows)));
         return;
     }
     const d=await api('/pricing');
     if(token!==loadId)return;
+    const rows=[...meta.services,'Cấp mất GPLX'].map(service=>d.services.find(r=>r.service===service)??{service});
+    const display=value=>value==null?'Chưa cấu hình':money(value);
     show(panel('Giá gốc và giá báo mặc định',btn('Thiết lập giá dịch vụ',()=>servicePriceForm(d)),
-        table([['Dịch vụ',r=>r.service],['Giá gốc',r=>money(r.baseCost)],['Giá báo',r=>money(r.defaultQuote)],
-            ['Thao tác',r=>btn('Sửa',()=>servicePriceForm(d,r))]],d.services)),
-        panel('Giá báo riêng cho CTV',d.advisors.length&&d.services.length?btn('Thiết lập giá CTV',()=>advisorPriceForm(d)):null,
+        el('p','muted','Giá chung áp dụng khi ghi danh mới, chưa gồm phụ phí. Đổi bảng giá không đổi hồ sơ đã ghi danh.'),
+        table([['Dịch vụ',r=>r.service],['Giá gốc',r=>display(r.baseCost)],['Giá báo',r=>display(r.defaultQuote)],
+            ['Thao tác',r=>btn(r.defaultQuote==null?'Thiết lập':'Sửa',()=>servicePriceForm(d,r))]],rows)),
+        panel('Giá báo riêng cho CTV (tham khảo)',d.advisors.length&&d.services.length?btn('Thiết lập giá CTV',()=>advisorPriceForm(d)):null,
             table([['Dịch vụ',r=>r.service],['CTV',r=>r.displayName],['Giá báo',r=>money(r.quote)],
                 ['Trạng thái',r=>r.disabled?'Đã vô hiệu hóa':'Đang hoạt động'],
                 ['Thao tác',r=>r.disabled?null:btn('Sửa',()=>advisorPriceForm(d,r))]],d.quotes)));
 }
 
 function servicePriceForm(data,row={}) {
-    const form=formDialog('Giá dịch vụ',[serviceField(row.service),financeAmount('baseCost','Giá gốc (VND)',row.baseCost),
+    const form=formDialog('Giá dịch vụ',[select('service','Hạng bằng / dịch vụ',[...meta.services,'Cấp mất GPLX'],row.service??meta.services[0]),financeAmount('baseCost','Giá gốc (VND)',row.baseCost),
         financeAmount('defaultQuote','Giá báo mặc định (VND)',row.defaultQuote)],async values=>{
-        await api('/pricing/service','PUT',values);await navigate('pricing');
+        const prior=data.services.find(x=>x.service===values.service);
+        await api('/pricing/service','PUT',{...values,verifyExisting:true,
+            expectedBaseCost:prior?.baseCost??null,expectedDefaultQuote:prior?.defaultQuote??null});await navigate('pricing');
     });
     form.elements.service.addEventListener('change',()=>{
         const price=data.services.find(x=>x.service===form.elements.service.value);
-        form.elements.baseCost.value=price?.baseCost??0;form.elements.defaultQuote.value=price?.defaultQuote??0;
+        form.elements.baseCost.value=price?.baseCost??'';form.elements.defaultQuote.value=price?.defaultQuote??'';
     });
 }
 
