@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay" or "migrate-student-finance") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay" or "migrate-student-finance" or "migrate-bug-reports") ? Array.Empty<string>() : args);
 // Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
@@ -26,6 +26,7 @@ if (args.Length > 0 && args[0] == "schema-version")
 }
 if (args.Length > 0 && (args[0] is "backup" or "restore")) { BackupTool.Run(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-operations") { OperationsMigration.Run(args, dbPath); return 0; }
+if (args.Length > 0 && args[0] == "migrate-bug-reports") { BugReportSchema.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-student-finance") { StudentFinanceSchema.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live-replay") { LiveReplay.Migrate(args, dbPath); return 0; }
 if (args.Length > 0 && args[0] == "migrate-live") { LiveMigration.Run(args, dbPath); return 0; }
@@ -76,6 +77,7 @@ builder.Services.AddSingleton(sp=>new ScheduledBackups(dbPath,sp.GetRequiredServ
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<ScheduledBackups>());
 builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs));
 builder.Services.AddSingleton<V3Features>();
+builder.Services.AddSingleton<BugReportFeatures>();
 builder.Services.AddIdentity<AppUser, IdentityRole>(o => {
     o.Password.RequiredLength = 12; o.Password.RequireDigit = true; o.Password.RequireUppercase = true; o.Password.RequireLowercase = true; o.Password.RequireNonAlphanumeric = true;
     o.Lockout.MaxFailedAccessAttempts = 5; o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
@@ -106,6 +108,10 @@ builder.Services.AddRateLimiter(o => {
     o.AddPolicy("live-replay-upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("euler-receipt", _ => RateLimitPartition.GetFixedWindowLimiter("euler-receipt", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("bug-report-submit", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpClient<CalendarPublisher>(client => client.Timeout = TimeSpan.FromSeconds(20));
@@ -140,7 +146,7 @@ app.Use(async (ctx, next) => {
     catch (SqliteException) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = "Cơ sở dữ liệu đang bận hoặc không thể ghi. Thử lại sau." }); }
     catch (Exception e) when (!ctx.Response.HasStarted) { app.Logger.LogError("Request failed: {Type}; trace {TraceId}", e.GetType().Name, ctx.TraceIdentifier); ctx.Response.StatusCode = 500; await ctx.Response.WriteAsJsonAsync(new { error = "Có lỗi hệ thống. Mã: " + ctx.TraceIdentifier }); }
 });
-app.UseStaticFiles(); app.UseRouting(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
+app.UseStaticFiles(); app.UseRouting(); app.UseAuthentication(); app.UseRateLimiter(); app.UseAuthorization();
 app.Use(async (ctx, next) => {
     if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/intake") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)) {
         try { await ctx.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(ctx); }
@@ -162,5 +168,6 @@ app.MapLeadScoreConfiguration();
 app.MapLiveIntelligenceReport();
 app.MapLiveSessionAnalysis();
 app.MapV3();
+app.MapBugReports();
 app.Run();
 return 0;

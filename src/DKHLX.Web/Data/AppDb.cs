@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace DKHLX.Web.Data;
 public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<AppUser>(options)
 {
+    public DbSet<BugReport> BugReports => Set<BugReport>();
+    public DbSet<BugReportEvent> BugReportEvents => Set<BugReportEvent>();
     public DbSet<EnrollmentDeal> EnrollmentDeals => Set<EnrollmentDeal>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
@@ -52,6 +54,14 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.OperationId }).IsUnique();
+        b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.UpdatedAt, x.Id });
+        b.Entity<BugReport>().HasIndex(x => new { x.Status, x.UpdatedAt, x.Id });
+        b.Entity<BugReport>().HasIndex(x => new { x.UpdatedAt, x.Id });
+        b.Entity<BugReport>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<BugReportEvent>().HasOne<BugReport>().WithMany().HasForeignKey(x => x.BugReportId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<BugReportEvent>().HasIndex(x => new { x.BugReportId, x.Id });
         b.Entity<LiveGap>().HasOne<LiveSession>().WithMany().HasForeignKey(x=>x.LiveSessionId);
         b.Entity<CareChange>().HasOne<Contact>().WithMany().HasForeignKey(x=>x.ContactId);
         b.Entity<CareChange>().HasOne<Lead>().WithMany().HasForeignKey(x=>x.LeadId);

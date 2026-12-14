@@ -23,6 +23,13 @@ public static class Seed
             throw new InvalidOperationException("Unsupported SQLite schema. Stop writers and apply the offline upgrades for the applicable source schema.");
         var features = scope.ServiceProvider.GetRequiredService<V3Features>();
         features.StudentFinance = StudentFinanceSchema.Available(file);
+        var bugReports = scope.ServiceProvider.GetRequiredService<BugReportFeatures>();
+        try { bugReports.Available = BugReportSchema.Available(file); }
+        catch (InvalidOperationException)
+        {
+            scope.ServiceProvider.GetRequiredService<ILogger<BugReportFeatures>>()
+                .LogWarning("Bug reporting disabled: unexpected bug-report tables. Review offline.");
+        }
         features.Available = version == SchemaInfo.CurrentVersion;
         if (features.Available)
             V3Migration.VerifyShape(file);

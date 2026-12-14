@@ -20,6 +20,7 @@ Sau khi đăng nhập, mở **Trợ giúp → Hướng dẫn sử dụng**. Tìm
 | So sánh kết quả theo kỳ và phiên LIVE | **Báo cáo** → Báo cáo theo kỳ, Báo cáo ghi danh, [Hiệu quả LIVE](docs/LIVE-PERFORMANCE.md), LIVE · Báo cáo chăm sóc, Chi phí & doanh thu LIVE |
 | Cấp quyền, nhập xuất, tích hợp và sao lưu | **Quản trị** → Tài khoản, Import / Export, Ứng dụng tích hợp, Nhật ký, Sao lưu |
 | Xem hồ sơ học viên hoặc nhận bàn giao đối tác | **Cổng thông tin** → Hồ sơ của tôi |
+| Báo lỗi trong lúc làm việc và theo dõi xử lý | **Báo lỗi** trên đầu trang · **Trợ giúp** → [Nhật ký báo lỗi](docs/BUG-REPORTS.md) |
 
 Để xem phạm vi từng vai trò và quy tắc chia sẻ, mở bài **Vai trò, phân quyền và dữ liệu cá nhân**. Bài **Bắt đầu, lọc và sắp xếp** hướng dẫn lọc bảng, chọn thứ tự và mở lại một hồ sơ qua URL.
 

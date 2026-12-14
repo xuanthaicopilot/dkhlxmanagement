@@ -1,6 +1,7 @@
 @page
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject IConfiguration Configuration
+@inject DKHLX.Web.Services.BugReportFeatures BugReports
 @{ ViewData["Title"] = "Quản lý"; var token = Antiforgery.GetAndStoreTokens(HttpContext).RequestToken;
    var v3Enabled = Configuration.GetValue<bool>("V3:Enabled");
    var appVersion = v3Enabled ? "V3.0" : "V2.2"; }
@@ -11,11 +12,18 @@
     <div class="sidebar-footer"><span id="role-label" class="muted"></span><button id="change-password" class="ghost">Đổi mật khẩu</button><form action="/Logout" method="post">@Html.AntiForgeryToken()<button class="ghost" type="submit">Đăng xuất</button></form></div>
   </aside>
   <main class="workspace">
-    <header class="topbar"><button id="menu-toggle" class="ghost" aria-label="Mở menu" aria-expanded="false">☰</button><div class="top-heading"><span class="eyebrow">DKHLX / WORKSPACE</span><h1 id="page-title">Tổng quan</h1></div><div id="profile" class="profile"></div></header>
+    <header class="topbar"><button id="menu-toggle" class="ghost" aria-label="Mở menu" aria-expanded="false">☰</button><div class="top-heading"><span class="eyebrow">DKHLX / WORKSPACE</span><h1 id="page-title">Tổng quan</h1></div><div id="profile" class="profile"></div>@if (BugReports.Available) { <button type="button" id="bug-report-open">Báo lỗi</button> }</header>
     <div id="notice" role="status" aria-live="polite" hidden></div>
     <section id="content" class="content" aria-live="polite"><div class="panel">Đang tải dữ liệu…</div></section>
     <footer class="footer">DKHLX Management @appVersion · Hệ thống nội bộ · Giờ Việt Nam (UTC+7)</footer>
   </main>
 </div>
-<dialog id="modal"><div class="dialog-head"><h2 id="modal-title"></h2><button id="modal-close" type="button" class="ghost" aria-label="Đóng">✕</button></div><div id="modal-body"></div></dialog>
-@section Scripts { <script src="~/js/live-performance.js" asp-append-version="true" defer></script><script src="~/js/live.js" asp-append-version="true" defer></script><script src="~/js/guide.js" asp-append-version="true" defer></script><script src="~/js/office.js" asp-append-version="true" defer></script><script src="~/js/records.js" asp-append-version="true" defer></script><script src="~/js/attendance-qr.js" asp-append-version="true" defer></script><script src="~/js/training-office.js" asp-append-version="true" defer></script><script src="~/js/training.js" asp-append-version="true" defer></script>@if (v3Enabled) { <script src="~/js/v3.js" asp-append-version="true" defer></script> }<script src="~/js/student-finance.js" asp-append-version="true" defer></script><script src="~/js/app.js" asp-append-version="true" defer></script> }
+<dialog id="modal"><div class="dialog-head"><h2 id="modal-title"></h2><div class="row">@if (BugReports.Available) { <button id="bug-report-modal-open" type="button" class="ghost">Báo lỗi</button> }<button id="modal-close" type="button" class="ghost" aria-label="Đóng">✕</button></div></div><div id="modal-body"></div></dialog>
+@if (BugReports.Available)
+{
+    <dialog id="bug-report-dialog" aria-labelledby="bug-report-title">
+        <div class="dialog-head"><h2 id="bug-report-title">Báo lỗi</h2><button id="bug-report-close" type="button" class="ghost" aria-label="Đóng báo lỗi">✕</button></div>
+        <div id="bug-report-body"></div>
+    </dialog>
+}
+@section Scripts { <script src="~/js/bug-reports.js" asp-append-version="true" defer></script> <script src="~/js/live-performance.js" asp-append-version="true" defer></script><script src="~/js/live.js" asp-append-version="true" defer></script><script src="~/js/guide.js" asp-append-version="true" defer></script><script src="~/js/office.js" asp-append-version="true" defer></script><script src="~/js/records.js" asp-append-version="true" defer></script><script src="~/js/attendance-qr.js" asp-append-version="true" defer></script><script src="~/js/training-office.js" asp-append-version="true" defer></script><script src="~/js/training.js" asp-append-version="true" defer></script>@if (v3Enabled) { <script src="~/js/v3.js" asp-append-version="true" defer></script> }<script src="~/js/student-finance.js" asp-append-version="true" defer></script><script src="~/js/app.js" asp-append-version="true" defer></script> }

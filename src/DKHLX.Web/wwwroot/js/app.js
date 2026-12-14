@@ -582,6 +582,7 @@ async function portalDetail(id){const token=++loadId;const x=await api('/portal/
 $('#modal-close').addEventListener('click',()=>modal.close());$('#menu-toggle').addEventListener('click',()=>{$('#menu-toggle').setAttribute('aria-expanded',String($('#sidebar').classList.toggle('open')));});$('#change-password').addEventListener('click',()=>formDialog('Đổi mật khẩu',[f('current','Mật khẩu hiện tại','password','',{required:true,wide:true}),f('new','Mật khẩu mới (ít nhất 12 ký tự)','password','',{required:true,wide:true})],async v=>{await api('/me/change-password','POST',v);location.reload();}));
 if (typeof registerCustomerChannels === 'function') registerCustomerChannels();
 if (typeof registerGuide === 'function') registerGuide();
+if (typeof registerBugReports === 'function') registerBugReports();
 if (typeof registerOffice === 'function') registerOffice();
 registerTraining();
 screens.audit=officeAudit;
@@ -594,7 +595,7 @@ const navigationGroups = [
     ['Báo cáo', ['bao-cao', 'funnel', 'live-performance', 'conversion', 'live-finance']],
     ['Cổng thông tin', ['portal']],
     ['Quản trị', ['users', 'import', 'integrations', 'office-automation', 'audit', 'backups']],
-    ['Trợ giúp', ['guide']]
+    ['Trợ giúp', ['guide', 'bug-reports']]
 ];
 
 function renderNavigation(visible) {
