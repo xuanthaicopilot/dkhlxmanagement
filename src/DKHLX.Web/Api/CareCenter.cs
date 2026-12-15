@@ -137,6 +137,17 @@ internal static class CareCenter
         r.Mode=Choice(i.Mode,["DryRun","Manual","ApprovalRequired","Automatic"]);r.Enabled=i.Enabled;r.Action="CreateTask";
     }
 
+    // Only explicit Lead lifecycle actions are projected from the audit log. Never expose audit payloads.
+    private sealed class LeadStatusAudit
+    {
+        public long Id { get; set; }
+        public string RecordId { get; set; } = "";
+        public DateTime At { get; set; }
+        public string ActorId { get; set; } = "";
+        public string? PreviousStatus { get; set; }
+        public string? CurrentStatus { get; set; }
+    }
+
     private static async Task<IResult> Timeline(AppDb db,ClaimsPrincipal u,int contact,int? lead,int? page,string? source,DateTime? from,DateTime? to)
     {
         var allowed=Leads(db,u).Where(l=>l.ContactId==contact && (lead==null || l.Id==lead)).Select(l=>l.Id);
@@ -147,12 +158,38 @@ internal static class CareCenter
             .Select(h=>new {h.At,Source="Care",Detail=h.Kind+" · "+h.Detail,Id=h.Id});
         var messages=from m in db.Messages join c in db.Conversations on m.ConversationId equals c.Id where allowed.Contains(c.LeadId)
             select new {m.At,Source="Message",Detail=c.Provider+" · "+m.Direction+" · "+m.State+" · "+m.Content,Id=m.Id};
-        var tasks=db.Activities.Where(a=>a.LeadId.HasValue && allowed.Contains(a.LeadId.Value) && (u.IsInRole(Roles.Admin) || a.OwnerId==UserId(u)))
+        var tasks=Workflows.Visible(db,u).Where(a=>a.LeadId.HasValue && allowed.Contains(a.LeadId.Value))
             .Select(a=>new{At=a.CompletedAt??a.CreatedAt,Source="Activity",Detail=a.Kind+" · "+a.Title,Id=(long)a.Id});
         var enroll=Enrollments(db,u).Where(e=>e.ContactId==contact && (all || e.LeadId!=null && allowed.Contains(e.LeadId.Value)))
             .Select(e=>new{At=e.CreatedAt,Source="Enrollment",Detail=e.Service,Id=(long)e.Id});
         var runs=db.FollowUpExecutions.Where(r=>allowed.Contains(r.LeadId)).Select(r=>new{r.At,Source="Automation",Detail=r.Result,Id=r.Id});
-        var q=events.Concat(history).Concat(messages).Concat(tasks).Concat(enroll).Concat(runs);
+        var visibleLeads=Leads(db,u).Where(l=>l.ContactId==contact && (lead==null || l.Id==lead));
+        var leadAudit=db.AuditLogs.Where(a=>a.Entity=="Lead" && (a.Action=="Create" || a.Action=="Import"));
+        var creation=visibleLeads.Select(l=>new {
+            At = l.CreatedAt, Source = "LeadEvent", Detail = "Tạo Lead", Id = (long)l.Id,
+            ActorName = (from a in leadAudit join actor in db.Users on a.ActorId equals actor.Id
+                where a.RecordId==l.Id.ToString() orderby a.Id select actor.DisplayName).FirstOrDefault()
+        });
+        var lifecycle=from log in db.AuditLogs
+            join l in visibleLeads on log.RecordId equals l.Id.ToString()
+            where log.Entity=="Lead" && log.Action=="LeadNoteChanged"
+            select new { log.At, Source="LeadEvent", Detail="Cập nhật ghi chú tư vấn", log.Id,
+                ActorName=db.Users.Where(a=>a.Id==log.ActorId).Select(a=>a.DisplayName).FirstOrDefault() };
+        // CASE keeps legacy or invalid JSON from throwing, and only state codes from LeadStates are returned.
+        var audit=db.Database.SqlQueryRaw<LeadStatusAudit>("""
+            SELECT "Id","RecordId","At","ActorId",
+                CASE WHEN json_valid("Detail") THEN json_extract("Detail",'$.before.Status') END AS "PreviousStatus",
+                CASE WHEN json_valid("Detail") THEN json_extract("Detail",'$.after.Status') END AS "CurrentStatus"
+            FROM "AuditLogs" WHERE "Entity"='Lead' AND "Action"='Update'
+            """);
+        var states=from log in audit join l in visibleLeads on log.RecordId equals l.Id.ToString()
+            where log.PreviousStatus!=null && log.CurrentStatus!=null && log.PreviousStatus!=log.CurrentStatus
+                && LeadStates.Contains(log.PreviousStatus) && LeadStates.Contains(log.CurrentStatus)
+            select new { log.At, Source="LeadEvent", Detail=log.PreviousStatus+" → "+log.CurrentStatus, log.Id,
+                ActorName=db.Users.Where(a=>a.Id==log.ActorId).Select(a=>a.DisplayName).FirstOrDefault() };
+        var q=events.Concat(history).Concat(messages).Concat(tasks).Concat(enroll).Concat(runs)
+            .Select(x=>new {x.At,x.Source,x.Detail,x.Id,ActorName=(string?)null})
+            .Concat(creation).Concat(lifecycle).Concat(states);
         if(!string.IsNullOrEmpty(source))q=q.Where(x=>x.Source==source);
         if(from!=null)q=q.Where(x=>x.At>=from);if(to!=null)q=q.Where(x=>x.At<=to);
         return Results.Ok(await q.OrderByDescending(x=>x.At).ThenBy(x=>x.Source).ThenByDescending(x=>x.Id).Skip((Math.Clamp(page??1,1,100000)-1)*50).Take(50).ToListAsync());

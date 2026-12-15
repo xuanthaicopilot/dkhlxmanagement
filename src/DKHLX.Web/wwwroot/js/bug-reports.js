@@ -82,6 +82,10 @@ function openBugReport() {
             body.replaceChildren(msg,el('div','form-actions',
                 !modal.open?btn('Xem báo lỗi',async()=>{dialog.close();await bugReportDetail(report.id);}):null,back));
             back.focus();
+            // Re-read the visible list after a successful submission, without losing an open work form.
+            if(!modal.open && /^#\/bug-reports\/?$/.test(location.hash)){
+                bugPage=1;bugStatus='';bugPriority='';await navigate('bug-reports');
+            }
         }catch(e){error.textContent=e.message;}
         finally{save.disabled=false;}
     });

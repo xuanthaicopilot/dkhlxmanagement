@@ -42,7 +42,9 @@ function leadViewTools(rows) {
         ],async v=>{leadFilters=Object.fromEntries(Object.entries(v).filter(([,value])=>value));leadPage=1;await navigate('leads');},'',{submitLabel:'Áp dụng',quiet:true})),
         btn('Lưu bộ lọc',()=>{localStorage.setItem(key,JSON.stringify({filters:leadFilters,status:leadState}));notice('Đã lưu bộ lọc trên trình duyệt này.');}),
         localStorage.getItem(key)?btn('Dùng bộ lọc đã lưu',async()=>{const saved=JSON.parse(localStorage.getItem(key));leadFilters=saved.filters;leadState=saved.status;leadPage=1;await navigate('leads');}):null,
-        Object.keys(leadFilters).length?btn('Xóa bộ lọc',async()=>{leadFilters={};leadPage=1;await navigate('leads');}):null,
+        (leadState||leadQuery||Object.keys(leadFilters).length)?btn('Xóa bộ lọc',async()=>{
+            leadFilters={};leadState='';leadQuery='';leadPage=1;await navigate('leads');
+        }):null,
         admin()?btn('Xuất CSV theo bộ lọc',()=>officeCsv('/reports/leads.csv?'+new URLSearchParams({...leadFilters,q:leadQuery,status:leadState}),'leads.csv')):null,
         !board && rows.length?btn('Tạo việc cho Lead đã chọn',()=>{
             const selected=Array.from(content.querySelectorAll('input[data-lead]:checked'),x=>rows.find(r=>String(r.id)===x.dataset.lead));
@@ -776,7 +778,8 @@ async function inboxScreen(token) {
     show(panel('Hội thoại',el('div','row',searchBox(inboxSearch,async q=>{inboxSearch=q;inboxPage=1;await navigate('inbox');},'Tìm khách hàng'),
         btn('Lọc hội thoại',()=>formDialog('Lọc hội thoại',[select('provider','Kênh',careProviders,inboxProvider,true),select('state','Trạng thái',[['Unread','Chưa đọc'],['Paused','Nhân viên tiếp quản']],inboxState,true)],
             async v=>{inboxState=v.state;inboxProvider=v.provider;inboxPage=1;await navigate('inbox');})),admin()?btn('Liên kết hội thoại',()=>bindThread()):null),
-        table([['Khách hàng',c=>btn(c.name,()=>messagesScreen(c.id))],['Kênh',c=>c.provider],['Tin gần nhất',c=>date(c.lastMessageAt)],['Trạng thái',c=>c.unread?'Chưa đọc':'Đã đọc']],rows),
+        rows.length ? table([['Khách hàng',c=>btn(c.name,()=>messagesScreen(c.id))],['Kênh',c=>c.provider],['Tin gần nhất',c=>date(c.lastMessageAt)],['Trạng thái',c=>c.unread?'Chưa đọc':'Đã đọc']],rows)
+            : el('p','empty','Chưa có hội thoại phù hợp.'),
         morePages(inboxPage,rows,50,async p=>{inboxPage=p;await navigate('inbox');})));
 }
 async function bindThread(leadId) {
@@ -799,11 +802,16 @@ async function messagesScreen(id,page=1) {
                 ['Review','SelfReported'].includes(r.phoneReview)?btn('Xác minh SĐT',()=>formDialog('Xác minh số của khách',[f('phone','Số điện thoại','text','',{required:true}),f('evidence','Căn cứ xác minh','text','',{required:true})],
                     async v=>{await api('/conversations/'+id+'/messages/'+r.id+'/phone','POST',v);await messagesScreen(id);})):null)]],d.rows),morePages(page,d.rows,50,p=>messagesScreen(id,p))));
 }
+function interactionSource(e) { return e.source==='LeadEvent'?'Lịch sử Lead':label(e.source); }
+function interactionDetail(e) {
+    const states=e.source==='LeadEvent'?e.detail?.match(/^([A-Za-z]+) → ([A-Za-z]+)$/):null;
+    return states?label(states[1])+' → '+label(states[2]):e.detail;
+}
 async function contactTimeline(contact,page=1) {
     const token=++loadId;const rows=await api('/contacts/'+contact.id+'/interactions?page='+page);
     if(token!==loadId)return;
     show(panel('Lịch sử '+contact.name,btn('Hồ sơ cá nhân',()=>navigate('contacts')),
-        table([['Thời điểm',x=>date(x.at)],['Nguồn',x=>label(x.source)],['Nội dung',x=>x.detail]],rows),
+        table([['Thời điểm',x=>date(x.at)],['Nguồn',interactionSource],['Nội dung',interactionDetail],['Người thao tác',x=>x.actorName]],rows),
         morePages(page,rows,50,p=>contactTimeline(contact,p))));
 }
 async function openLeadCare(id,page=1,source='') {
@@ -824,8 +832,8 @@ async function openLeadCare(id,page=1,source='') {
             ['Username',profile],['Số phiên',c.sessions],['Bình luận',c.comments],['Tương tác gần nhất',date(c.lastInteractionAt)],['Phụ trách',x.ownerName],
             ['Quyền liên hệ',c.permissions.map(p=>p.channel+' · '+label(p.purpose)+' · '+label(p.state)).join(', ')||'Chưa xác nhận']]),
         el('div','row',c.conversations.map(t=>btn(t.provider,()=>messagesScreen(t.id))))),
-        panel('Lịch sử tương tác',el('div','row',...['','LIVE','Message','Activity','Care','Automation','Enrollment'].map(k=>btn(k?label(k):'Tất cả',()=>openLeadCare(id,1,k),k===source?'primary':''))),
-            table([['Thời điểm',e=>date(e.at)],['Nguồn',e=>label(e.source)],['Nội dung',e=>e.detail]],history),morePages(page,history,50,p=>openLeadCare(id,p,source))));
+        panel('Lịch sử tương tác',el('div','row',...['','LeadEvent','LIVE','Message','Activity','Care','Automation','Enrollment'].map(k=>btn(k?interactionSource({source:k}):'Tất cả',()=>openLeadCare(id,1,k),k===source?'primary':''))),
+            table([['Thời điểm',e=>date(e.at)],['Nguồn',interactionSource],['Nội dung',interactionDetail],['Người thao tác',e=>e.actorName]],history),morePages(page,history,50,p=>openLeadCare(id,p,source))));
 }
 async function automationScreen(token) {
     const data=await api('/automations');if(token!==loadId)return;

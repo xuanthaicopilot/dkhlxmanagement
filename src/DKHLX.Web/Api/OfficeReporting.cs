@@ -47,12 +47,16 @@ public static partial class Management
         var term=Required(q,100);
         Need(term.Length>=2,"Nhập ít nhất 2 ký tự.");
         var code=int.TryParse(term.TrimStart('#'),out var id)?id:0;
+        var key=SqliteSearch.Fold(term);
+        var phone=term.StartsWith('#')?null:SqliteSearch.PhoneOrNull(term);
         var leads=u.IsInRole(Roles.Coordinator)?[]:await Leads(db,u)
-            .Where(x=>x.Contact.Name.Contains(term)||x.Id==code).OrderByDescending(x=>x.Id).Take(12)
+            .Where(x=>(key!=""&&SqliteSearch.Fold(x.Contact.Name).Contains(key))||x.Id==code||
+                (phone!=null&&x.Contact.Phone==phone)).OrderByDescending(x=>x.Id).Take(12)
             .Select(x=>new{x.Id,x.Contact.Name,x.Service,x.Status}).ToListAsync();
-        var learners=await Enrollments(db,u).Where(x=>x.Contact.Name.Contains(term)||x.Id==code)
+        var learners=await Enrollments(db,u).Where(x=>(key!=""&&SqliteSearch.Fold(x.Contact.Name).Contains(key))||
+                x.Id==code||(phone!=null&&x.Contact.Phone==phone))
             .OrderByDescending(x=>x.Id).Take(12).Select(x=>new{x.Id,x.Contact.Name,x.Service,x.Status}).ToListAsync();
-        var classes=await db.Courses.Where(x=>x.Name.Contains(term)||x.Id==code)
+        var classes=await db.Courses.Where(x=>(key!=""&&SqliteSearch.Fold(x.Name).Contains(key))||x.Id==code)
             .OrderByDescending(x=>x.StartAt).Take(12).Select(x=>new{x.Id,x.Name,x.Service}).ToListAsync();
         var labels=await ServiceLabels(db,features,learners.Select(x=>x.Id));
         return Results.Ok(new{leads,learners=learners.Select(x=>new{x.Id,x.Name,

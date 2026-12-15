@@ -54,6 +54,7 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        b.HasDbFunction(() => SqliteSearch.Fold(null)).HasName(SqliteSearch.FunctionName);
         b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.OperationId }).IsUnique();
         b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.UpdatedAt, x.Id });
         b.Entity<BugReport>().HasIndex(x => new { x.Status, x.UpdatedAt, x.Id });

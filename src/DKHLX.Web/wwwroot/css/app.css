@@ -121,3 +121,15 @@ th[aria-sort=descending] .sort-header::after{content:' ↓'}
     #bug-report-body { padding:14px; }
     #bug-report-dialog .form-actions { flex-wrap:wrap; }
 }
+
+.lead-display-controls .check { display:inline-flex; margin:0; align-items:center; gap:.4rem; }
+.lead-display-controls .check input { width:auto; min-height:auto; }
+.lead-columns > summary { cursor:pointer; }
+.lead-columns[open] > .row { margin-top:.45rem; }
+.lead-table-view.compact td, .lead-table-view.compact th { padding-block:.22rem; }
+
+/* Keep the marker separate from the accessible field name. */
+.form-grid label:has(:required:not(:disabled)) > span:first-child::after{content:" *" / "";color:var(--danger,#b42318)}
+.form-grid [aria-invalid=true]{outline:2px solid var(--danger,#b42318);outline-offset:1px}
+.kanban-title{display:flex;align-items:center;gap:.5rem}
+.kanban-count{display:inline-block;flex-shrink:0;padding:.1em .55em;border-radius:999px;background:var(--surface,#fff);color:var(--muted,#475569);font-variant-numeric:tabular-nums}

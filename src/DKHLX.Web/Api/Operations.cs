@@ -118,8 +118,43 @@ public static partial class Management
     }
     private static void MapReports(RouteGroupBuilder a,RouteGroupBuilder staff)
     {
-        staff.MapGet("/dashboard",async(AppDb db,ClaimsPrincipal u)=>{
-            var now=Now;var localNow=now.AddHours(7);var month=new DateTime(localNow.Year,localNow.Month,1,0,0,0,DateTimeKind.Utc).AddHours(-7);var l=Leads(db,u);var e=Enrollments(db,u);var tasks=Workflows.Visible(db,u);var cohort=l.Where(x=>x.CreatedAt>=month);var total=await cohort.CountAsync();var converted=await cohort.CountAsync(x=>x.Status=="Converted");var sources=await cohort.GroupBy(x=>x.Source).Select(g=>new{name=g.Key,count=g.Count()}).OrderByDescending(x=>x.count).ToListAsync();var stages=await l.GroupBy(x=>x.Status).Select(g=>new{name=g.Key,count=g.Count()}).ToListAsync();var overdue=await db.StudentSteps.Where(s=>e.Any(x=>x.Id==s.EnrollmentId&&x.Status!="Completed"&&x.Status!="Cancelled")&&s.DueAt<now&&s.Status!="Done"&&s.Status!="Skipped").CountAsync();return Results.Ok(new{leads=total,converted,conversion=total==0?0:Math.Round(100.0*converted/total,1),students=await e.CountAsync(x=>x.Status=="Active"),newLeads=await l.CountAsync(x=>x.Status=="New"),tasks=await tasks.CountAsync(x=>!x.Done),overdueTasks=await tasks.CountAsync(x=>!x.Done&&x.Kind!="Appointment"&&x.State==Workflows.Open&&x.DueAt<now),overdueSteps=overdue,sources,stages});
+        staff.MapGet("/dashboard", async (AppDb db, ClaimsPrincipal u, string? leadPeriod) =>
+        {
+            var now = Now;
+            var day = now.AddHours(7).Date;
+            var month = day.AddDays(1 - day.Day).AddHours(-7);
+            var week = day.AddDays(-(((int)day.DayOfWeek + 6) % 7)).AddHours(-7);
+            var period = Choice(leadPeriod ?? "all", ["all", "month", "week", "today"]);
+            var since = period switch
+            {
+                "month" => month,
+                "week" => week,
+                "today" => day.AddHours(-7),
+                _ => (DateTime?)null
+            };
+            var l = Leads(db, u);
+            var e = Enrollments(db, u);
+            var tasks = Workflows.Visible(db, u);
+            var cohort = l.Where(x => x.CreatedAt >= month);
+            var total = await cohort.CountAsync();
+            var converted = await cohort.CountAsync(x => x.Status == "Converted");
+            var sources = await cohort.GroupBy(x => x.Source)
+                .Select(g => new { name = g.Key, count = g.Count() }).OrderByDescending(x => x.count).ToListAsync();
+            var stageCohort = since is { } start ? l.Where(x => x.CreatedAt >= start) : l;
+            var stages = await stageCohort.GroupBy(x => x.Status)
+                .Select(g => new { name = g.Key, count = g.Count() }).ToListAsync();
+            var overdue = await db.StudentSteps.Where(s => e.Any(x => x.Id == s.EnrollmentId &&
+                x.Status != "Completed" && x.Status != "Cancelled") &&
+                s.DueAt < now && s.Status != "Done" && s.Status != "Skipped").CountAsync();
+            return Results.Ok(new
+            {
+                leads = total, converted, conversion = total == 0 ? 0 : Math.Round(100.0 * converted / total, 1),
+                students = await e.CountAsync(x => x.Status == "Active"), newLeads = await l.CountAsync(x => x.Status == "New"),
+                tasks = await tasks.CountAsync(x => !x.Done),
+                overdueTasks = await tasks.CountAsync(x => !x.Done && x.Kind != "Appointment" &&
+                    x.State == Workflows.Open && x.DueAt < now),
+                overdueSteps = overdue, sources, stages, leadPeriod = period, leadMonthFrom = month
+            });
         });
         var admin=a.MapGroup("/reports").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         admin.MapPost("/import-leads",async(ImportInput i,AppDb db,ClaimsPrincipal u,IConfiguration cfg)=>{Need(i.Rows is {Count:>0 and <=200},"Tối đa 200 dòng mỗi lần.");await using var tx=await db.Database.BeginTransactionAsync();var result=new List<object>();var seen=new HashSet<string>();var valid=new List<LeadInput>();for(int n=0;n<i.Rows!.Count;n++){var r=i.Rows[n];try{Need(string.IsNullOrWhiteSpace(r.Cccd),"Kiểm tra CCCD thực hiện trong hồ sơ cá nhân.");var phone=Phone(r.Phone);Required(r.Name);Email(r.Email);Text(r.Area);Choice(r.Service,ServiceCodes);Required(r.Source,80);Text(r.Campaign,200);Text(r.Notes,3000);if(r.Consent)SetContactConsent(new Contact(),true,r.ConsentChannel,r.ConsentAt,r.ConsentEvidence);Need(!await db.Contacts.AnyAsync(c=>c.Phone==phone)&&seen.Add(phone),"Số điện thoại trùng; cần xử lý thủ công.");valid.Add(r with{ContactId=null,ConfirmSeparateContact=false,OwnerId=null});result.Add(new{row=n+1,ok=true,message="Hợp lệ"});}catch(RuleException ex){result.Add(new{row=n+1,ok=false,message=ex.Message});}}

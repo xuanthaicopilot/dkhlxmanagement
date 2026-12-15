@@ -41,10 +41,10 @@ public static partial class Management
             return Results.Ok(Page(rows,total,p,s));
         });
         leads.MapGet("/{id:int}", async (int id, AppDb db, ClaimsPrincipal u) => {
-            var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,x.Version,activities });
+            var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var nextLinkedFollowUpAt=await Workflows.Visible(db,u).Where(a=>a.LeadId==id && !a.Done && a.DueAt!=null && (a.Kind=="Call" || a.Kind=="Appointment" || a.Kind=="FollowUp")).MinAsync(a=>a.DueAt); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,nextLinkedFollowUpAt,x.Version,activities });
         });
         leads.MapPost("", async (LeadInput input, AppDb db, ClaimsPrincipal u, IConfiguration cfg) => {
-            await using var tx = await db.Database.BeginTransactionAsync(); var lead = await CreateLead(db,input,u,cfg); await db.SaveChangesAsync(); Audit(db,Actor(u),"Create","Lead",lead.Id); await Workflows.RecordLead(db,lead,Actor(u),"Tiếp nhận Lead"); await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(new {lead.Id,lead.ContactId});
+            await using var tx = await db.Database.BeginTransactionAsync(); var lead = await CreateLead(db,input,u,cfg); await db.SaveChangesAsync(); Audit(db,Actor(u),"Create","Lead",lead.Id); if (lead.Notes.Length != 0) Audit(db,Actor(u),"LeadNoteChanged","Lead",lead.Id); await Workflows.RecordLead(db,lead,Actor(u),"Tiếp nhận Lead"); await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(new {lead.Id,lead.ContactId});
         });
         leads.MapPut("/{id:int}", async (int id, LeadEdit input, AppDb db, ClaimsPrincipal u) => {
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -57,13 +57,15 @@ public static partial class Management
             Need(!IsAdmin(u) || string.IsNullOrWhiteSpace(input.OwnerId) || input.OwnerId==x.OwnerId,
                 "Dùng bàn giao CTV để đổi người phụ trách.");
             var previousFollowUp = x.FollowUpAt;
+            var newNotes = Text(input.Notes,3000);
+            if (newNotes != x.Notes) Audit(db,Actor(u),"LeadNoteChanged","Lead",id);
             AuditChange(db,u,"Lead",id,new{x.Status,x.FollowUpAt},new{Status=status,FollowUpAt=status=="Lost"?null:Utc(input.FollowUpAt)});
             x.Status=status;
             x.LostReason=status=="Lost"?Required(input.LostReason??x.LostReason,500):"";
             x.Service=input.Service==x.Service ? x.Service : Choice(input.Service,ServiceCodes);
             x.Source=Required(input.Source,80);
             if(input.ReferralSource!=null) x.ReferralSource=Text(input.ReferralSource,200);
-            x.Notes=Text(input.Notes,3000);
+            x.Notes=newNotes;
             x.FollowUpAt=status=="Lost"?null:Utc(input.FollowUpAt);
             if(previousFollowUp!=x.FollowUpAt) await Workflows.SyncLeadAppointment(db,x,Actor(u));
             x.Version=Guid.NewGuid();

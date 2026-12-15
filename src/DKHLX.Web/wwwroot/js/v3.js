@@ -32,7 +32,7 @@ async function loadV3Menu() {
     add('Reporting', 'bao-cao', 'Báo cáo theo kỳ', '◫', v3ReportView);
 }
 
-let v3StudentFilter = {page: 1, sort: 'newest'};
+let v3StudentFilter = {q: '', page: 1, sort: 'newest'};
 async function v3StudentList(request) {
     const rows = await api('/v3/students?' + v3Params(v3StudentFilter));
     if (request !== loadId) return;

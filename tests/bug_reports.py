@@ -178,7 +178,9 @@ def browser(screenshot=None):
         expect(report.get_by_role("status")).to_contain_text("Đã ghi nhận BUG-")
         report.get_by_role("button",name="Về công việc",exact=True).click()
         expect(original.get_by_label("Họ tên")).to_have_value("QA Dữ liệu nháp")
+        p.once("dialog",lambda confirmation:confirmation.accept())
         original.get_by_role("button",name="Hủy",exact=True).click()
+        expect(original).not_to_be_visible()
 
         p.goto(api.BASE+"/#/bug-reports")
         expect(p.get_by_role("heading",name="Nhật ký báo lỗi",exact=True).last).to_be_visible()

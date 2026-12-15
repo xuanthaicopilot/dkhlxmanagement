@@ -43,7 +43,8 @@ All staff and portal routes use ASP.NET Identity cookie plus `X-CSRF-TOKEN` for 
 | GET /portal/enrollments[/{id}] | student or partner scoped |
 | PUT /portal/enrollments/{id}/handover, /steps/{stepId} | partner scoped updates |
 | GET/POST /admin/users; PUT /admin/users/{id}; POST /admin/users/{id}/disable, /enable, /reset-password | account admin |
-| GET /dashboard, /admin/audit, /admin/backups/status | tổng quan, nhật ký và trạng thái sao lưu cho Admin |
+| GET /dashboard?leadPeriod=all\|month\|week\|today | Tổng quan theo phạm vi nhân viên. Kỳ lọc nhóm trạng thái theo ngày tạo Lead (giờ Việt Nam, tuần bắt đầu thứ Hai), không thay đổi thẻ KPI tháng. |
+| GET /admin/audit, /admin/backups/status | Nhật ký và trạng thái sao lưu dành cho Admin |
 | POST /reports/import-leads | admin, dryRun true then false |
 | POST /reports/leads.csv, /reports/enrollments.csv, /finance/payments.csv | xuất CSV, bắt buộc `reason` trong JSON và ghi nhật ký xuất |
 | GET /calendar/export.ics; POST /calendar/publish | calendar |

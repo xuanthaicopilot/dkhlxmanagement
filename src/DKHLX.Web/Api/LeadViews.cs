@@ -16,7 +16,13 @@ internal static class LeadViews
     {
         string Value(string k)=>f[k].ToString().Trim();
         var query=Value("q");var status=Value("status");
-        if(query!="")q=q.Where(x=>x.Contact.Name.Contains(query) || x.Contact.Phone.Contains(query) || x.Service.Contains(query));
+        if (query != "")
+        {
+            var key = SqliteSearch.Fold(query);
+            var phoneKey = SqliteSearch.PhoneOrNull(query) ?? query;
+            q = q.Where(x => (key != "" && (SqliteSearch.Fold(x.Contact.Name).Contains(key) ||
+                SqliteSearch.Fold(x.Service).Contains(key))) || x.Contact.Phone.Contains(phoneKey));
+        }
         if(status!="")q=q.Where(x=>x.Status==status);
         var phone=Value("phone");var permission=Value("permission");var channel=Value("provider");var source=Value("source");
         var area=Value("area");var grade=Value("grade");var service=Value("service");var owner=Value("owner");

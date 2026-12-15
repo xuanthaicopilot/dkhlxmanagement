@@ -75,7 +75,7 @@ builder.Services.AddHttpClient("customer-notices", client => client.Timeout=Time
 builder.Services.AddSingleton(sp=>new ScheduledBackups(dbPath,sp.GetRequiredService<IConfiguration>(),
     sp.GetRequiredService<IWebHostEnvironment>(),sp.GetRequiredService<ILogger<ScheduledBackups>>()));
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<ScheduledBackups>());
-builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs));
+builder.Services.AddDbContext<AppDb>(o => o.UseSqlite(cs).AddInterceptors(SqliteSearch.Instance));
 builder.Services.AddSingleton<V3Features>();
 builder.Services.AddSingleton<BugReportFeatures>();
 builder.Services.AddIdentity<AppUser, IdentityRole>(o => {

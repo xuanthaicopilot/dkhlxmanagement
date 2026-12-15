@@ -99,7 +99,7 @@ async function globalSearchScreen() {
         ].filter(Boolean);
         results.replaceChildren(...(sections.length?sections:[el('p','empty','Không tìm thấy hồ sơ phù hợp.')]));
     };
-    show(panel('Tìm kiếm toàn hệ thống',searchBox('',lookup,'Nhập tên hoặc mã hồ sơ'),results));
+    show(panel('Tìm kiếm toàn hệ thống',searchBox('',lookup,'Nhập tên, số điện thoại hoặc mã hồ sơ'),results));
 }
 
 let courseLookup='';
@@ -123,9 +123,4 @@ function dashboardLink(open,...metricArgs) {
     const button=btn('',open,view.className+' metric-link');
     button.replaceChildren(...view.childNodes);
     return button;
-}
-
-function leadThisMonth() {
-    const vn=new Date(Date.now()+7*3600000);
-    return {from:new Date(Date.UTC(vn.getUTCFullYear(),vn.getUTCMonth(),1)-7*3600000).toISOString()};
 }
