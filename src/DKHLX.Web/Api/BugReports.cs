@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text.RegularExpressions;
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
 using DKHLX.Web.Services;
@@ -8,7 +7,7 @@ using static DKHLX.Web.Services.Rules;
 
 namespace DKHLX.Web.Api;
 
-internal static partial class BugReports
+internal static class BugReports
 {
     private static readonly string[] Areas =
         ["dashboard", "leads", "live", "care", "students", "training", "finance", "exams", "portal", "reports", "admin", "other"];
@@ -101,8 +100,8 @@ internal static partial class BugReports
             ReporterId = UserId(current), OperationId = input.OperationId, Title = Clean(input.Title, 140, true),
             Area = Choice(input.Area, Areas), Severity = Choice(input.Severity, Severities),
             Steps = Clean(input.Steps, 1200, true), Expected = Clean(input.Expected, 800, true),
-            Actual = Clean(input.Actual, 800, true), EvidenceRef = Reference(input.EvidenceRef, 80),
-            CaseRef = Reference(input.CaseRef, 60), CreatedAt = now, UpdatedAt = now
+            Actual = Clean(input.Actual, 800, true), EvidenceRef = Clean(input.EvidenceRef, 80),
+            CaseRef = Clean(input.CaseRef, 60), CreatedAt = now, UpdatedAt = now
         };
         x.InitialSeverity = x.Severity;
         // Immediate writer transaction serializes retries and keeps receipt, event and audit together.
@@ -138,7 +137,7 @@ internal static partial class BugReports
         x.Impact = Clean(input.Impact, 1200);
         x.Progress = Clean(input.Progress, 1200);
         x.NextDecision = Clean(input.NextDecision, 1200);
-        x.FixRef = Reference(input.FixRef, 80);
+        x.FixRef = Clean(input.FixRef, 80);
         // Reopening or returning to fix invalidates the old verification.
         x.Verification = target is "Closed" or "ReadyForRetest" ? Clean(input.Verification, 1200) : "";
         if (target == "NeedsDiscussion")
@@ -170,23 +169,10 @@ internal static partial class BugReports
     private static string Clean(string? input, int max, bool required = false)
     {
         var value = required ? Required(input, max) : Text(input, max);
-        Need(!value.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) && !SensitiveText().IsMatch(value),
-            "Không nhập SĐT, CCCD, email, URL hoặc thông tin xác thực. Thay bằng mã test hoặc mô tả đã che.");
+        // Report evidence is user-authored plain text. Do not guess whether its
+        // numbers, links or terminology are private. Authorization still scopes reads.
+        Need(!value.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')),
+            "Nội dung có ký tự điều khiển không hợp lệ. Thử dán lại dưới dạng văn bản thuần.");
         return value;
     }
-
-    private static string Reference(string? input, int max)
-    {
-        var value = Text(input, max);
-        Need(value.Length == 0 || ReferencePattern().IsMatch(value),
-            "Dùng mã tham chiếu nội bộ như QA-001, LOG:ABC123 hoặc GIT:abcd123, không dán link hoặc dữ liệu khách.");
-        return value;
-    }
-
-    // Heuristic privacy guard, not a guarantee of anonymization. No uploads, browser dumps, or automatic capture.
-    [GeneratedRegex(@"(?i)https?\s*:|www\.|data:|[^\s@]+@[^\s@]+\.[^\s@]+|(?<!\w)(?:\d[(). +\-]*){9,}|(?:bearer\s+\S+|(?:password|mật\s*khẩu|(?:api[-_ ]?)?key|secret|cookie|token)\s*[:=]\s*\S+)", RegexOptions.CultureInvariant)]
-    private static partial Regex SensitiveText();
-
-    [GeneratedRegex(@"\A(?:QA|TEST|LOG|TRACE|GIT|BUG|RUN)[-:][A-Za-z0-9]+(?:[._:\-][A-Za-z0-9]+)*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex ReferencePattern();
 }

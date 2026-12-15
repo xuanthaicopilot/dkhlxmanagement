@@ -62,13 +62,23 @@ def cases():
     api.check("scope: reporter own; peer sees nothing; administrative details never returned to reporter")
 
     for kwargs in [
-        {"title":" "}, {"area":"#leads/1"}, {"steps":"QA name test@example.invalid"},
-        {"actual":"Mẫu SĐT: 0900 000 321"}, {"expected":"https://example.invalid/to/file"},
-        {"evidenceRef":"Not a reference"}, {"steps":"X"*1201}
+        {"title":" "}, {"area":"#leads/1"},
+        {"actual":"Ký tự điều khiển: \x00"}, {"steps":"X"*1201}
     ]:
         finance.post(BASE, payload(**kwargs), expected=400)
     assert finance.get(BASE)["total"] == 0
-    api.check("validation prevents blank/oversize context, URL, sensitive examples, full routes or non-code evidence")
+    api.check("blank, oversize, invalid route and control character validation retained")
+
+    # All values are synthetic. Reports are private plain text; do not infer PII from content patterns.
+    specific = payload(steps="Production, 2026-12-15 13:00 giờ Việt Nam, mã hồ sơ 000123456789.",
+        actual="Lead giả 0900 000 321, qa@example.invalid, https://example.invalid/case. <b>Đoạn minh họa</b>",
+        caseRef="UI-LEAD-02-01", evidenceRef="CASE 000123456789")
+    specific_id = finance.post(BASE, specific, expected=201)["id"]
+    finance_receipt = finance.get(f"{BASE}/{specific_id}")["report"]
+    assert all(finance_receipt[k] == specific[k] for k in ["steps","actual","caseRef","evidenceRef"])
+    assert admin.get(f"{BASE}/{specific_id}")["report"]["actual"] == specific["actual"]
+    advisor.get(f"{BASE}/{specific_id}", expected=404)
+    api.check("timestamps, synthetic case details, URLs and arbitrary ref text saved; peer denied")
 
     def triage(status, **extra):
         v = admin.get(route)["version"]
@@ -78,7 +88,7 @@ def cases():
     stale = admin.get(route)["version"]
     admin.put(route+"/triage",triage("NeedsDiscussion",nextDecision="Giữ tab cũ hay mở chi tiết?",impact="Nhân viên mất ngữ cảnh." ))
     assert admin.get(BASE+"?status=NeedsDiscussion&severity=P1&area=students")["total"] == 1
-    assert admin.get(BASE+"?status=New")["total"] == 0
+    assert admin.get(BASE+"?status=New")["total"] == 1
     admin.put(route+"/triage",triage("Fixing",version=stale),expected=409)
     assert advisor.get(route)["report"]["status"] == "NeedsDiscussion"
     api.check("Cần bàn requires decision, appears in filtered list, and rejects stale updates")
@@ -161,9 +171,9 @@ def browser(screenshot=None):
         expect(report).to_be_visible()
         expect(report.get_by_label("Chức năng")).to_have_value("leads")
         report.get_by_label("Tóm tắt lỗi").fill("QA Thử báo lỗi trên điện thoại")
-        report.get_by_label("Bạn đã thao tác gì?").fill("Mở biểu mẫu rồi báo lỗi.")
+        report.get_by_label("Bạn đã thao tác gì?").fill("Production, 2026-12-15 13:00 giờ Việt Nam, mã 000123456789.")
         report.get_by_label("Bạn mong đợi điều gì?").fill("Có thể quay về biểu mẫu.")
-        report.get_by_label("Thực tế xảy ra điều gì?").fill("Ca thử giao diện dùng dữ liệu giả.")
+        report.get_by_label("Thực tế xảy ra điều gì?").fill("Ca thử giao diện dùng dữ liệu giả. <b>Văn bản thuần</b>")
         report.get_by_role("button",name="Gửi báo lỗi",exact=True).click()
         expect(report.get_by_role("status")).to_contain_text("Đã ghi nhận BUG-")
         report.get_by_role("button",name="Về công việc",exact=True).click()
@@ -175,6 +185,7 @@ def browser(screenshot=None):
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         p.get_by_role("button",name="QA Thử báo lỗi trên điện thoại",exact=True).click()
         expect(p.get_by_role("heading",name="Tái hiện lỗi")).to_be_visible()
+        expect(p.get_by_text("<b>Văn bản thuần</b>",exact=False)).to_be_visible()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         p.get_by_role("button",name="Cập nhật xử lý",exact=True).click()
         original.get_by_label("Trạng thái").select_option("NeedsDiscussion")

@@ -3,9 +3,9 @@
 ## Dành cho người dùng
 
 - Chọn **Báo lỗi** ở đầu trang hoặc trên biểu mẫu đang mở. Có thể gửi mà không đóng biểu mẫu nghiệp vụ.
-- Ghi thao tác, điều mong đợi, điều đã xảy ra và mức ảnh hưởng ước tính. Chỉ dùng ví dụ giả hoặc nội dung đã che.
+- Ghi thao tác, điều mong đợi, điều đã xảy ra và mức ảnh hưởng ước tính. Nếu chỉ một trường hợp gặp lỗi, ghi thời điểm và mã Lead/học viên để tra đúng hồ sơ.
 - Nhận mã **BUG-000001** và mở **Trợ giúp → Nhật ký báo lỗi** để theo dõi. Tài khoản chỉ thấy báo lỗi của mình, trừ quản trị.
-- Không dán tên, điện thoại, CCCD, kết quả khám, mật khẩu, link, ảnh hoặc bản ghi học viên. Có thể ghi mã QA hoặc mã tham chiếu nội bộ (ví dụ `QA-001`, `LOG:ABC123`, `GIT:abcd123`). Hệ thống không tự thu URL, dữ liệu biểu mẫu, thiết bị, log hoặc ảnh, không gửi ra ngoài DKHLX. Kiểm tra phía máy chủ chỉ phát hiện một số mẫu thường gặp, không thay thế việc che thông tin.
+- Nội dung mô tả và mã tham chiếu không bị lọc theo mẫu số hoặc liên kết. Chỉ nêu chi tiết cần để tái hiện; không dán mật khẩu, mã xác thực, CCCD hoặc dữ liệu sức khỏe. Hệ thống không tự thu URL, dữ liệu biểu mẫu, thiết bị, log hoặc ảnh, không gửi ra ngoài DKHLX.
 
 ## Dành cho quản trị
 

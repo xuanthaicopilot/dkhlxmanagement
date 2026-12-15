@@ -67,7 +67,7 @@ function openBugReport() {
     form.append(el('div','form-grid',entries.map(x=>x[1])),error,
         el('div','form-actions',btn('Hủy',()=>dialog.close()),save));
     body.replaceChildren(el('p','notice-box bug-privacy',
-        'Chỉ mô tả thao tác và thông tin đã che. Không dán tên, số điện thoại, CCCD, email, mật khẩu, liên kết hay ảnh hồ sơ.'),form);
+        'Ghi thao tác, thời điểm và mã Lead/học viên để quản trị tra đúng hồ sơ. Chỉ nêu thông tin cần để tái hiện lỗi; không dán mật khẩu, mã xác thực, CCCD hoặc dữ liệu sức khỏe.'),form);
     form.addEventListener('submit',async e=>{
         e.preventDefault();
         if(save.disabled)return;
