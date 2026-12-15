@@ -573,8 +573,70 @@ function paymentForm(x,exam=null) {
 screens.calendar=async id=>{const d=await api('/calendar/status');if(id!==loadId)return;show(panel('Lịch & Google Calendar',el('p','notice-box','Xuất ICS gồm lịch công việc và đào tạo từ 7 ngày trước trở đi. Tiêu đề chỉ dùng mã công việc, không gửi tên hay số điện thoại.'),el('div','row',link('Tải lịch ICS','/api/calendar/export.ics'),admin()?btn('Đẩy lên Google Calendar',async()=>{if(!confirm('Đẩy các lịch đang hoạt động lên Google Calendar đã cấu hình?'))return;const r=await api('/calendar/publish','POST');notice(`Đã đẩy ${r.published}, lỗi ${r.failed}. ${r.message}`,r.failed>0);},'primary'):null),el('p','muted',d.configured?'Đã có cấu hình OAuth (chưa xác minh kết nối).':'Chưa cấu hình OAuth; vẫn có thể tải ICS.'),el('p','muted small','Đồng bộ một chiều thủ công; không tự xóa sự kiện cũ. Không yêu cầu API AI.')));};
 function parseCsv(text){const out=[];let row=[],v='',quoted=false;const src=text.replace(/^\uFEFF/,'');for(let i=0;i<src.length;i++){const c=src[i];if(quoted){if(c==='"'&&src[i+1]==='"'){v+='"';i++;}else if(c==='"')quoted=false;else v+=c;}else if(c==='"'&&v==='')quoted=true;else if(c===','){row.push(v);v='';}else if(c==='\r'||c==='\n'){if(c==='\r'&&src[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(quoted)throw new Error('CSV có dấu nháy chưa đóng.');row.push(v);if(row.some(x=>x.trim()))out.push(row);return out;}
 screens.import=async id=>{let rows=null;const input=el('input','');input.type='file';input.accept='.csv,text/csv';const results=el('div','');const apply=btn('Xác nhận nhập',async()=>{if(!rows||!confirm(`Nhập ${rows.length} Lead đã kiểm tra?`))return;const r=await api('/reports/import-leads','POST',{rows,dryRun:false});rows=null;apply.disabled=true;results.textContent=`Đã nhập ${r.imported} Lead.`;notice('Import thành công.');},'primary');apply.disabled=true;const preview=btn('Xem trước (dry-run)',async()=>{rows=null;apply.disabled=true;const file=input.files[0];if(!file)throw new Error('Chọn CSV.');if(file.size>700000)throw new Error('Tệp quá lớn, chia nhỏ.');const a=parseCsv(await file.text());if(a.length<2)throw new Error('CSV chưa có dữ liệu.');const headers=a.shift().map(s=>s.trim());if(!['name','phone','service','source'].every(s=>headers.includes(s)))throw new Error('Thiếu cột bắt buộc: name, phone, service, source.');const candidate=a.map(values=>{const r=Object.fromEntries(headers.map((h,i)=>[h,values[i]||'']));return {name:r.name,phone:r.phone,email:r.email||'',area:r.area||'',service:r.service,source:r.source,campaign:r.campaign||'',notes:r.notes||'',consent:false};});const r=await api('/reports/import-leads','POST',{rows:candidate,dryRun:true});results.replaceChildren(el('p','notice-box',`${r.valid} hợp lệ · ${r.invalid} lỗi. Chưa ghi dữ liệu.`),table([['Dòng',x=>x.row],['Kết quả',x=>x.ok?'Hợp lệ':'Lỗi'],['Chi tiết',x=>x.message]],r.rows));if(!r.invalid){rows=candidate;apply.disabled=false;}});input.addEventListener('change',()=>{rows=null;apply.disabled=true;results.textContent='';});show(panel('Import Lead (CSV)',el('p','notice-box','Tối đa 200 dòng. Cột bắt buộc: name,phone,service,source. Cột tùy chọn: email,area,campaign,notes. Lưu CSV UTF-8. Không tự ghi nhận consent.'),input,el('div','row',preview,apply),results),panel('Xuất dữ liệu',el('div','row',btn('Lead CSV',()=>officeCsv('/reports/leads.csv','leads.csv')),btn('Học viên CSV',()=>officeCsv('/reports/enrollments.csv','enrollments.csv')),btn('Giao dịch CSV',()=>officeCsv('/finance/payments.csv','payments.csv'))),el('p','muted small','CSV mở được bằng Excel. Bảo quản dữ liệu xuất theo quy định nội bộ.')));};
-screens.users=async id=>{const rows=await api('/admin/users');if(id!==loadId)return;show(panel('Quản lý tài khoản',btn('+ Tạo tài khoản',()=>userForm(),'primary'),table([['Tài khoản',r=>r.userName],['Tên',r=>r.displayName],['Vai trò',r=>label(r.role)],['Liên kết',r=>r.contactId?`Cá nhân #${r.contactId}`:r.partnerId?`Đối tác #${r.partnerId}`:'—'],['Trạng thái',r=>status(r.disabled?'Cancelled':'Active',r.disabled?'Đã vô hiệu hóa':'Đang hoạt động')],['Thao tác',r=>r.id===me.id?'Tài khoản hiện tại':el('div','row',btn(r.disabled?'Mở khóa':'Vô hiệu hóa',async()=>{if(!confirm('Xác nhận thay đổi trạng thái tài khoản?'))return;await api(`/admin/users/${encodeURIComponent(r.id)}/${r.disabled?'enable':'disable'}`,'POST');await navigate('users');}),btn('Đặt mật khẩu',()=>passwordReset(r)))]],rows)));};
-async function userForm(){await refs();formDialog('Tạo tài khoản',[f('username','Tên đăng nhập','text','',{required:true}),f('displayName','Tên hiển thị','text','',{required:true}),f('password','Mật khẩu tạm (tối thiểu 12 ký tự)','password','',{required:true,wide:true}),select('role','Vai trò',['Advisor','Coordinator','Finance','Student','Partner','Admin'],'Advisor'),f('contactId','Mã hồ sơ cá nhân (chỉ Student)','number','',{min:1}),select('partnerId','Đơn vị (chỉ Partner)',partnerCache.filter(p=>p.active).map(p=>[p.id,p.name]),'',true,true)],async v=>{await api('/admin/users','POST',v);await navigate('users');},'Tài khoản Student liên kết mã ở Hồ sơ cá nhân. Partner liên kết đơn vị. Cấp quyền theo nhu cầu và gửi mật khẩu qua kênh an toàn.');}
+let accountState='';
+screens.users=async id=>{
+    const rows=await api('/admin/users');
+    if(id!==loadId)return;
+    const filter=select('accountState','Trạng thái',[['','Tất cả tài khoản'],['active','Đang hoạt động'],['disabled','Đã vô hiệu hóa']],accountState);
+    const [field,input]=fieldNode(filter);
+    input.addEventListener('change',()=>{accountState=input.value;navigate('users');});
+    const shown=rows.filter(r=>accountState===''||r.disabled===(accountState==='disabled'));
+    show(panel('Quản lý tài khoản',
+        el('div','toolbar',field,btn('+ Tạo tài khoản',()=>userForm(),'primary')),
+        el('p','muted small','Vô hiệu hóa để ngừng quyền truy cập và giữ lịch sử. Không cần tạo lại tài khoản khi đổi vai trò.'),
+        table([['Tài khoản',r=>r.userName],['Tên',r=>r.displayName],['Vai trò',r=>label(r.role)],
+            ['Liên kết',r=>r.contactId?`Cá nhân #${r.contactId}`:r.partnerId?`Đối tác #${r.partnerId}`:'—'],
+            ['Trạng thái',r=>status(r.disabled?'Cancelled':'Active',r.disabled?'Đã vô hiệu hóa':'Đang hoạt động')],
+            ['Thao tác',r=>r.id===me.id?'Tài khoản hiện tại':el('div','row',
+                btn('Chỉnh sửa',()=>userForm(r)),
+                btn(r.disabled?'Kích hoạt lại':'Vô hiệu hóa',async()=>{
+                    if(!confirm(r.disabled
+                        ?`Cho phép ${r.userName} đăng nhập lại với vai trò hiện tại?`
+                        :`Ngừng quyền truy cập của ${r.userName}? Hồ sơ và lịch sử vẫn được giữ.`))return;
+                    await api(`/admin/users/${encodeURIComponent(r.id)}/${r.disabled?'enable':'disable'}`,'POST');
+                    await navigate('users');
+                    notice(r.disabled?'Đã kích hoạt lại tài khoản.':'Đã vô hiệu hóa tài khoản.');
+                }),btn('Đặt mật khẩu',()=>passwordReset(r)))]],shown)));
+};
+async function userForm(r=null){
+    const partners=await api('/partners');
+    const roles=['Advisor','Coordinator','Finance','Student','Partner','Admin'];
+    const fields=[
+        f('username','Tên đăng nhập','text',r?.userName??'',{required:true,disabled:!!r,max:100}),
+        f('displayName','Tên hiển thị','text',r?.displayName??'',{required:true,max:200}),
+        ...(!r?[f('password','Mật khẩu tạm (tối thiểu 12 ký tự)','password','',{required:true,wide:true})]:[]),
+        select('role','Vai trò',roles,r?(r.role??''):'Advisor',!!r&&!r.role),
+        f('contactId','Mã hồ sơ cá nhân','number',r?.contactId??'',{min:1}),
+        select('partnerId','Đơn vị',partners.filter(p=>p.active).map(p=>[p.id,p.name]),r?.partnerId??'',true,true)
+    ];
+    const form=formDialog(r?`Chỉnh sửa: ${r.userName}`:'Tạo tài khoản',fields,async v=>{
+        if(!v.role)throw new Error('Chọn một vai trò.');
+        if(r){
+            const contactId=v.role==='Student'?v.contactId:null;
+            const partnerId=v.role==='Partner'?v.partnerId:null;
+            if((r.role!==v.role||r.contactId!==contactId||r.partnerId!==partnerId)
+                && !confirm('Đổi quyền truy cập? Phiên đăng nhập cũ sẽ kết thúc. Hồ sơ đang phụ trách không tự chuyển người.'))return false;
+            await api(`/admin/users/${encodeURIComponent(r.id)}`,'PUT',{
+                displayName:v.displayName,role:v.role,contactId,partnerId,version:r.version
+            });
+        }else{
+            await api('/admin/users','POST',v);
+            accountState='';
+        }
+        await navigate('users');
+    },r?'Giữ nguyên tên đăng nhập, mật khẩu, hồ sơ và lịch sử. Tài khoản vô hiệu hóa không tự bật lại khi lưu.'
+        :'Cấp quyền theo nhu cầu. Nếu tên đăng nhập đã tồn tại, dùng tài khoản cũ thay vì tạo lại.');
+    function updateLinks(){
+        for(const [key,role] of [['contactId','Student'],['partnerId','Partner']]){
+            const node=form.elements[key],showLink=form.elements.role.value===role;
+            node.closest('label').style.display=showLink?'':'none';
+            node.disabled=!showLink;
+            node.required=showLink;
+        }
+    }
+    form.elements.role.addEventListener('change',updateLinks);
+    updateLinks();
+}
 function passwordReset(r){formDialog(`Đặt mật khẩu: ${r.displayName}`,[f('password','Mật khẩu mới','password','',{required:true,wide:true})],async v=>{await api(`/admin/users/${encodeURIComponent(r.id)}/reset-password`,'POST',v);await navigate('users');});}
 let auditPage=1;
 screens.portal=async id=>{const rows=await api('/portal/enrollments');if(id!==loadId)return;show(panel(me.role==='Student'?'Các lần ghi danh của tôi':'Học viên đã bàn giao',rows.length?el('div','grid',rows.map(r=>el('div','panel stack',el('div','row between',el('strong','',r.name),status(r.status)),el('p','muted',r.service+' · '+text(r.course)),el('strong','',`${r.progress}% công đoạn đã xử lý`),progress(r.progress),me.role==='Partner'?status(r.handoverStatus):null,btn('Xem chi tiết',()=>portalDetail(r.id),'primary')))):el('p','empty','Chưa có hồ sơ được liên kết hoặc bàn giao hợp lệ.')));};

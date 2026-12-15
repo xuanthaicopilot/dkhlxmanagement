@@ -98,11 +98,22 @@ public static partial class Management
     {
         var admin=a.MapGroup("/admin").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         admin.MapGet("/backups/status",(ScheduledBackups backups)=>Results.Ok(backups.Status()));
-        admin.MapGet("/users",async(UserManager<AppUser> um)=>{var users=await um.Users.OrderBy(x=>x.UserName).ToListAsync();var rows=new List<object>();foreach(var u in users)rows.Add(new{u.Id,u.UserName,u.DisplayName,u.ContactId,u.PartnerId,u.Disabled,role=(await um.GetRolesAsync(u)).FirstOrDefault()});return Results.Ok(rows);});
-        admin.MapPost("/users",async(UserInput i,AppDb db,UserManager<AppUser> um,ClaimsPrincipal u)=>{var role=Choice(i.Role,Roles.All);Need(role!=Roles.Student||i.ContactId.HasValue&&await db.Contacts.AnyAsync(c=>c.Id==i.ContactId),"Học viên phải liên kết hồ sơ cá nhân.");Need(role!=Roles.Partner||i.PartnerId.HasValue&&await db.Partners.AnyAsync(c=>c.Id==i.PartnerId&&c.Active),"Đối tác phải liên kết đơn vị đang hoạt động.");await using var tx=await db.Database.BeginTransactionAsync();var x=new AppUser{UserName=Required(i.Username,100),DisplayName=Required(i.DisplayName),ContactId=role==Roles.Student?i.ContactId:null,PartnerId=role==Roles.Partner?i.PartnerId:null,LockoutEnabled=true};Seed.Check(await um.CreateAsync(x,Required(i.Password,200)));Seed.Check(await um.AddToRoleAsync(x,role));Audit(db,Actor(u),"Create","User",x.Id);await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{x.Id});});
-        admin.MapPost("/users/{id}/disable",async(string id,AppDb db,UserManager<AppUser> um,ClaimsPrincipal u)=>{var x=await um.FindByIdAsync(id);if(x==null)return Results.NotFound();Need(x.Id!=Actor(u),"Không thể tự vô hiệu hóa tài khoản đang dùng.");x.Disabled=true;Seed.Check(await um.UpdateAsync(x));Seed.Check(await um.UpdateSecurityStampAsync(x));Audit(db,Actor(u),"Disable","User",id);await db.SaveChangesAsync();return Results.Ok();});
-        admin.MapPost("/users/{id}/enable",async(string id,AppDb db,UserManager<AppUser> um,ClaimsPrincipal u)=>{var x=await um.FindByIdAsync(id);if(x==null)return Results.NotFound();x.Disabled=false;Seed.Check(await um.UpdateAsync(x));Audit(db,Actor(u),"Enable","User",id);await db.SaveChangesAsync();return Results.Ok();});
-        admin.MapPost("/users/{id}/reset-password",async(string id,UserPassword i,AppDb db,UserManager<AppUser> um,ClaimsPrincipal u)=>{var x=await um.FindByIdAsync(id);if(x==null)return Results.NotFound();Need(x.Id!=Actor(u),"Dùng đổi mật khẩu cá nhân.");var token=await um.GeneratePasswordResetTokenAsync(x);Seed.Check(await um.ResetPasswordAsync(x,token,Required(i.Password,200)));Seed.Check(await um.UpdateSecurityStampAsync(x));Audit(db,Actor(u),"ResetPassword","User",id);await db.SaveChangesAsync();return Results.Ok();});
+        admin.MapGet("/users", async (UserManager<AppUser> um) =>
+        {
+            var users = await um.Users.OrderBy(x => x.UserName).ToListAsync();
+            var rows = new List<object>();
+            foreach (var x in users)
+                rows.Add(new { x.Id, x.UserName, x.DisplayName, x.ContactId, x.PartnerId, x.Disabled,
+                    role = (await um.GetRolesAsync(x)).FirstOrDefault(), version = x.ConcurrencyStamp });
+            return Results.Ok(rows);
+        });
+        admin.MapPost("/users", CreateAccount);
+        admin.MapPut("/users/{id}", UpdateAccount);
+        admin.MapPost("/users/{id}/disable", (string id, AppDb db, UserManager<AppUser> um, ClaimsPrincipal u) =>
+            SetAccountDisabled(id, true, db, um, u));
+        admin.MapPost("/users/{id}/enable", (string id, AppDb db, UserManager<AppUser> um, ClaimsPrincipal u) =>
+            SetAccountDisabled(id, false, db, um, u));
+        admin.MapPost("/users/{id}/reset-password", ResetAccountPassword);
         admin.MapGet("/audit",ListAudit);
     }
     private static void MapReports(RouteGroupBuilder a,RouteGroupBuilder staff)

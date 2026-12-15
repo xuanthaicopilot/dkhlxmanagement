@@ -42,7 +42,7 @@ All staff and portal routes use ASP.NET Identity cookie plus `X-CSRF-TOKEN` for 
 | GET /finance/partners, /finance/reconciliation | đối tác dùng trong bộ lọc và tổng thu/hoàn theo ngày giao dịch, phương thức |
 | GET /portal/enrollments[/{id}] | student or partner scoped |
 | PUT /portal/enrollments/{id}/handover, /steps/{stepId} | partner scoped updates |
-| GET/POST /admin/users; POST /admin/users/{id}/disable, /enable, /reset-password | account admin |
+| GET/POST /admin/users; PUT /admin/users/{id}; POST /admin/users/{id}/disable, /enable, /reset-password | account admin |
 | GET /dashboard, /admin/audit, /admin/backups/status | tổng quan, nhật ký và trạng thái sao lưu cho Admin |
 | POST /reports/import-leads | admin, dryRun true then false |
 | POST /reports/leads.csv, /reports/enrollments.csv, /finance/payments.csv | xuất CSV, bắt buộc `reason` trong JSON và ghi nhật ký xuất |
@@ -141,3 +141,9 @@ GET /api/intake/live/channel dùng cùng credential live.events.write và header
 Thu/hoàn phí thi lại dùng `ExamReceipt`/`ExamRefund`, có `examAttemptId` của đúng ghi danh.
 Các đợt học phí có ngày tăng dần, tổng bằng học phí thỏa thuận. Hệ thống phân bổ số thu ròng theo thứ tự
 đến hạn. Các bộ lọc `partnerId`, `service`, `docs` và `sort` của danh sách học viên chạy trước phân trang.
+
+### Vòng đời tài khoản (Admin)
+
+- `PUT /admin/users/{id}` nhận `displayName`, `role`, `contactId` (Student) hoặc `partnerId` (Partner), và `version` trả từ danh sách tài khoản. Trả 409 khi bản ghi thay đổi kể từ lúc mở form. Giữ nguyên ID, tên đăng nhập, mật khẩu, trạng thái vô hiệu hóa và các liên kết nghiệp vụ như người phụ trách. Student/Partner bắt buộc có liên kết hợp lệ; các liên kết cổng không còn phù hợp được xóa khỏi tài khoản.
+- Đổi vai trò/liên kết hoặc thay đổi trạng thái sẽ thu hồi phiên đăng nhập cũ. Admin không thể tự hạ quyền hoặc vô hiệu hóa. Nhật ký ghi người thực hiện và vai trò/liên kết trước–sau; không ghi mật khẩu.
+- Không xóa cứng tài khoản hay tái sử dụng username cho người khác. Bản ghi vô hiệu hóa vẫn hiện trong bộ lọc quản trị và có thể kích hoạt lại. Tạo trùng username trả 409 với cách xử lý.
