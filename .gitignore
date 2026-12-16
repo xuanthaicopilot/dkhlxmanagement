@@ -11,3 +11,6 @@ local-data/
 *.zip
 __pycache__/
 **/node_modules/
+
+# Reproducible Vite output, generated before publish when testing the opt-in UI.
+/src/DKHLX.Web/wwwroot/lead-ui/

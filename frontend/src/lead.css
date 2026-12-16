@@ -1,0 +1,296 @@
+.dk-leads {
+  --dk-accent: #155aa6;
+  --dk-line: #dce5ee;
+  --dk-muted: #506579;
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--dk-line);
+  border-radius: 14px;
+  background: white;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  overflow-wrap: anywhere;
+  color: #162f46;
+  outline: none;
+}
+.dk-leads :is(h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.dk-leads h2 {
+  font-size: 1.4rem;
+}
+.dk-leads h2 small {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 9px;
+  background: #eaf2fd;
+  color: var(--dk-accent);
+  font-size: 1rem;
+  vertical-align: middle;
+}
+.dk-leads :is(.dk-head, .dk-tools, .dk-bar, .dk-pages, .dk-actions, .dk-record) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+}
+.dk-leads :is(.dk-head p, .dk-hint, .dk-tools, .dk-bar, dt) {
+  font-size: 0.88rem;
+  color: var(--dk-muted);
+}
+.dk-leads .dk-filters {
+  display: grid;
+  grid-template-columns: minmax(235px, 2fr) repeat(4, minmax(120px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.dk-leads .dk-filters :is(label, input, select),
+.dk-leads .dk-split > * {
+  min-width: 0;
+}
+.dk-leads .dk-filters :is(input, select),
+.dk-leads textarea {
+  margin-top: 5px;
+  font-weight: 400;
+  font-size: 0.95rem;
+}
+.dk-leads .dk-search {
+  min-width: 0;
+}
+.dk-leads .dk-search span {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  margin: 0;
+}
+.dk-leads .dk-search button {
+  min-height: 41px;
+  flex: none;
+  white-space: nowrap;
+}
+.dk-leads .dk-tools {
+  border-top: 1px solid var(--dk-line);
+  padding: 10px 0;
+}
+.dk-leads .dk-tools label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 34px;
+}
+.dk-leads .dk-tools input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.dk-leads .dk-columns summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--dk-accent);
+  padding: 7px 0;
+}
+.dk-leads .dk-columns[open] {
+  width: 100%;
+  border-bottom: 1px solid var(--dk-line);
+  padding-bottom: 14px;
+}
+.dk-leads .dk-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px 18px;
+  margin: 8px 0 16px;
+}
+.dk-leads .dk-options > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.dk-leads .dk-options label {
+  flex: 1;
+}
+.dk-leads .dk-options button {
+  padding: 2px 10px;
+  min-height: 33px;
+}
+.dk-leads :is(.dk-pages, .dk-actions) {
+  justify-content: center;
+  gap: 16px;
+}
+.dk-leads .dk-actions {
+  justify-content: flex-end;
+  margin-top: 10px;
+  gap: 8px;
+}
+.dk-leads .tabulator {
+  font: inherit;
+  font-size: 0.92rem;
+  background: #fff;
+  border: 1px solid var(--dk-line);
+  border-radius: 10px;
+  max-width: 100%;
+}
+.dk-leads .tabulator :is(.tabulator-header, .tabulator-col) {
+  background: #edf3f9;
+  color: #40576e;
+  border: 0;
+}
+.dk-leads .tabulator .tabulator-col .tabulator-col-content {
+  padding: 12px 10px;
+}
+.dk-leads .tabulator-row {
+  background: white;
+  border-top: 1px solid #e6edf4;
+}
+.dk-leads .tabulator-row:is(:hover, :focus-within) {
+  background: #f4f8fe;
+}
+.dk-leads .tabulator-row .tabulator-cell {
+  padding: 13px 10px;
+  border: 0;
+  vertical-align: middle;
+}
+.dk-leads .dk-compact .tabulator-row .tabulator-cell {
+  padding: 7px 10px;
+}
+.dk-leads :is(.dk-name, .dk-sort) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  color: var(--dk-accent);
+  text-align: left;
+  max-width: 100%;
+  white-space: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.dk-leads :is(.dk-name, .dk-sort):hover {
+  text-decoration: underline;
+}
+.dk-leads .dk-status {
+  display: inline-block;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  background: #eaf1ff;
+  color: #21528f;
+}
+.dk-leads .dk-status.good,
+.dk-leads .dk-confirm {
+  color: #0c6948;
+  background: #e2f5ec;
+}
+.dk-leads .dk-status.warn {
+  color: #825007;
+  background: #fff1cb;
+}
+.dk-leads .dk-status.bad,
+.dk-leads [role="alert"] {
+  color: #9c2138;
+  background: #fff0f1;
+}
+.dk-leads :is([role="alert"], .dk-confirm, .dk-empty) {
+  padding: 14px;
+  border-radius: 8px;
+}
+.dk-leads .dk-empty {
+  text-align: center;
+  background: #f5f8fc;
+}
+.dk-leads .dk-review {
+  justify-self: start;
+}
+.dk-leads .dk-record {
+  padding: 18px;
+  border-radius: 10px;
+  background: #edf5fd;
+}
+.dk-leads .dk-record span,
+.dk-leads .dk-index {
+  color: #405c79;
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: block;
+}
+.dk-leads .dk-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 16px;
+}
+.dk-leads :is(.dk-box, article) {
+  border: 1px solid var(--dk-line);
+  padding: 18px;
+  border-radius: 10px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.dk-leads .dk-notes {
+  white-space: pre-wrap;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 10px 14px;
+  border-left: 3px solid #94bce8;
+  background: #f5f9fc;
+}
+.dk-leads dl {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dk-leads dd {
+  font-weight: 600;
+}
+.dk-leads .dk-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.dk-leads .dk-compact article,
+.dk-leads .dk-compact dl {
+  gap: 6px;
+}
+@media (max-width: 1190px) {
+  .dk-leads .dk-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dk-leads .dk-search {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .dk-leads {
+    padding: 12px;
+    gap: 14px;
+  }
+  .dk-leads h2 {
+    font-size: 1.16rem;
+  }
+  .dk-leads .dk-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dk-leads .dk-filters :is(input, select),
+  .dk-leads textarea {
+    font-size: 1rem;
+    padding: 8px;
+  }
+  .dk-leads .dk-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dk-leads :is(.dk-box, article) {
+    padding: 12px;
+  }
+  .dk-leads .dk-name {
+    min-height: 40px;
+    font-size: 1.08rem;
+    white-space: normal;
+  }
+  .dk-leads .dk-pages {
+    gap: 8px;
+  }
+}

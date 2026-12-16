@@ -1,0 +1,227 @@
+.lc {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: #16334c;
+  overflow-wrap: anywhere;
+}
+.lc :is(h2, h3, dd, dt, dl, p) {
+  margin: 0;
+}
+.lc :is(h2, h3) {
+  line-height: 1.35;
+}
+.lc h2 {
+  font-size: 1.42rem;
+}
+.lc h3 {
+  font-size: 1.08rem;
+}
+.lc :is(.lc-panel, .lc-dialog form, .lc-dialog fieldset) {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.lc .lc-panel {
+  border: 1px solid #d9e4ee;
+  border-radius: 14px;
+  padding: clamp(12px, 1.6vw, 21px);
+  background: white;
+}
+.lc .lc-row {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.lc .lc-head {
+  justify-content: space-between;
+}
+.lc .lc-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.lc :is(.lc-filters, .lc-dialog) label {
+  display: block;
+  font-weight: 600;
+  min-width: 0;
+}
+.lc .lc-filters label {
+  flex: 1 1 148px;
+}
+.lc :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.lc input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  vertical-align: middle;
+  margin-right: 0.5rem;
+}
+.lc .lc-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 0.65rem;
+}
+.lc .lc-stats div {
+  background: #f0f6fc;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lc .lc-stats dd {
+  font-size: 1.35rem;
+  line-height: 1.25;
+  color: #124e91;
+  font-weight: 700;
+}
+.lc :is(small, summary, dt, .lc-hint, .lc-empty) {
+  font-size: 0.9rem;
+  color: #485f74;
+}
+.lc :is(summary, button) {
+  cursor: pointer;
+}
+.lc summary {
+  padding: 0.4rem 0;
+}
+.lc .lc-scroll {
+  min-width: 0;
+  overflow: auto;
+  max-height: 65vh;
+}
+.lc .lc-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 0.92rem;
+  min-width: min(580px, 100%);
+}
+.lc .lc-scroll :is(td, th) {
+  min-width: 108px;
+  max-width: 370px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+  padding: 0.72rem;
+  border-bottom: 1px solid #e5eaf0;
+}
+.lc .lc-scroll th {
+  position: sticky;
+  top: 0;
+  background: #edf4fa;
+  color: #19364f;
+  z-index: 1;
+}
+.lc .lc-scroll th button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  line-height: 1.4;
+}
+.lc tr:hover td {
+  background: #f3f8fe;
+}
+.lc button {
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lc button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.lc button:focus-visible,
+.lc summary:focus-visible,
+.lc .lc-scroll:focus-visible {
+  outline: 3px solid #2472ba;
+  outline-offset: 2px;
+}
+.lc .lc-text {
+  white-space: pre-wrap;
+  min-width: 190px;
+}
+.lc .lc-dialog {
+  max-width: min(92vw, 550px);
+  max-height: 90vh;
+  width: 100%;
+  padding: 1.3rem;
+  background: white;
+  color: #143047;
+  overflow: auto;
+  border: none;
+  border-radius: 16px;
+}
+.lc .lc-dialog::backdrop {
+  background: #10293f85;
+}
+.lc .lc-dialog fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.lc [role='alert'] {
+  color: #882400;
+  background: #fff2e9;
+  padding: 12px;
+  border-radius: 10px;
+}
+.lc .lc-note {
+  background: #f0f8ff;
+  color: #194573;
+  padding: 12px;
+  border-left: 3px solid #286eaf;
+  border-radius: 6px;
+}
+.lc .lc-trend {
+  display: grid;
+  gap: 0.6rem;
+  max-height: 380px;
+  overflow: auto;
+}
+.lc .lc-trend > div {
+  display: grid;
+  grid-template-columns: minmax(130px, 13rem) 1fr minmax(56px, auto);
+  align-items: center;
+  gap: 0.55rem;
+}
+.lc .lc-trend meter {
+  width: 100%;
+  height: 24px;
+  accent-color: #155aa6;
+}
+.lc .lc-trend strong {
+  text-align: right;
+}
+.lc audio {
+  max-width: 100%;
+}
+@media (max-width: 540px) {
+  .lc .lc-row button,
+  .lc .lc-filters button {
+    min-height: 44px;
+  }
+  .lc .lc-scroll :is(td, th) {
+    padding: 0.5rem;
+  }
+  .lc .lc-trend > div {
+    grid-template-columns: 108px 1fr 48px;
+    font-size: 0.85rem;
+  }
+}

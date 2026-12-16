@@ -1,0 +1,213 @@
+.dk-training {
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 1rem;
+  color: #16334d;
+}
+.dk-training .tr-section,
+.dk-training .tr-grid,
+.dk-training .tr-edit {
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-training header,
+.dk-training .tr-row,
+.dk-training .tr-pager {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+.dk-training header {
+  justify-content: space-between;
+  background: none;
+  color: inherit;
+  padding: 0;
+  position: static;
+}
+.dk-training .tr-section h2,
+.dk-training h3 {
+  margin: 0;
+}
+.dk-training .tr-grid summary {
+  color: #215e8b;
+  cursor: pointer;
+  width: fit-content;
+  font-size: 0.84rem;
+  padding: 0.3rem 0;
+}
+.dk-training .tr-grid details label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.dk-training .tr-scroll {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d9e4ee;
+  border-radius: 0.65rem;
+}
+.dk-training .tr-scroll table {
+  width: 100%;
+  white-space: normal;
+  border-collapse: collapse;
+}
+.dk-training .tr-scroll td,
+.dk-training .tr-scroll th {
+  white-space: normal;
+  padding: 0.65rem;
+  min-width: 6.2rem;
+  max-width: 23rem;
+  overflow-wrap: anywhere;
+}
+.dk-training .tr-scroll td:first-child {
+  min-width: 8rem;
+}
+.dk-training .tr-scroll th button {
+  padding: 0.1rem 0;
+  min-height: 1.7rem;
+  background: none;
+  border: 0;
+  color: #244764;
+  text-align: left;
+}
+.dk-training .tr-scroll .tr-compact td {
+  padding: 0.25rem 0.5rem;
+}
+.dk-training .tr-grid button,
+.dk-training .tr-row button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dk-training .tr-row button[aria-pressed='true'] {
+  background: #174a78;
+  color: white;
+}
+.dk-training .tr-error {
+  color: #9e202a;
+  border-left: 3px solid #ba3541;
+  background: #fff4f4;
+  padding: 0.65rem;
+}
+.dk-training .tr-hint,
+.dk-training .tr-empty {
+  padding: 0.8rem;
+  border-radius: 0.5rem;
+  background: #f0f6fb;
+  color: #304f68;
+  overflow-wrap: anywhere;
+}
+.dk-training .tr-edit {
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #b5ccdd;
+  border-radius: 0.8rem;
+  scroll-margin-top: 6rem;
+}
+.dk-training .tr-edit fieldset {
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+.dk-training .tr-fields,
+.dk-training .tr-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.8rem;
+  align-items: end;
+  margin: 0;
+}
+.dk-training .tr-stats > div {
+  min-width: 0;
+  align-self: stretch;
+  border-left: 3px solid #c1d7e8;
+  padding: 0.25rem 0.8rem;
+  overflow-wrap: anywhere;
+}
+.dk-training .tr-stats dt {
+  font-size: 0.83rem;
+  color: #48657a;
+}
+.dk-training .tr-stats dd {
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
+.dk-training .tr-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  color: #234461;
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+.dk-training .tr-field > * {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
+.dk-training .tr-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  min-height: 2.5rem;
+}
+.dk-training input[type='checkbox'],
+.dk-training .tr-checkbox span {
+  width: auto;
+}
+.dk-training .tr-textarea {
+  grid-column: 1/-1;
+}
+.dk-training :focus-visible {
+  outline: 3px solid #158698;
+  outline-offset: 2px;
+}
+.dk-training .tr-edit :read-only:not(select):not(button):is(input, textarea) {
+  background: #eff4f8;
+}
+.dk-training .tr-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #125e99;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+}
+.dk-training .tr-money {
+  padding: 0.9rem;
+  background: #eaf9f6;
+  color: #154b44;
+  margin: 0.8rem 0 0;
+  border-radius: 0.5rem;
+}
+.dk-training canvas {
+  max-width: 100%;
+  height: auto;
+}
+@media (max-width: 560px) {
+  .dk-training .tr-edit,
+  .dk-training .tr-section {
+    padding: 0.75rem;
+  }
+  .dk-training .tr-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dk-training button,
+  .dk-training input,
+  .dk-training select {
+    min-height: 2.65rem;
+  }
+  .dk-training input[type='checkbox'] {
+    min-height: 1.15rem;
+  }
+}

@@ -193,7 +193,7 @@ def browser_check():
         field('medical').select_option('Self')
         expect(field('medicalCost')).not_to_be_visible()
         expect(p.locator('dialog .deal-preview')).to_contain_text(re.compile(r'1[.\s]900[.\s]000'))
-        assert p.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        assert p.locator('dialog#modal[open]').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         btn('Ghi danh').click()
         expect(p.locator('#content')).to_contain_text('QA Chrome học viên')
         expect(p.locator('#content')).to_contain_text('Cấp mất')

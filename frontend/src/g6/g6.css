@@ -1,0 +1,222 @@
+.g6 {
+  --g6-blue: #175ba6;
+  --g6-line: #d7e3ee;
+  color: #18344c;
+  font-size: 0.96rem;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.g6 :is(h2, h3, p, dl, dd, fieldset) {
+  margin: 0;
+}
+.g6 :is(section, form, fieldset, article, .g6-stack) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.g6 :is(section, article, .g6-head) {
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--g6-line);
+  background: white;
+}
+.g6 section section,
+.g6 section article {
+  padding: 12px;
+  background: #f8fbfe;
+}
+.g6 fieldset {
+  border: none;
+  padding: 0;
+}
+.g6 :is(.g6-bar, .g6-head) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.g6 .g6-head {
+  justify-content: space-between;
+}
+.g6 :is(.g6-form, .g6-cards, dl) {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+.g6 .g6-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+}
+.g6 .g6-form {
+  align-items: end;
+}
+.g6 h2 {
+  font-size: 1.36rem;
+}
+.g6 h3 {
+  font-size: 1.08rem;
+}
+.g6 button {
+  min-height: 38px;
+  white-space: normal;
+  line-height: 1.3;
+}
+.g6 button:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+.g6 .g6-link,
+.g6 th button {
+  border: 0;
+  background: transparent;
+  color: var(--g6-blue);
+  padding: 3px 0;
+  text-align: left;
+  font-weight: 650;
+}
+.g6 :is(button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #246fc6;
+  outline-offset: 2px;
+}
+.g6 :is(summary, label) {
+  font-size: 0.9rem;
+  color: #264d6e;
+  font-weight: 600;
+}
+.g6 summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.g6 :is(input:not([type='checkbox']), select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 5px;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+.g6 input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.g6 textarea {
+  min-height: 75px;
+}
+.g6 :is(.g6-muted, dt, small) {
+  color: #506579;
+  font-size: 0.9rem;
+}
+.g6 dd {
+  font-weight: 600;
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.g6 .g6-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--g6-line);
+  border-radius: 10px;
+}
+.g6 table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.g6 :is(td, th) {
+  white-space: normal;
+  min-width: 95px;
+  max-width: 380px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #edf2f6;
+}
+.g6 th {
+  background: #f0f6fc;
+  white-space: nowrap;
+}
+.g6 tr:hover td {
+  background: #f6fbff;
+}
+.g6 :is(aside, .g6-hint) {
+  padding: 11px 14px;
+  background: #edf6ff;
+  border-radius: 9px;
+  color: #1d4b74;
+}
+.g6 [role='alert'] {
+  background: #fff1ec;
+  color: #922c14;
+}
+.g6 progress,
+.g6 img {
+  width: 100%;
+  max-width: 420px;
+  accent-color: var(--g6-blue);
+}
+.g6 :is(.g6-text, pre) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.6;
+}
+.g6 li {
+  margin: 8px 0;
+  line-height: 1.6;
+}
+.g6 .g6-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 154px;
+}
+.g6 .g6-cards button {
+  justify-self: start;
+}
+.g6 .g6-code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+@media (max-width: 620px) {
+  .g6 :is(section, article, .g6-head) {
+    padding: 12px;
+  }
+  .g6 button {
+    min-height: 42px;
+  }
+  .g6 .g6-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .g6 :is(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+.g6 input.g6-filter[type='search'] {
+  width: min(100%, 240px);
+  margin: 0;
+}
+.g6 .g6-bar details[open] {
+  flex-basis: 100%;
+}
+.g6 .g6-bar details[open] label {
+  flex: 1;
+}
+.g6 .g6-bar details[open] .g6-bar {
+  max-width: 410px;
+  margin: 6px 0;
+}
+.g6 .g6-compact :is(td, th) {
+  padding: 4px 8px;
+}
+.g6 .g6-compact button {
+  min-height: 32px;
+}

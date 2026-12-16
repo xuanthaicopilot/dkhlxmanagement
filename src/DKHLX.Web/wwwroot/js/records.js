@@ -72,14 +72,18 @@ function pushRoute(key,id=null) {
 
 async function openRoute(fallback) {
     const checkIn=location.hash.match(/^#\/check-in\/([A-Za-z0-9_-]{30,512})$/);
-    if(checkIn&&me.role==='Student')return checkInPage(checkIn[1]);
+    if(checkIn&&me.role==='Student'){
+        if(leadPilot?.enabled('check-in'))return leadPilot.render(++loadId,'check-in',checkIn[1]);
+        return checkInPage(checkIn[1]);
+    }
     const [,key,id]=location.hash.match(/^#\/([a-z-]+)(?:\/(\d+))?$/)??[];
-    if(!menu.some(([name,,,roles])=>key===name&&roles.includes(me.role)))return navigate(fallback);
+    if(!menu.some(([name,,,roles])=>key===name&&roles.includes(me.role)))return navigate(fallback, !!key);
     const details={leads:leadDetail,contacts:contactOverview,students:studentDetail,finance:financeDetail,portal:portalDetail,
         live:sessionDetail,exams:examRoundView,'bug-reports':typeof bugReportDetail==='function'?bugReportDetail:null,'hoc-vien':typeof v3StudentDetail==='function'?v3StudentDetail:null};
     const handle=id?details[key]:null;
     if(!handle)return navigate(key);
     clearNotice();
+    if(leadPilot?.enabled(key))return leadPilot.render(++loadId,key,Number(id));
     try{await handle(Number(id));}catch(e){show(panel('Không thể tải',el('p','error',e.message),btn('Về danh sách',()=>navigate(key))));}
 }
 

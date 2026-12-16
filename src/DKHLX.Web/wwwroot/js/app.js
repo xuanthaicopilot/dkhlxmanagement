@@ -21,7 +21,8 @@ function kv(entries){return el('div','kv',entries.map(([k,v])=>el('div','',el('s
 function table(cols,rows){return businessTable(cols,rows);}
 function progress(v){const p=el('progress','progress');p.max=100;p.value=v;return p;}
 function titleRow(title,subtitle,...actions){return el('div','detail-header',el('div','stack',el('h2','',title),el('p','muted',subtitle)),el('div','row',actions));}
-function show(...nodes){content.replaceChildren(...nodes);}
+const leadPilot = typeof createLeadPilot === 'function' ? createLeadPilot() : null;
+function show(...nodes){if(!leadPilot?.ownsContent())content.replaceChildren(...nodes);}
 function options(xs,withBlank=false){return [...(withBlank?[['','— Không chọn —']]:[]),...xs.map(x=>Array.isArray(x)?x:[x,label(x)])];}
 function f(name,title,type='text',value='',opts={}){return {name,title,type,value,...opts};}
 function select(name,title,xs,value='',blank=false,numeric=false){return f(name,title,'select',value,{options:options(xs,blank),numeric,required:!blank});}
@@ -177,7 +178,17 @@ function setActiveNavigation(key) {
     $('#sidebar').classList.remove('open');
     $('#menu-toggle').setAttribute('aria-expanded', 'false');
 }
-async function navigate(key){const id=++loadId;clearNotice();setActiveNavigation(key);pushRoute(key);show(el('div','panel muted','Đang tải…'));try{await screens[key](id);}catch(e){if(id===loadId)show(panel('Không thể tải',el('p','error',e.message),btn('Thử lại',()=>navigate(key))));}}
+async function navigate(key, useLegacy = false) {
+    if (leadPilot && !leadPilot.leave()) return;
+    const id = ++loadId;
+    clearNotice();
+    if (!useLegacy && leadPilot?.enabled(key)) return leadPilot.render(id, key);
+    setActiveNavigation(key);
+    pushRoute(key);
+    show(el('div','panel muted','Đang tải…'));
+    try { await screens[key](id); }
+    catch(e) { if(id===loadId) show(panel('Không thể tải',el('p','error',e.message),btn('Thử lại',()=>navigate(key)))); }
+}
 const screens={};
 function paginate(data,fn){return el('div','pagination',btn('Trước',()=>fn(data.page-1),''),el('span','muted',`Trang ${data.page} / ${Math.max(1,Math.ceil(data.total/data.size))} · ${data.total} hồ sơ`),btn('Sau',()=>fn(data.page+1),''));}
 function pager(data,fn){const p=paginate(data,fn);p.firstElementChild.disabled=data.page<=1;p.lastElementChild.disabled=data.page*data.size>=data.total;return p;}
@@ -266,7 +277,14 @@ async function leadForm(contact=null,draft={}) {
     ]});
     if(!contact)bindConsentFields(form);
 }
-async function leadDetail(id){const token=++loadId;const x=await api('/leads/'+id);if(token!==loadId)return;setActiveNavigation('leads');pushRoute('leads',id);show(panel('Chi tiết Lead',titleRow(x.contact.name,`Lead #${id} · ${x.service}`,btn('Quay lại',()=>navigate('leads')),btn('Nhắc khách',()=>openNotices('Lead',id)),typeof openLeadCare==='function'?btn('Lịch sử & chăm sóc',()=>openLeadCare(id)):null,admin()?btn('Bàn giao CTV',()=>assignmentDialog('Lead',id,()=>leadDetail(id))):null,x.status!=='Converted'?btn('Chỉnh sửa',()=>editLead(x)):null,!['Converted','Lost'].includes(x.status)?btn('Ghi danh',()=>enrollForm(x),'primary'):null),kv([['Điện thoại',x.contact.phone],['Email',x.contact.email],['Khu vực',x.contact.area],['Trạng thái',status(x.status)],['CTV phụ trách',x.ownerName],['Nguồn',x.source],['Nguồn giới thiệu',x.referralSource],['Lý do mất',x.lostReason],['Hẹn lại',date(x.followUpAt)],...(x.nextLinkedFollowUpAt&&x.nextLinkedFollowUpAt!==x.followUpAt?[['Việc liên hệ gần nhất chưa xong',date(x.nextLinkedFollowUpAt)]]:[]),['Đồng ý chia sẻ',x.contact.consentAt?date(x.contact.consentAt):'Chưa ghi nhận']]),el('p','notice-box',text(x.notes))),activitiesPanel(x.activities,!['Converted','Lost'].includes(x.status)?()=>taskForm({leadId:id},()=>leadDetail(id)):null));}
+async function leadDetail(id){
+    if (leadPilot && !leadPilot.leave()) return;
+    const token=++loadId;
+    if (leadPilot?.enabled('leads')) {
+        clearNotice();
+        return leadPilot.render(token,'leads',id);
+    }
+    const x=await api('/leads/'+id);if(token!==loadId)return;setActiveNavigation('leads');pushRoute('leads',id);show(panel('Chi tiết Lead',titleRow(x.contact.name,`Lead #${id} · ${x.service}`,btn('Quay lại',()=>navigate('leads')),btn('Nhắc khách',()=>openNotices('Lead',id)),typeof openLeadCare==='function'?btn('Lịch sử & chăm sóc',()=>openLeadCare(id)):null,admin()?btn('Bàn giao CTV',()=>assignmentDialog('Lead',id,()=>leadDetail(id))):null,x.status!=='Converted'?btn('Chỉnh sửa',()=>editLead(x)):null,!['Converted','Lost'].includes(x.status)?btn('Ghi danh',()=>enrollForm(x),'primary'):null),kv([['Điện thoại',x.contact.phone],['Email',x.contact.email],['Khu vực',x.contact.area],['Trạng thái',status(x.status)],['CTV phụ trách',x.ownerName],['Nguồn',x.source],['Nguồn giới thiệu',x.referralSource],['Lý do mất',x.lostReason],['Hẹn lại',date(x.followUpAt)],...(x.nextLinkedFollowUpAt&&x.nextLinkedFollowUpAt!==x.followUpAt?[['Việc liên hệ gần nhất chưa xong',date(x.nextLinkedFollowUpAt)]]:[]),['Đồng ý chia sẻ',x.contact.consentAt?date(x.contact.consentAt):'Chưa ghi nhận']]),el('p','notice-box',text(x.notes))),activitiesPanel(x.activities,!['Converted','Lost'].includes(x.status)?()=>taskForm({leadId:id},()=>leadDetail(id)):null));}
 async function editLead(x){await refs();formDialog('Cập nhật Lead',[select('status','Trạng thái',meta.leadStates.filter(s=>s!=='Converted'),x.status),serviceField(x.service),f('source','Nguồn','text',x.source,{required:true}),f('followUpAt','Giờ hẹn đã đặt (giờ VN)','datetime-local',local(x.followUpAt)),f('referralSource','Nguồn giới thiệu / mã tham chiếu','text',x.referralSource),f('lostReason','Lý do mất Lead','text',x.lostReason,{max:500}),f('notes','Ghi chú','textarea',x.notes,{wide:true})],async v=>{
     if(v.status==='Lost'&&x.status!=='Lost'){
         if(!v.lostReason.trim())throw new Error('Vui lòng nhập lý do chuyển Lead sang Không tiếp tục.');
@@ -810,8 +828,18 @@ function renderNavigation(visible) {
         const [fallback] = visible[0];
         const carry = sessionStorage.getItem('dkhlx.returnRoute');
         sessionStorage.removeItem('dkhlx.returnRoute');
-        if (carry && !location.hash) history.replaceState(null, '', carry);
-        window.addEventListener('popstate', () => void openRoute(fallback));
+        const returnUi = sessionStorage.getItem('dkhlx.returnUi');
+        sessionStorage.removeItem('dkhlx.returnUi');
+        if (carry && /^#\/[a-z-]+(?:\/\d+)?$/.test(carry) && (!location.hash || location.hash === carry)) {
+            const pilot = returnUi === 'react' && !location.search;
+            history.replaceState(null, '', (pilot ? '?ui=react' : '') + carry);
+        }
+        if (!carry && returnUi === 'react' && !location.search &&
+            (!location.hash || /^#\/check-in\/[A-Za-z0-9_-]{30,512}$/.test(location.hash)))
+            history.replaceState(null, '', '?ui=react' + location.hash);
+        window.addEventListener('popstate', () => {
+            if (!leadPilot || leadPilot.leave(true)) void openRoute(fallback);
+        });
         await openRoute(fallback);
     } catch (error) {
         show(panel('Không thể khởi động', el('p', 'error', error.message)));

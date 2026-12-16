@@ -1,0 +1,27 @@
+.dk-workspace {
+  --dk-accent: #155aa6;
+  --dk-line: #dce5ee;
+  --dk-muted: #506579;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  outline: 0;
+}
+.dk-workspace :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #1665b6;
+  outline-offset: 2px;
+}
+.dk-workspace :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.dk-workspace :where(button) {
+  white-space: normal;
+}
+@media (max-width: 620px) {
+  .dk-workspace :is(button, summary, input:not([type='checkbox'], [type='radio']), select) {
+    min-height: 42px;
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "dkhlx-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tabulator-tables": "6.7.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/tabulator-tables": "6.3.6",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  },
+  "engines": {
+    "node": ">=24.0"
+  }
+}
