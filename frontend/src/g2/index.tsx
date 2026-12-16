@@ -19,7 +19,7 @@ export default function G2({ host, route, id }: { host: Host; route: string; id:
   ) {
     return (
       <p role="alert">
-        Không thể mở màn hình. <button onClick={host.legacy}>Về giao diện cũ</button>
+        Không thể mở màn hình. <button onClick={host.legacy}>Mở chế độ dự phòng</button>
       </p>
     )
   }
@@ -50,13 +50,6 @@ export default function G2({ host, route, id }: { host: Host; route: string; id:
     >
       <div className={route === 'leads' ? 'g2-frame' : 'g2-frame dk-leads'}>
         <Workspace host={host}>{body}</Workspace>
-        {route !== 'leads' && (
-          <footer>
-            <button type="button" onClick={host.legacy}>
-              Về giao diện cũ
-            </button>
-          </footer>
-        )}
       </div>
     </PaneContext.Provider>
   )

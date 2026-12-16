@@ -9,7 +9,7 @@ const inventory = read('docs/REACT-ROUTES.md')
   .filter((line) => /^\|[a-z]/.test(line))
   .map((line) => line.split('|').slice(1))
 const app = js('app')
-test('38 shell routes, one opt-in and unchanged child hashes', () => {
+test('38 shell routes and unchanged child hashes', () => {
   const menu = app.split('const navigationGroups = [')[1].split('];')[0]
   assert.equal(inventory.length, 38)
   assert.deepEqual(
@@ -68,7 +68,7 @@ test('workspace registry has every menu key exactly once plus Student check-in o
   assert.equal(map.find(([name]) => name === 'check-in')?.[1], '6')
 })
 
-test('role-filtered menu remains authoritative under opt-in', async () => {
+test('role-filtered menu remains authoritative in default React mode', async () => {
   const {runInNewContext} = await import('node:vm')
   const url = {search:''}
   const me = {role:'Student'}
@@ -76,7 +76,7 @@ test('role-filtered menu remains authoritative under opt-in', async () => {
     URLSearchParams, location:url, me,
     menu:[['portal','','',['Student','Partner']],['finance','','',['Finance','Admin']]],
   })
-  assert.equal(runtime.enabled('portal'), false)
+  assert.equal(runtime.enabled('portal'), true)
   url.search = '?ui=react'
   assert.equal(runtime.enabled('portal'), true)
   assert.equal(runtime.enabled('check-in'), true)
@@ -96,14 +96,19 @@ test('login return only persists valid ordinary routes, never the check-in token
   const {runInNewContext} = await import('node:vm')
   const storage = new Map()
   const form = {}
-  function run(hash) {
+  function run(hash, search='?ReturnUrl=%2F%3Fui%3Dreact') {
     runInNewContext(js('login-route'), {
       URLSearchParams,
-      location:{search:'?ReturnUrl=%2F%3Fui%3Dreact',hash},
+      location:{search,hash},
       document:{querySelector: () => form},
       sessionStorage:{setItem: (k,v) => storage.set(k,v),removeItem: k => storage.delete(k)},
     })
   }
+  run('#/finance/13','')
+  assert.equal(storage.has('dkhlx.returnUi'),false)
+  assert.equal(storage.get('dkhlx.returnRoute'),'#/finance/13')
+  run('#/finance/13','?ReturnUrl=%2F%3Fui%3Drazor')
+  assert.equal(storage.get('dkhlx.returnUi'),'razor')
   run('#/finance/13')
   assert.equal(storage.get('dkhlx.returnUi'), 'react')
   assert.equal(storage.get('dkhlx.returnRoute'), '#/finance/13')

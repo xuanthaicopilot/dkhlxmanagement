@@ -830,13 +830,12 @@ function renderNavigation(visible) {
         sessionStorage.removeItem('dkhlx.returnRoute');
         const returnUi = sessionStorage.getItem('dkhlx.returnUi');
         sessionStorage.removeItem('dkhlx.returnUi');
-        if (carry && /^#\/[a-z-]+(?:\/\d+)?$/.test(carry) && (!location.hash || location.hash === carry)) {
-            const pilot = returnUi === 'react' && !location.search;
-            history.replaceState(null, '', (pilot ? '?ui=react' : '') + carry);
-        }
-        if (!carry && returnUi === 'react' && !location.search &&
+        const mode = returnUi === 'react' || returnUi === 'razor' ? '?ui=' + returnUi : '';
+        if (carry && /^#\/[a-z-]+(?:\/\d+)?$/.test(carry) && (!location.hash || location.hash === carry))
+            history.replaceState(null, '', (location.search || mode) + carry);
+        if (!carry && mode && !location.search &&
             (!location.hash || /^#\/check-in\/[A-Za-z0-9_-]{30,512}$/.test(location.hash)))
-            history.replaceState(null, '', '?ui=react' + location.hash);
+            history.replaceState(null, '', mode + location.hash);
         window.addEventListener('popstate', () => {
             if (!leadPilot || leadPilot.leave(true)) void openRoute(fallback);
         });

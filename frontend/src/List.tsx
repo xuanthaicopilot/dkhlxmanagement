@@ -71,9 +71,6 @@ export function List({ host }: { host: Host }) {
           <p>Chọn tên để xem hồ sơ và ghi chú.</p>
         </div>
         <LeadButtons />
-        <button type="button" onClick={host.legacy}>
-          Về giao diện cũ
-        </button>
       </header>
       <form
         className="dk-filters"

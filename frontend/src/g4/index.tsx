@@ -27,7 +27,6 @@ export default function G4({ host, route, id }: { host: Host; route: string; id:
       <div className="lc">
         <div className="lc-row lc-head">
           <h2>{titles[route]}</h2>
-          <button onClick={host.legacy}>Về giao diện cũ</button>
         </div>
         {route === 'inbox' ? (
           <Inbox />

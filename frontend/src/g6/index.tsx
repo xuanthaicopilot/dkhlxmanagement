@@ -36,9 +36,6 @@ export default function G6(props: Props) {
     <section className="g6" aria-label={title}>
       <header className="g6-head">
         <h2>{title}</h2>
-        <button type="button" onClick={host.legacy}>
-          Về giao diện cũ
-        </button>
       </header>
       <Screen {...props} />
     </section>

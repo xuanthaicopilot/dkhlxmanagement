@@ -40,7 +40,7 @@ class Boundary extends Component<{ host: Host; children: ReactNode }> {
       <div className="panel" role="alert">
         Không thể hiển thị màn hình. Nếu vừa gửi dữ liệu, hãy kiểm tra kết quả trước khi gửi lại.{' '}
         <button type="button" onClick={this.props.host.legacy}>
-          Về giao diện cũ
+          Mở chế độ dự phòng
         </button>
       </div>
     ) : (

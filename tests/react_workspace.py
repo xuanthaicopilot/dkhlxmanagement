@@ -86,7 +86,8 @@ def assert_screen(p, route):
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'Horizontal overflow: '+route
     assert el.inner_text().strip() and 'Không thể hiển thị màn hình' not in el.inner_text(), route
     assert not [t for t in el.locator('[role=alert]:visible').all_inner_texts() if t.strip()], route
-    assert parse_qs(urlsplit(p.url).query).get("ui") == ["react"], route
+    assert parse_qs(urlsplit(p.url).query).get("ui") in (None, ["react"]), route
+    expect(el.get_by_role("button", name="Về giao diện cũ", exact=True)).to_have_count(0)
     return el
 
 
@@ -117,9 +118,14 @@ def tour(admin):
             p.route('**/*', local_only)
             sign_in(p, role)
             p.wait_for_load_state('networkidle')
+            default_key = p.locator('#navigation [aria-current=page]').get_attribute('data-view')
+            assert_screen(p, default_key)
+            assert 'ui' not in parse_qs(urlsplit(p.url).query)
+            p.goto(api.BASE+'/?ui=razor#/'+default_key)
+            p.wait_for_load_state('networkidle')
             legacy = p.locator('#navigation [data-view]').evaluate_all('nodes=>nodes.map(x=>x.dataset.view)')
             assert not p.locator('[data-react-route]').count()
-            p.goto(api.BASE+'/?ui=react#/'+legacy[0])
+            p.goto(api.BASE+'/#/'+legacy[0])
             assert_screen(p, legacy[0])
             keys = p.locator('#navigation [data-view]').evaluate_all('nodes=>nodes.map(x=>x.dataset.view)')
             assert keys == legacy
@@ -139,14 +145,14 @@ def tour(admin):
             api.check(role+' authorized menu equals Razor; one owner per route, no errors or writes')
             if role == 'admin':
                 for key in ['leads','contacts','students','finance','live','exams','hoc-vien','bug-reports']:
-                    p.goto(api.BASE+'/?ui=react#/'+key+'/1')
+                    p.goto(api.BASE+'/#/'+key+'/1')
                     el = assert_screen(p, key)
                     assert p.url.endswith('#/'+key+'/1')
                     assert not (errors or failures or writes), (key, errors, failures, writes)
                     if key == 'finance':
                         assert '1.000.000' in el.inner_text().replace('\u00a0','.')
                 api.check('Admin deep links incl finance balance and LIVE on synthetic records')
-                p.goto(api.BASE+'/?ui=react#/dashboard')
+                p.goto(api.BASE+'/#/dashboard')
                 assert_screen(p, 'dashboard')
                 p.locator('#navigation [data-view=tasks]').click()
                 assert_screen(p, 'tasks')
@@ -173,7 +179,7 @@ def tour(admin):
                 assert p.url.endswith('#/guide') and not p.locator('.g5').count()
                 api.check('Injected delayed finance module cannot overwrite a newer screen')
                 p.route('**/lead-ui/assets/g6-*.js', lambda r:r.fulfill(status=503), times=1)
-                p.goto(api.BASE+'/?ui=react&probe=missing#/users')
+                p.goto(api.BASE+'/?probe=missing#/users')
                 expect(p).to_have_url(re.compile(r'ui=razor.*#/users$'))
                 expect(p.locator('#notice')).to_contain_text('giao diện cũ')
                 expect(p.locator('#content table')).to_be_visible()

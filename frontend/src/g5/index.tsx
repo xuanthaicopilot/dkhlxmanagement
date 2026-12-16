@@ -39,9 +39,6 @@ export default function G5({ host, route, id }: { host: Host; route: string; id:
       <div className="g5">
         <header className="g5-row">
           <h2>{route === 'finance' && id ? 'Hồ sơ tài chính' : labels[route]}</h2>
-          <button type="button" onClick={host.legacy}>
-            Về giao diện cũ
-          </button>
         </header>
         {message && (
           <div className="g5-message" role="status">

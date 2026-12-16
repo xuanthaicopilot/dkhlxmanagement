@@ -37,11 +37,6 @@ export default function Training({ host, route, id }: { host: Host; route: strin
   return (
     <div className="dk-training" key={route + ':' + id}>
       {content()}
-      <div className="tr-row">
-        <button type="button" onClick={host.legacy}>
-          Về giao diện cũ
-        </button>
-      </div>
     </div>
   )
 }

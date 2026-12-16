@@ -117,9 +117,6 @@ export function Detail({ host, id }: { host: Host; id: number }) {
         <button type="button" disabled={busy && !!lead} onClick={host.list}>
           ← Danh sách
         </button>
-        <button type="button" disabled={busy && !!lead} onClick={host.legacy}>
-          Về giao diện cũ
-        </button>
       </header>
       {error && <p role="alert">{error.message}</p>}
       {needsReview && (
