@@ -16,7 +16,9 @@ interface Activity {
   dueAt: string | null
 }
 export interface Lead extends Omit<LeadSummary, 'name' | 'phone'> {
-  contact: { name: string; phone: string; email: string; area: string; consentAt: string | null }
+  contact: { id: number; name: string; phone: string; email: string; area: string; consentAt: string | null }
+  campaign?: string
+  canArchive?: boolean
   notes: string
   ownerId: string | null
   ownerName: string | null

@@ -122,8 +122,12 @@ internal static class CareCopilot
                 ORDER BY (SELECT im.At FROM Messages im WHERE im.ConversationId=v.Id AND im.Direction='Inbound'
                     AND im.State='Received' ORDER BY im.At DESC,im.Id DESC LIMIT 1) DESC,v.LastMessageAt DESC,v.Id DESC LIMIT 1)
               LEFT JOIN Activities a ON a.Id=(SELECT v.Id FROM Activities v WHERE v.LeadId=l.Id AND v.Done=0
+                AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Activity' AND z.RecordId=CAST(v.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive'
                 AND ({all} OR v.OwnerId={actor}) ORDER BY v.DueAt IS NULL,v.DueAt,v.Id LIMIT 1)
               WHERE ({all} OR l.OwnerId={actor})
+                AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Lead' AND z.RecordId=CAST(l.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive'
             ) b
             """);
     }

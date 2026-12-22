@@ -72,13 +72,15 @@ public static partial class Management
         var isAdmin = IsAdmin(u);
         var isFinance = IsFinance(u);
         var isFinanceOnly = u.IsInRole(Roles.Finance);
-        var canUseLead = isAdmin || u.IsInRole(Roles.Advisor);
+        var isAdvisor = u.IsInRole(Roles.Advisor);
+        var canUseLead = isAdmin || isAdvisor;
         return Results.Ok(await rows.OrderBy(x => x.Done).ThenBy(x => x.ReviewAt ?? x.DueAt)
             .ThenByDescending(x => x.Id).Take(300).Select(x => new
             {
                 x.Id, x.LeadId, x.EnrollmentId, x.Title, x.Kind, x.Notes, x.DueAt, x.Done, x.State, x.CreatedAt,
                 x.Version, x.OwnerId, x.CreatedBy, x.PerformedBy, x.ClosedBy, x.OriginalDueAt, x.CompletedAt,
                 x.ActualAt, x.ReviewAt, x.Reason, x.NextStep, x.Outcome, x.PreviousActivityId,
+                canArchive = x.SourceKey == null && !x.Done && (isAdmin || isAdvisor && x.CreatedBy == id),
                 ownerName = db.Users.Where(a => a.Id == x.OwnerId).Select(a => a.DisplayName).FirstOrDefault(),
                 createdByName = db.Users.Where(a => a.Id == x.CreatedBy).Select(a => a.DisplayName).FirstOrDefault(),
                 performerName = db.Users.Where(a => a.Id == x.PerformedBy).Select(a => a.DisplayName).FirstOrDefault(),

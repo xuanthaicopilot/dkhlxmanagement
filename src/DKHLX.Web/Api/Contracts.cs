@@ -1,6 +1,6 @@
 namespace DKHLX.Web.Api;
 public record LeadInput(string? Name, string? Phone, string? Email, string? Area, string? Service, string? Source, string? Campaign, string? Notes, string? OwnerId, DateTime? FollowUpAt, int? ContactId, bool ConfirmSeparateContact, bool Consent, string? ConsentEvidence, string? ReferralSource = null, string? ConsentChannel = null, DateTimeOffset? ConsentAt = null, string? Cccd = null);
-public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version, string? ReferralSource = null, string? LostReason = null);
+public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version, string? ReferralSource = null, string? LostReason = null, string? Campaign = null);
 public record ContactEdit(string? Name, string? Phone, string? Email, string? Area, bool Consent, string? ConsentEvidence, string? ConsentChannel = null, DateTimeOffset? ConsentAt = null, string? Cccd = null);
 public record EnrollmentInput(int? LeadId, int? ContactId, int TemplateId, int? PartnerId, int? CourseId, string? OwnerId, long TuitionAgreed, long ReferralAgreed, int? PriceVersionId = null, string? PricingReasonRef = null,
     ContactEdit? NewContact = null, DealInput? Deal = null, DateOnly? TuitionDueOn = null, Guid? OperationId = null, bool UseGeneralPrice = false, long? ExpectedGeneralQuote = null);

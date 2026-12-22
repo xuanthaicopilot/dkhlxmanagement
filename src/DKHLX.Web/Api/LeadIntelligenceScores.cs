@@ -286,6 +286,8 @@ internal static class LeadIntelligenceScores
                       WHERE c.LeadId=s.LeadId AND m.Direction='Inbound' AND m.State='Received' AND m.At<={utc})) AS LatestAt
                 FROM LeadIntelligenceScoreV1 s JOIN Leads l ON l.Id=s.LeadId
                 WHERE l.Status NOT IN ('Lost','Converted')
+                  AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Lead' AND z.RecordId=CAST(l.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive'
                   AND s.Id=(SELECT max(h.Id) FROM LeadIntelligenceScoreV1 h WHERE h.LeadId=s.LeadId)
             ), current_score AS (
                 SELECT *, CAST(json_extract(Payload,'$.recency') AS INTEGER) AS OldRecency,
@@ -334,15 +336,21 @@ internal static class LeadIntelligenceScores
                     AND p.Purpose='Consultation' AND p.State='Granted') THEN 'Granted'
                      ELSE 'Unknown' END AS Permission,
                 i.LiveSessionId AS SessionId,
-                CASE WHEN EXISTS(SELECT 1 FROM Activities a WHERE a.LeadId=l.Id AND a.Done=0 AND a.DueAt<{now})
+                CASE WHEN EXISTS(SELECT 1 FROM Activities a WHERE a.LeadId=l.Id AND a.Done=0 AND a.DueAt<{now}
+                     AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Activity' AND z.RecordId=CAST(a.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive')
                      THEN 'OVERDUE'
-                     WHEN EXISTS(SELECT 1 FROM Activities a WHERE a.LeadId=l.Id AND a.Done=0) THEN 'OPEN'
+                     WHEN EXISTS(SELECT 1 FROM Activities a WHERE a.LeadId=l.Id AND a.Done=0
+                     AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Activity' AND z.RecordId=CAST(a.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive') THEN 'OPEN'
                      ELSE 'NONE' END AS Care
             FROM Leads l JOIN Contacts c ON c.Id=l.ContactId
             JOIN LeadIntelligenceScoreV1 s ON s.Id=
                 (SELECT MAX(x.Id) FROM LeadIntelligenceScoreV1 x WHERE x.LeadId=l.Id)
             JOIN LiveInteractions i ON i.Id=s.EvidenceId
             WHERE ({allOwners} OR l.OwnerId={actor})
+              AND coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Lead' AND z.RecordId=CAST(l.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive'
             """);
         if (!string.IsNullOrEmpty(grade)) rows = rows.Where(x => x.Grade == grade);
         if (!string.IsNullOrEmpty(eligibility)) rows = rows.Where(x => x.Eligibility == eligibility);

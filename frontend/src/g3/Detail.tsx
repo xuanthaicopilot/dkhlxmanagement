@@ -68,6 +68,7 @@ type Enrollment = {
   steps: Step[]
   documents: Doc[]
   version: string
+  canArchive?: boolean
   activities: { title: string; kind: string; state: string; dueAt: string | null; notes: string }[]
 }
 type License = {
@@ -85,6 +86,8 @@ type Training = {
 }
 type Action =
   | 'edit'
+  | 'receipt'
+  | 'archive'
   | 'leave'
   | 'license'
   | 'document'
@@ -183,7 +186,7 @@ function EditAction({
   license,
   back,
   saved,
-}: Edit & { action: Action; license: License | null }) {
+}: Edit & { action: Exclude<Action, 'receipt' | 'archive'>; license: License | null }) {
   const path = '/enrollments/' + row.id
   const props = { host, onCancel: back, onSaved: saved }
   const [issued] = useState(() => now().slice(0, 10))
@@ -317,6 +320,35 @@ function EditAction({
     />
   )
 }
+function AdvisorReceipt({ host, row, back, saved }: Edit) {
+  const [operationId] = useState(() => crypto.randomUUID())
+  return (
+    <Editor
+      host={host}
+      title="Ghi nhận học phí"
+      hint="Chỉ ghi khoản đã nhận về DKHLX. Đối chiếu chứng từ trước khi lưu; không dùng để hoàn tiền hoặc sửa mức phí."
+      fields={() => [
+        field('amount', 'Số tiền (₫)', '', { type: 'number', min: 1, max: 1000000000, required: true }),
+        select('method', 'Phương thức', [['Cash', 'Tiền mặt'], ['Bank', 'Chuyển khoản']], '', true),
+        required('reference', 'Mã chứng từ', '', 150),
+        dateTime('paidAt', 'Ngày giờ thực thu', now(), true),
+        memo('notes', 'Ghi chú', '', 500),
+      ]}
+      submit={(v) => ({
+        path: '/finance/payments',
+        method: 'POST',
+        body: {
+          enrollmentId: row.id, kind: 'TuitionReceipt', recipient: 'DKHLX',
+          amount: Number(v.amount), method: v.method, reference: v.reference?.trim(), notes: v.notes,
+          paidAt: iso(v.paidAt), operationId,
+        },
+        confirm: 'Lưu khoản đã thu vào sổ giao dịch? Bút toán đã lưu không thể sửa hoặc xóa.',
+      })}
+      onCancel={back}
+      onSaved={saved}
+    />
+  )
+}
 export function StudentDetail({ host, id }: { host: Host; id: string }) {
   const { data: row, error, reload } = useData<Enrollment>(host, '/enrollments/' + id)
   const training = useData<Training>(host, row ? '/enrollments/' + id + '/training' : null)
@@ -342,6 +374,21 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
     return Math.floor(total / 60) + ' giờ ' + (total % 60) + ' phút'
   }
   const license = training.data?.license
+  if (action === 'receipt') return <AdvisorReceipt host={host} row={row} back={back} saved={saved} />
+  if (action === 'archive') return (
+    <Editor
+      host={host}
+      title="Đưa ghi danh vào thùng rác"
+      hint="Chỉ áp dụng cho ghi danh nháp trực tiếp chưa phát sinh nghiệp vụ. Quản trị có thể khôi phục."
+      fields={() => [required('reason', 'Lý do', '', 300)]}
+      submit={(v) => ({
+        path: '/record-archive/Enrollment/' + row.id, method: 'POST',
+        body: { version: row.version, reason: v.reason }, confirm: 'Ẩn hồ sơ này khỏi danh sách đang sử dụng?',
+      })}
+      onCancel={back}
+      onSaved={() => { host.guard('clean'); host.go('students') }}
+    />
+  )
   if (action) return <EditAction {...{ host, row, action, back, saved }} license={license ?? null} />
   return (
     <>
@@ -356,6 +403,12 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
             {active && <button onClick={() => open('leave')}>Bảo lưu</button>}
             {host.menu.includes('finance') && (
               <button onClick={() => host.go('finance/' + row.id)}>Tài chính</button>
+            )}
+            {row.canArchive && row.status === 'Pending' && (
+              <button onClick={() => open('archive')}>Xóa (có thể khôi phục)</button>
+            )}
+            {active && host.role === 'Advisor' && (
+              <button onClick={() => open('receipt')}>Ghi nhận học phí</button>
             )}
             {(active || admin(host)) && (
               <button className="primary" onClick={() => open('edit')}>
@@ -389,7 +442,7 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           <p className="tr-hint">Lớp dự kiến chưa giữ chỗ. Xác nhận lớp sau khi đủ giấy tờ bắt buộc.</p>
         )}
         <Suspense fallback={<p>Đang tải thao tác…</p>}>
-          <LinkedActions host={host} id={row.id} onReload={saved} canAdd={active} />
+          <LinkedActions host={host} id={row.id} contactId={row.contact.id} onReload={saved} canAdd={active} />
         </Suspense>
       </Section>
       <Section title="Lộ trình học viên">

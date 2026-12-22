@@ -51,6 +51,10 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     public DbSet<OfficeAutomationRun> OfficeAutomationRuns => Set<OfficeAutomationRun>();
     public DbSet<CustomerNotice> CustomerNotices => Set<CustomerNotice>();
 
+    internal const string ArchiveAction = "RecordArchive";
+    internal const string RestoreAction = "RecordRestore";
+
+    // Keep archival state in the existing audit journal: no schema change and no destructive cascades.
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
@@ -86,6 +90,20 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
         b.Entity<Lead>().HasIndex(x => x.ExternalId).IsUnique();
         b.Entity<Lead>().HasIndex(x => new { x.OwnerId, x.Status });
         b.Entity<Lead>().Property(x => x.Version).IsConcurrencyToken();
+        b.Entity<Lead>().HasQueryFilter(x => AuditLogs
+            .Where(a => a.Entity == "Lead" && a.RecordId == x.Id.ToString()
+                && (a.Action == ArchiveAction || a.Action == RestoreAction))
+            .OrderByDescending(a => a.Id).Select(a => a.Action).FirstOrDefault() != ArchiveAction);
+        b.Entity<Enrollment>().HasQueryFilter(x => AuditLogs
+            .Where(a => a.Entity == "Enrollment" && a.RecordId == x.Id.ToString()
+                && (a.Action == ArchiveAction || a.Action == RestoreAction))
+            .OrderByDescending(a => a.Id).Select(a => a.Action).FirstOrDefault() != ArchiveAction);
+        b.Entity<Activity>().HasQueryFilter(x =>
+            AuditLogs.Where(a => a.Entity == "Activity" && a.RecordId == x.Id.ToString()
+                && (a.Action == ArchiveAction || a.Action == RestoreAction))
+                .OrderByDescending(a => a.Id).Select(a => a.Action).FirstOrDefault() != ArchiveAction
+            && (x.LeadId == null || Leads.Any(l => l.Id == x.LeadId))
+            && (x.EnrollmentId == null || Enrollments.Any(e => e.Id == x.EnrollmentId)));
         b.Entity<Enrollment>().HasIndex(x => x.LeadId).IsUnique();
         b.Entity<Enrollment>().HasIndex(x => new { x.OwnerId, x.Status });
         b.Entity<Enrollment>().HasIndex(x => x.CourseId);
@@ -106,6 +124,7 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
         b.Entity<StudentStep>().HasIndex(x => new { x.EnrollmentId, x.Position }).IsUnique();
         b.Entity<JourneyTemplate>().HasIndex(x => x.PreviousId).IsUnique();
         b.Entity<AuditLog>().HasIndex(x => x.At);
+        b.Entity<AuditLog>().HasIndex(x => new { x.Entity, x.RecordId, x.Id });
         b.Entity<Attendance>().HasKey(x => new { x.SessionId, x.EnrollmentId });
         b.Entity<ExamRound>().Property(x => x.Version).IsConcurrencyToken();
         b.Entity<ExamAttempt>().Property(x => x.Version).IsConcurrencyToken();

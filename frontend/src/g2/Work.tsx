@@ -3,6 +3,8 @@ import type { Host } from '../contract.ts'
 import { Form, Read, Rows, Workspace, useWork, field, choice, note, timing } from './Ui.tsx'
 import { call, utc } from './api.ts'
 import { Notices } from './Care.tsx'
+import { EditContact } from './Intake.tsx'
+import { ArchiveAction } from './Archive.tsx'
 import './work.css'
 
 const words: Record<string, string> = {
@@ -54,6 +56,7 @@ type Item = {
   reviewAt: string | null
   actualAt: string | null
   completedAt: string | null
+  canArchive?: boolean
   canOpenLead: boolean
   canOpenEnrollment: boolean
   leadId?: number
@@ -425,6 +428,11 @@ function Card({ x }: { x: Item }) {
             {!appt && action('Cancel')}
           </>
         )}
+        {x.canArchive && (
+          <button onClick={() => open(<ArchiveAction scope="Activity" id={x.id} version={x.version} name={x.title} />)}>
+            Xóa (có thể khôi phục)
+          </button>
+        )}
         <button onClick={() => open(<History item={x} />)}>Lịch sử</button>
       </div>
     </article>
@@ -512,7 +520,7 @@ export function Tasks() {
     </>
   )
 }
-function Linked({ id, canAdd }: { id: number; canAdd: boolean }) {
+function Linked({ id, contactId, canAdd }: { id: number; contactId: number; canAdd: boolean }) {
   const { host, open } = useWork()
   return (
     <div className="g2-row">
@@ -525,9 +533,12 @@ function Linked({ id, canAdd }: { id: number; canAdd: boolean }) {
         Nhắc khách
       </button>
       {host.role === 'Admin' && (
-        <button type="button" onClick={() => open(<Handover id={id} scope="Enrollment" />)}>
-          Bàn giao CTV
-        </button>
+        <>
+          <button type="button" onClick={() => open(<EditContact id={contactId} />)}>Sửa hồ sơ cá nhân</button>
+          <button type="button" onClick={() => open(<Handover id={id} scope="Enrollment" />)}>
+            Bàn giao CTV
+          </button>
+        </>
       )}
     </div>
   )
@@ -535,17 +546,19 @@ function Linked({ id, canAdd }: { id: number; canAdd: boolean }) {
 export function LinkedActions({
   host,
   id,
+  contactId,
   onReload,
   canAdd,
 }: {
   host: Host
   id: number
+  contactId: number
   onReload: () => void
   canAdd: boolean
 }) {
   return (
     <Workspace host={host} onReload={onReload}>
-      <Linked id={id} canAdd={canAdd} />
+      <Linked id={id} contactId={contactId} canAdd={canAdd} />
     </Workspace>
   )
 }

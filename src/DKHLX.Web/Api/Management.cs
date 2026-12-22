@@ -41,7 +41,7 @@ public static partial class Management
             return Results.Ok(Page(rows,total,p,s));
         });
         leads.MapGet("/{id:int}", async (int id, AppDb db, ClaimsPrincipal u) => {
-            var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var nextLinkedFollowUpAt=await Workflows.Visible(db,u).Where(a=>a.LeadId==id && !a.Done && a.DueAt!=null && (a.Kind=="Call" || a.Kind=="Appointment" || a.Kind=="FollowUp")).MinAsync(a=>a.DueAt); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,nextLinkedFollowUpAt,x.Version,activities });
+            var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var nextLinkedFollowUpAt=await Workflows.Visible(db,u).Where(a=>a.LeadId==id && !a.Done && a.DueAt!=null && (a.Kind=="Call" || a.Kind=="Appointment" || a.Kind=="FollowUp")).MinAsync(a=>a.DueAt); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,nextLinkedFollowUpAt,x.Version,canArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Lead",id,u),activities });
         });
         leads.MapPost("", async (LeadInput input, AppDb db, ClaimsPrincipal u, IConfiguration cfg) => {
             await using var tx = await db.Database.BeginTransactionAsync(); var lead = await CreateLead(db,input,u,cfg); await db.SaveChangesAsync(); Audit(db,Actor(u),"Create","Lead",lead.Id); if (lead.Notes.Length != 0) Audit(db,Actor(u),"LeadNoteChanged","Lead",lead.Id); await Workflows.RecordLead(db,lead,Actor(u),"Tiếp nhận Lead"); await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(new {lead.Id,lead.ContactId});
@@ -51,9 +51,12 @@ public static partial class Management
             var x = await Leads(db,u).SingleOrDefaultAsync(x=>x.Id==id);
             if(x==null)return Results.NotFound();
             Version(x.Version,input.Version);
-            Need(x.Status!="Converted","Lead đã chuyển đổi, không thể sửa trạng thái.");
+            var converted = x.Status=="Converted";
             var status=Choice(input.Status,LeadStates);
-            Need(status!="Converted","Sử dụng chức năng ghi danh.");
+            if (converted)
+                Need(IsAdmin(u) && status==x.Status && input.Service==x.Service && Utc(input.FollowUpAt)==x.FollowUpAt,
+                    "Lead đã ghi danh: không được thay đổi trạng thái, dịch vụ hoặc giờ hẹn gốc.");
+            else Need(status!="Converted","Sử dụng chức năng ghi danh.");
             Need(!IsAdmin(u) || string.IsNullOrWhiteSpace(input.OwnerId) || input.OwnerId==x.OwnerId,
                 "Dùng bàn giao CTV để đổi người phụ trách.");
             var previousFollowUp = x.FollowUpAt;
@@ -64,6 +67,7 @@ public static partial class Management
             x.LostReason=status=="Lost"?Required(input.LostReason??x.LostReason,500):"";
             x.Service=input.Service==x.Service ? x.Service : Choice(input.Service,ServiceCodes);
             x.Source=Required(input.Source,80);
+            if(IsAdmin(u) && input.Campaign!=null) x.Campaign=Text(input.Campaign,200);
             if(input.ReferralSource!=null) x.ReferralSource=Text(input.ReferralSource,200);
             x.Notes=newNotes;
             x.FollowUpAt=status=="Lost"?null:Utc(input.FollowUpAt);
@@ -105,7 +109,7 @@ public static partial class Management
             Audit(db,Actor(u),"Update","Contact",id);await db.SaveChangesAsync();await tx.CommitAsync();
             return Results.Ok();
         });
-        MapWorkManagement(a); MapEnrollment(staff); MapOperations(a,staff); MapFinance(a); MapAdmin(a); MapReports(a,staff); MapOfficeExports(a);
+        MapRecordArchive(a); MapWorkManagement(a); MapEnrollment(staff); MapOperations(a,staff); MapFinance(a); MapAdmin(a); MapReports(a,staff); MapOfficeExports(a);
         MapTraining(a,staff); MapTrainingFinance(a);
         MapOfficeReporting(a,staff); MapOfficeAutomation(a); MapCustomerNotices(staff);
     }
@@ -182,7 +186,7 @@ public static partial class Management
                 r.course,r.steps,r.done,r.missingDocuments,r.CreatedAt,r.Version,serviceLabel=deals.GetValueOrDefault(r.Id)?.Label(r.Service)??r.Service }).ToList(),total,p,s));
         });
         e.MapGet("/{id:int}",async(int id,AppDb db,ClaimsPrincipal u,V3Features features)=>{
-            var x=await Enrollments(db,u).Include(x=>x.Contact).Include(x=>x.Partner).Include(x=>x.Course).Include(x=>x.Steps).Include(x=>x.JourneyTemplate).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();var docs=await db.Documents.Where(d=>d.EnrollmentId==id).Select(d=>new{d.Id,d.Title,d.Code,d.Required,d.Complete,d.CompletedAt}).ToListAsync();var acts=await Workflows.Visible(db,u).Where(d=>d.EnrollmentId==id).OrderByDescending(d=>d.Id).Select(d=>new{d.Id,d.Title,d.Kind,d.Notes,d.Done,d.DueAt,d.Version,d.State,d.Outcome,d.OwnerId,d.ActualAt,d.CompletedAt,d.NextStep}).ToListAsync();var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync();var deal=features.StudentFinance?await db.EnrollmentDeals.FindAsync(id):null;return Results.Ok(new{x.Id,serviceLabel=deal?.Label(x.Service)??x.Service,contact=new{x.Contact.Id,x.Contact.Name,phone=MaskPhone(x.Contact.Phone,IsAdmin(u) || u.IsInRole(Roles.Advisor))},x.ContactId,x.LeadId,x.Service,x.PartnerId,x.CourseId,x.RequestedCourseId,x.LeaveUntil,x.LeaveReason,x.OwnerId,ownerName,x.Status,x.HandoverStatus,x.HandoverEvidence,x.HandoverAt,x.CreatedAt,x.Version,partner=x.Partner?.Name,course=x.Course?.Name,template=x.JourneyTemplate.Name,templateVersion=x.JourneyTemplate.Version,progress=Progress(x.Steps),steps=x.Steps.OrderBy(s=>s.Position).Select(s=>new{s.Id,s.Title,s.Position,s.Status,s.DueAt,s.CompletedAt,s.Notes,s.Version}),documents=docs,activities=acts});
+            var x=await Enrollments(db,u).Include(x=>x.Contact).Include(x=>x.Partner).Include(x=>x.Course).Include(x=>x.Steps).Include(x=>x.JourneyTemplate).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();var docs=await db.Documents.Where(d=>d.EnrollmentId==id).Select(d=>new{d.Id,d.Title,d.Code,d.Required,d.Complete,d.CompletedAt}).ToListAsync();var acts=await Workflows.Visible(db,u).Where(d=>d.EnrollmentId==id).OrderByDescending(d=>d.Id).Select(d=>new{d.Id,d.Title,d.Kind,d.Notes,d.Done,d.DueAt,d.Version,d.State,d.Outcome,d.OwnerId,d.ActualAt,d.CompletedAt,d.NextStep}).ToListAsync();var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync();var deal=features.StudentFinance?await db.EnrollmentDeals.FindAsync(id):null;return Results.Ok(new{x.Id,serviceLabel=deal?.Label(x.Service)??x.Service,contact=new{x.Contact.Id,x.Contact.Name,phone=MaskPhone(x.Contact.Phone,IsAdmin(u) || u.IsInRole(Roles.Advisor))},x.ContactId,x.LeadId,x.Service,x.PartnerId,x.CourseId,x.RequestedCourseId,x.LeaveUntil,x.LeaveReason,x.OwnerId,ownerName,x.Status,x.HandoverStatus,x.HandoverEvidence,x.HandoverAt,x.CreatedAt,x.Version,canArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Enrollment",id,u),partner=x.Partner?.Name,course=x.Course?.Name,template=x.JourneyTemplate.Name,templateVersion=x.JourneyTemplate.Version,progress=Progress(x.Steps),steps=x.Steps.OrderBy(s=>s.Position).Select(s=>new{s.Id,s.Title,s.Position,s.Status,s.DueAt,s.CompletedAt,s.Notes,s.Version}),documents=docs,activities=acts});
         });
         e.MapPost("",async(EnrollmentInput i,AppDb db,ClaimsPrincipal u,V3Features features,IConfiguration cfg)=>{
             await using var tx=await db.Database.BeginTransactionAsync();Lead? lead=null;int cid;string service;string owner;

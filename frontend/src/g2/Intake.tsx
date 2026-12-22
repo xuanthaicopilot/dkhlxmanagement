@@ -254,12 +254,13 @@ export function EditLead({ lead: x, status = x.status }: { lead: Lead; status?: 
         choice(
           'status',
           'Trạng thái',
-          host.states.filter((s) => s !== 'Converted'),
+          x.status === 'Converted' ? ['Converted'] : host.states.filter((s) => s !== 'Converted'),
           status,
         ),
-        choice('service', 'Hạng bằng / dịch vụ', services.filter(Boolean), x.service, !!x.service),
+        choice('service', 'Hạng bằng / dịch vụ', (x.status === 'Converted' ? [x.service] : services).filter(Boolean), x.service, !!x.service),
         field('source', 'Nguồn', { value: x.source, max: 80, required: true }),
-        { ...timing('followUpAt', 'Giờ hẹn đã đặt', false, x.followUpAt), show: (v) => v.status !== 'Lost' },
+        ...(host.role === 'Admin' ? [field('campaign', 'Chiến dịch', { value: x.campaign ?? '', max: 200 })] : []),
+        { ...timing('followUpAt', 'Giờ hẹn đã đặt', false, x.followUpAt), show: (v) => v.status !== 'Lost' && x.status !== 'Converted' },
         field('referralSource', 'Nguồn giới thiệu / mã tham chiếu', { max: 200, value: x.referralSource }),
         field('lostReason', 'Lý do mất Lead', {
           value: x.lostReason,
@@ -282,7 +283,7 @@ export function EditLead({ lead: x, status = x.status }: { lead: Lead; status?: 
           return
         await call(host, s, '/leads/' + x.id, 'PUT', {
           ...v,
-          followUpAt: utc(v.followUpAt || '', x.followUpAt),
+          followUpAt: x.status === 'Converted' ? x.followUpAt : utc(v.followUpAt || '', x.followUpAt),
           ownerId: x.ownerId,
           version: x.version,
           lostReason: v.lostReason || '',

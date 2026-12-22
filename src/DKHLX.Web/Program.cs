@@ -122,6 +122,18 @@ try
 {
     if (app.Environment.IsProduction()) StagingUpgrade.RunIfApproved(dbPath);
     await Seed.Initialize(app.Services, app.Configuration);
+    if (app.Environment.IsProduction())
+    {
+        await using var indexCheck = new SqliteConnection(cs);
+        await indexCheck.OpenAsync();
+        await using var command = indexCheck.CreateCommand();
+        command.CommandText = """
+            SELECT group_concat(name, ',') FROM
+                (SELECT name FROM pragma_index_info('IX_AuditLogs_Entity_RecordId_Id') ORDER BY seqno);
+            """;
+        if (await command.ExecuteScalarAsync() is not string columns || columns != "Entity,RecordId,Id")
+            throw new InvalidOperationException("Required record archive index missing. Do not start without reviewed offline deploy/record-archive-index.sql.");
+    }
     await LiveEnvironment.Initialize(app.Services,app.Configuration,app.Environment);
 }
 catch (BootstrapPasswordRequiredException error) when (app.Environment.IsDevelopment())

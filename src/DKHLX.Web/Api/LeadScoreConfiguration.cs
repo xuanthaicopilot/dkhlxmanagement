@@ -42,6 +42,8 @@ internal static class LeadScoreConfiguration
                 var ids = await db.Database.SqlQuery<int>($"""
                     SELECT s.LeadId AS Value FROM LeadIntelligenceScoreV1 s
                     JOIN Leads l ON l.Id=s.LeadId AND l.Status NOT IN ('Lost','Converted')
+                    WHERE coalesce((SELECT z.Action FROM AuditLogs z WHERE z.Entity='Lead' AND z.RecordId=CAST(l.Id AS TEXT)
+                    AND z.Action IN ('RecordArchive','RecordRestore') ORDER BY z.Id DESC LIMIT 1),'') <> 'RecordArchive'
                     GROUP BY s.LeadId ORDER BY max(s.Id) DESC LIMIT 8
                     """).ToListAsync(ct);
                 foreach (var id in ids)

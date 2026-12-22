@@ -64,7 +64,10 @@ public static partial class Management
         f.MapGet("/{id:int}", FinanceAccount);
         f.MapPut("/{id:int}/deal", UpdateDeal);
         f.MapPut("/{id:int}/fees",async(int id,FeeInput i,AppDb db,ClaimsPrincipal u,V3Features features)=>{await using var tx=await db.Database.BeginTransactionAsync();var x=await db.Enrollments.FindAsync(id);if(x==null)return Results.NotFound();Version(x.Version,i.Version);Need(x.Status!="Cancelled","Hồ sơ đã hủy.");if(features.StudentFinance && await db.EnrollmentDeals.AnyAsync(t=>t.EnrollmentId==id))return Results.Conflict(new{error="Dùng chi tiết giá chốt để sửa hồ sơ này."});if(features.Available && (await db.V3Terms.AnyAsync(t=>t.EnrollmentId==id)||await db.V3ReceivableChanges.AnyAsync(t=>t.EnrollmentId==id)) && (x.TuitionAgreed!=i.TuitionAgreed || x.ReferralAgreed!=i.ReferralAgreed))return Results.Conflict(new{error="Dùng điều chỉnh có lưu lịch sử cho thỏa thuận V3."});if(x.TuitionAgreed!=i.TuitionAgreed)Need(!await db.TuitionInstallments.AnyAsync(line=>line.EnrollmentId==id),"Xóa kế hoạch đợt hiện hành trước khi đổi tổng học phí.");var ps=await db.Payments.Where(p=>p.EnrollmentId==id).ToListAsync();var due = Money(checked(Money(i.TuitionAgreed)+await V3.ReceivableAdjustment(db,id)));Need(due>=Net(ps,"Tuition")&&Money(i.ReferralAgreed)>=Net(ps,"Referral"),"Phí thỏa thuận không được thấp hơn số thu ròng.");Need(i.ReferralAgreed==0||x.PartnerId.HasValue,"Cần đối tác để theo dõi phí giới thiệu.");if(i.UpdateDueDate)x.TuitionDueOn=i.TuitionDueOn;x.TuitionAgreed=i.TuitionAgreed;x.ReferralAgreed=i.ReferralAgreed;x.Version=Guid.NewGuid();Audit(db,Actor(u),"SetFees","Enrollment",id);await Workflows.SyncTuitionWork(db,x,Net(ps,"Tuition"),Actor(u),due);await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();});
-        f.MapPost("/payments",async(PaymentInput i,AppDb db,ClaimsPrincipal u)=>{
+        a.MapPost("/finance/payments",async(PaymentInput i,AppDb db,ClaimsPrincipal u)=>{
+            var advisor = !IsFinance(u);
+            if (advisor && (i.Kind!="TuitionReceipt" || i.Recipient!="DKHLX" || i.ExamAttemptId.HasValue))
+                return Results.Forbid();
             var kind=Choice(i.Kind,PaymentKinds);var recipient=Choice(i.Recipient,["DKHLX","Partner"]);var amount=Money(i.Amount);Need(amount>0,"Số tiền phải lớn hơn 0.");var op=Required(i.OperationId,80);Need(Guid.TryParse(op,out var opGuid) && opGuid!=Guid.Empty,"Mã giao dịch không hợp lệ.");op=opGuid.ToString();
             var method=Choice(i.Method??"Unclassified",["Cash","Bank","Unclassified"]);
             var paidAt = Utc(i.PaidAt);
@@ -72,9 +75,13 @@ public static partial class Management
             var reference = Text(i.Reference, 150);
             var notes = Text(i.Notes, 500);
             await using var tx = await db.Database.BeginTransactionAsync();
+            var e = await Enrollments(db,u).SingleOrDefaultAsync(e => e.Id==i.EnrollmentId);
+            if(e==null) return Results.NotFound();
+            if (advisor) Need(reference.Length > 0, "CTV cần nhập mã chứng từ để đối soát.");
             var existing = await db.Payments.SingleOrDefaultAsync(p => p.OperationId == op);
             if (existing != null)
             {
+                if (advisor && existing.CreatedBy != Actor(u)) return Results.Conflict();
                 Need(existing.EnrollmentId == i.EnrollmentId && existing.Kind == kind
                     && existing.Recipient == recipient && existing.Amount == amount
                     && existing.Method == method && existing.ExamAttemptId == i.ExamAttemptId && existing.Reference == reference && existing.Notes == notes && existing.PaidAt == paidAt,
@@ -82,7 +89,11 @@ public static partial class Management
                 return Results.Ok(new { existing.Id, duplicate = true });
             }
             Need(method!="Unclassified","Chọn phương thức thu hoặc hoàn cho giao dịch mới.");
-            var e=await db.Enrollments.FindAsync(i.EnrollmentId);if(e==null)return Results.NotFound();var prefix=kind.StartsWith("Tuition",StringComparison.Ordinal)?"Tuition":kind.StartsWith("Referral",StringComparison.Ordinal)?"Referral":"Exam";
+            if (advisor) Need(!await db.Payments.AnyAsync(p => p.EnrollmentId == e.Id && p.Kind == kind
+                && p.Recipient == recipient && p.Reference.ToLower() == reference.ToLower()),
+                "Mã chứng từ đã có trên hồ sơ. Kiểm tra trước khi nhập tiếp.");
+            if (advisor) Need(e.Status is "Pending" or "Active", "CTV chỉ ghi nhận học phí cho hồ sơ đang mở.");
+            var prefix=kind.StartsWith("Tuition",StringComparison.Ordinal)?"Tuition":kind.StartsWith("Referral",StringComparison.Ordinal)?"Referral":"Exam";
             ExamAttempt? exam=null;
             if(prefix=="Exam")
             {
@@ -92,7 +103,7 @@ public static partial class Management
             }
             else Need(i.ExamAttemptId==null,"Mã lượt thi chỉ dùng cho phí thi lại.");Need(prefix!="Referral"||recipient=="DKHLX","Phí giới thiệu chỉ ghi nhận phía DKHLX.");Need(recipient!="Partner"||e.PartnerId.HasValue,"Chưa có đối tác.");Need(prefix!="Referral"||e.PartnerId.HasValue,"Chưa có đối tác để đối soát.");var ps=await db.Payments.Where(p=>p.EnrollmentId==e.Id && p.ExamAttemptId==i.ExamAttemptId).ToListAsync();if(kind.EndsWith("Refund",StringComparison.Ordinal))Need(amount<=Net(ps,prefix,recipient),"Không thể hoàn vượt số thu ròng của bên nhận.");else{Need(e.Status!="Cancelled","Hồ sơ đã hủy, chỉ ghi nhận hoàn tiền.");var agreed=prefix=="Tuition"?checked(e.TuitionAgreed+await V3.ReceivableAdjustment(db,e.Id)):exam?.FeeAgreed??e.ReferralAgreed;Need(amount<=agreed-Net(ps,prefix),"Số thu vượt mức phí thỏa thuận.");}
             var p=new Payment{EnrollmentId=e.Id,Kind=kind,Recipient=recipient,Method=method,ExamAttemptId=i.ExamAttemptId,Amount=amount,Reference=reference,Notes=notes,PaidAt=paidAt,CreatedBy=Actor(u),OperationId=op};db.Payments.Add(p);await db.SaveChangesAsync();Audit(db,Actor(u),"Append","Payment",p.Id);if(prefix=="Tuition")await Workflows.SyncTuitionWork(db,e,Net(ps.Append(p),"Tuition"),Actor(u),checked(e.TuitionAgreed + await V3.ReceivableAdjustment(db,e.Id)));await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{p.Id});
-        });
+        }).RequireAuthorization(p=>p.RequireRole(Roles.Admin, Roles.Finance, Roles.Advisor));
     }
     private static void MapAdmin(RouteGroupBuilder a)
     {

@@ -3,10 +3,11 @@ import type { Lead, LeadSummary, Page, Query } from '../contract.ts'
 import { sortOptions } from '../contract.ts'
 import { useWork, choice, field, note, timing, Form, Read } from './Ui.tsx'
 import { call, utc } from './api.ts'
-import { Intake, EditLead } from './Intake.tsx'
+import { Intake, EditLead, EditContact } from './Intake.tsx'
 import { Care, grades, Notices, providers } from './Care.tsx'
 import { NewTask, selectQueue, Handover } from './Work.tsx'
 import { usePane } from './panes.tsx'
+import { ArchiveAction, ArchiveList } from './Archive.tsx'
 
 function Advanced({ query, apply }: { query: Query; apply: (q: Query) => void }) {
   const { host, close } = useWork()
@@ -142,7 +143,10 @@ export function Tools({ query, apply, board, toggle, selected }: Props) {
           </button>
         )}
         {host.role === 'Admin' && (
-          <button onClick={() => open(<Export query={query} />)}>Xuất CSV theo bộ lọc</button>
+          <>
+            <button onClick={() => open(<Export query={query} />)}>Xuất CSV theo bộ lọc</button>
+            <button onClick={() => open(<ArchiveList />)}>Thùng rác</button>
+          </>
         )}
         {!board && (
           <button disabled={!selected.length} onClick={() => open(<Bulk rows={selected} />)}>
@@ -255,9 +259,17 @@ export function RecordActions({ lead: x, blocked }: { lead: Lead; blocked: boole
   return (
     <>
       <div className="g2-row">
-        {x.status !== 'Converted' && (
+        {(x.status !== 'Converted' || host.role === 'Admin') && (
           <button disabled={blocked} onClick={() => open(<EditLead lead={x} />)}>
             Chỉnh sửa
+          </button>
+        )}
+        {host.role === 'Admin' && x.contact.id && (
+          <button disabled={blocked} onClick={() => open(<EditContact id={x.contact.id} />)}>Sửa hồ sơ cá nhân</button>
+        )}
+        {x.canArchive && x.status !== 'Converted' && (
+          <button disabled={blocked} onClick={() => open(<ArchiveAction scope="Lead" id={x.id} version={x.version} name={x.contact.name} />)}>
+            Xóa (có thể khôi phục)
           </button>
         )}
         <button disabled={blocked} onClick={() => open(<Notices scope="Lead" id={x.id} />)}>
