@@ -419,17 +419,21 @@ export function Editor({
   close,
   done,
   reconcile,
+  inlineConfirm = false,
 }: {
   title: string
   children: ReactNode
   prepare: (data: FormData) => Command
   reconcile?: (cmd: Command) => ReactNode
+  inlineConfirm?: boolean
 } & Actions) {
   const host = useHost()
   const [pending, setPending] = useState(false)
   const [warning, setWarning] = useState('')
   const [unknown, setUnknown] = useState<Command>()
   const [stale, setStale] = useState(false)
+  const [review, setReview] = useState<{ cmd: Command; replay: boolean }>()
+  const [confirmClose, setConfirmClose] = useState(false)
   const busy = useRef(false)
   const dirty = useRef(false)
   const request = useRef<AbortController | null>(null)
@@ -446,33 +450,39 @@ export function Editor({
     },
     [host],
   )
-  const cancel = () => {
-    if (busy.current) return
-    if (
-      dirty.current &&
-      !window.confirm(
-        unknown
-          ? 'Kết quả chưa rõ. Đóng để tải lại và đối chiếu sổ trước khi nhập thêm?'
-          : 'Bỏ bản nháp đang sửa?',
-      )
-    )
-      return
+  const closeMessage = unknown
+    ? 'Kết quả chưa rõ. Đóng để tải lại và đối chiếu sổ trước khi nhập thêm?'
+    : 'Bỏ bản nháp đang sửa?'
+  const finishClose = () => {
     host.guard('clean')
     if (unknown || stale) done('Đã yêu cầu tải lại. Hãy đối chiếu số liệu trước khi ghi thêm.')
     else close()
+  }
+  const cancel = () => {
+    if (busy.current) return
+    if (!dirty.current) return finishClose()
+    if (inlineConfirm) {
+      setReview(undefined)
+      setConfirmClose(true)
+      return
+    }
+    if (window.confirm(closeMessage)) finishClose()
   }
   async function submit(cmd: Command, replay = false) {
     if (
       busy.current ||
       stale ||
-      !window.confirm(
-        replay
-          ? 'Gửi lại nguyên yêu cầu với cùng mã thao tác để đối chiếu?\n' + cmd.confirmation
-          : cmd.confirmation,
-      )
+      (!inlineConfirm &&
+        !window.confirm(
+          replay
+            ? 'Gửi lại nguyên yêu cầu với cùng mã thao tác để đối chiếu?\n' + cmd.confirmation
+            : cmd.confirmation,
+        ))
     )
       return
     busy.current = true
+    setReview(undefined)
+    setConfirmClose(false)
     dirty.current = true
     host.guard('writing')
     setPending(true)
@@ -515,22 +525,46 @@ export function Editor({
         }}
         onSubmit={(e) => {
           e.preventDefault()
-          if (unknown || stale || busy.current) return
+          if (unknown || stale || busy.current || review || confirmClose) return
           try {
-            void submit(prepare(new FormData(e.currentTarget)))
+            const cmd = prepare(new FormData(e.currentTarget))
+            if (inlineConfirm) {
+              setWarning('')
+              setReview({ cmd, replay: false })
+            } else void submit(cmd)
           } catch (err) {
             setWarning(err instanceof Error ? err.message : 'Vui lòng kiểm tra dữ liệu.')
             warn.current?.focus()
           }
         }}
       >
-        <fieldset className="g5-fields" disabled={pending || stale || !!unknown}>
+        <fieldset className="g5-fields" disabled={pending || stale || !!unknown || !!review || confirmClose}>
           {children}
         </fieldset>
         <p ref={warn} tabIndex={-1} role="alert">
           {warning}
         </p>
         {unknown && !pending && reconcile?.(unknown)}
+        {confirmClose ? (
+          <section className="g5-warn" aria-label="Xác nhận đóng giao dịch">
+            <p>{closeMessage}</p>
+            <div className="g5-row">
+              <button type="button" onClick={() => setConfirmClose(false)}>Tiếp tục nhập</button>
+              <button type="button" onClick={finishClose}>{unknown || stale ? 'Đóng và tải lại' : 'Bỏ bản nháp'}</button>
+            </div>
+          </section>
+        ) : review ? (
+          <section className="g5-warn" aria-label="Đối chiếu giao dịch">
+            <h3>{review.replay ? 'Đối chiếu trước khi gửi lại' : 'Kiểm tra trước khi ghi sổ'}</h3>
+            {review.cmd.confirmation.split('\n').map((line, i) => <p key={i}>{line}</p>)}
+            <div className="g5-row">
+              <button type="button" onClick={() => setReview(undefined)}>Quay lại</button>
+              <button type="button" disabled={pending} className="primary" onClick={() => void submit(review.cmd, review.replay)}>
+                {review.replay ? 'Gửi lại đúng giao dịch' : 'Ghi vào sổ'}
+              </button>
+            </div>
+          </section>
+        ) : (
         <div className="g5-row">
           <button type="button" onClick={cancel} disabled={pending}>
             {unknown || stale ? 'Đóng và tải lại' : 'Hủy'}
@@ -538,16 +572,20 @@ export function Editor({
           {unknown ? (
             reconcile &&
             unknown.path === 'finance/payments' && (
-              <button type="button" disabled={pending} onClick={() => void submit(unknown, true)}>
+              <button type="button" disabled={pending} onClick={() => {
+                if (inlineConfirm) setReview({ cmd: unknown, replay: true })
+                else void submit(unknown, true)
+              }}>
                 Gửi lại cùng mã
               </button>
             )
           ) : (
             <button type="submit" disabled={pending || stale} className="primary">
-              {pending ? 'Đang xác nhận…' : 'Xác nhận'}
+              {pending ? 'Đang xác nhận…' : inlineConfirm ? 'Kiểm tra giao dịch' : 'Xác nhận'}
             </button>
           )}
         </div>
+        )}
       </form>
     </Popup>
   )

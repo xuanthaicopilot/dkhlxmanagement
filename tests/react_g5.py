@@ -96,8 +96,12 @@ def run():
             p.goto(api.BASE+"/?ui=react#/"+route)
             shown(text)
         def confirm():
-            p.once("dialog", lambda diag:diag.accept())
-            btn("Xác nhận", d).click()
+            if btn("Kiểm tra giao dịch", d).count():
+                btn("Kiểm tra giao dịch", d).click()
+                btn("Ghi vào sổ", d).click()
+            else:
+                p.once("dialog", lambda diag:diag.accept())
+                btn("Xác nhận", d).click()
             expect(d).to_have_count(0)
         def fit():
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
@@ -149,11 +153,11 @@ def run():
         p.locator("#bug-report-close").click()
         expect(field("reference")).to_have_value("QA-THU")
         field("amount").fill("6.5e5")
-        btn("Xác nhận", d).click()
+        btn("Kiểm tra giao dịch", d).click()
         assert len(writes) == 1
         field("amount").fill("650000")
-        p.once("dialog", lambda diag:diag.dismiss())
-        btn("Xác nhận", d).click()
+        btn("Kiểm tra giao dịch", d).click()
+        btn("Quay lại", d).click()
         assert len(writes)==1 and not ledger()["payments"]
         api.check("Nested bug form preserves draft; non-integer notation and cancelled confirmation send nothing")
         def lose(route):
@@ -161,12 +165,12 @@ def run():
             assert response.status==200
             route.abort()
         p.route("**/api/finance/payments",lose,times=1)
-        p.once("dialog",lambda diag:diag.accept())
-        btn("Xác nhận",d).evaluate("b=>{b.click();b.click()}")
+        btn("Kiểm tra giao dịch",d).click()
+        btn("Ghi vào sổ",d).evaluate("b=>{b.click();b.click()}")
         expect(d).to_contain_text("Cùng chứng từ")
         assert len(writes)==2 and len(ledger()["payments"])==1
-        p.once("dialog",lambda diag:diag.accept())
         btn("Gửi lại cùng mã").click()
+        btn("Gửi lại đúng giao dịch",d).click()
         shown("Không tạo thêm giao dịch")
         shown("350.000 ₫")
         assert len(writes)==3 and writes[1]==writes[2] and writes[2][2]
@@ -194,11 +198,11 @@ def run():
         assert (t["tuitionPaid"],t["referralPaid"],t["tuitionRemaining"])==(700000,80000,300000)
         api.check("All six receipt/refund kinds, both recipients and installment balances match source")
         amount("TuitionRefund",100001,"QA-BLOCK",False,"Partner")
-        p.once("dialog",lambda diag:diag.accept())
-        btn("Xác nhận",d).click()
+        btn("Kiểm tra giao dịch",d).click()
+        btn("Ghi vào sổ",d).click()
         expect(d).to_contain_text("Không thể hoàn vượt")
-        p.once("dialog",lambda diag:diag.accept())
         btn("Hủy",d).click()
+        btn("Bỏ bản nháp",d).click()
         assert len(ledger()["payments"])==7
         api.check("Over-refund is refused on the selected recipient only")
         btn("Thỏa thuận phí").click()

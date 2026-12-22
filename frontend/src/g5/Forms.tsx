@@ -66,6 +66,7 @@ export function Payment({ x, exam, ...events }: AccountEditor & { exam?: Exam })
     <Editor
       {...events}
       title={exam ? 'Phí thi lại · Lượt ' + exam.attemptNo : 'Ghi nhận giao dịch'}
+      inlineConfirm
       prepare={(data) => {
         const p = buildPayment(data, x.id, exam?.id ?? null, operationId)
         if (!allowed.includes(p.kind) || !['Cash', 'Bank'].includes(p.method))
