@@ -12,12 +12,14 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay" or "migrate-student-finance" or "migrate-bug-reports") ? Array.Empty<string>() : args);
+var builder = WebApplication.CreateBuilder(args.Length > 0 && (args[0] is "backup" or "restore" or "schema-version" or "migrate-operations" or "migrate-live" or "migrate-live-channels" or "migrate-office" or "migrate-training" or "upgrade-staging" or "migrate-v3" or "inspect-schema" or "migrate-live-replay" or "migrate-student-finance" or "migrate-bug-reports" or "reclassify-import-services") ? Array.Empty<string>() : args);
 // Staff search terms can contain phone numbers. Keep routine request URLs out of application logs.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
 Directory.CreateDirectory(dataDir);
 var dbPath = Path.Combine(dataDir, "dkhlx.db");
+if (args.Length > 0 && args[0] == "reclassify-import-services")
+    return await LegacyServiceReclassification.Run(args, dbPath);
 if (args.Length > 0 && args[0] == "schema-version")
 {
     if (args.Length != 1) throw new ArgumentException("schema-version");

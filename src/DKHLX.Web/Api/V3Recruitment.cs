@@ -86,6 +86,7 @@ internal static partial class V3
             await db.SaveChangesAsync();
             return Results.Ok(new { contact.Id, name = onlyFinance ? null : contact.Name,
                 consentAt = includeConsent ? contact.ConsentAt : null, page = p, size = s,
+                serviceHistory = await Management.ServiceHistory(db, features, enrollments),
                 enrollmentTotal = await enrollments.CountAsync(), leadTotal = await leads.CountAsync(), enrollments = rows.Select(e=>new {
                     e.Id, service=labels.GetValueOrDefault(e.Id)?.Label(e.Service)??e.Service, e.Status, e.PartnerId, e.CourseId,
                     e.CreatedAt, e.ownerId, e.agreed, e.paid, e.completedSteps, e.totalSteps }),

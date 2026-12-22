@@ -420,12 +420,14 @@ export function Editor({
   done,
   reconcile,
   inlineConfirm = false,
+  reviewLabels,
 }: {
   title: string
   children: ReactNode
   prepare: (data: FormData) => Command
   reconcile?: (cmd: Command) => ReactNode
   inlineConfirm?: boolean
+  reviewLabels?: { start: string; heading: string; apply: string }
 } & Actions) {
   const host = useHost()
   const [pending, setPending] = useState(false)
@@ -554,13 +556,13 @@ export function Editor({
             </div>
           </section>
         ) : review ? (
-          <section className="g5-warn" aria-label="Đối chiếu giao dịch">
-            <h3>{review.replay ? 'Đối chiếu trước khi gửi lại' : 'Kiểm tra trước khi ghi sổ'}</h3>
+          <section className="g5-warn" aria-label={reviewLabels?.heading ?? "Đối chiếu giao dịch"}>
+            <h3>{review.replay ? 'Đối chiếu trước khi gửi lại' : (reviewLabels?.heading ?? 'Kiểm tra trước khi ghi sổ')}</h3>
             {review.cmd.confirmation.split('\n').map((line, i) => <p key={i}>{line}</p>)}
             <div className="g5-row">
               <button type="button" onClick={() => setReview(undefined)}>Quay lại</button>
               <button type="button" disabled={pending} className="primary" onClick={() => void submit(review.cmd, review.replay)}>
-                {review.replay ? 'Gửi lại đúng giao dịch' : 'Ghi vào sổ'}
+                {review.replay ? 'Gửi lại đúng giao dịch' : (reviewLabels?.apply ?? 'Ghi vào sổ')}
               </button>
             </div>
           </section>
@@ -581,7 +583,7 @@ export function Editor({
             )
           ) : (
             <button type="submit" disabled={pending || stale} className="primary">
-              {pending ? 'Đang xác nhận…' : inlineConfirm ? 'Kiểm tra giao dịch' : 'Xác nhận'}
+              {pending ? 'Đang xác nhận…' : inlineConfirm ? (reviewLabels?.start ?? 'Kiểm tra giao dịch') : 'Xác nhận'}
             </button>
           )}
         </div>

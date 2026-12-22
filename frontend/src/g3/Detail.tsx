@@ -48,6 +48,7 @@ type Enrollment = {
   id: number
   contact: { id: number; name: string; phone: string }
   serviceLabel?: string
+  serviceHistory?: { enrollmentId: number; serviceLabel: string; status: string; createdAt: string }[]
   service: string
   status: string
   ownerName: string
@@ -445,6 +446,14 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           <LinkedActions host={host} id={row.id} contactId={row.contact.id} onReload={saved} canAdd={active} />
         </Suspense>
       </Section>
+      {!!row.serviceHistory?.length && (
+        <Section title="Lịch sử dịch vụ">
+          <ul>{row.serviceHistory.map((r) => <li key={r.enrollmentId}>
+            {r.serviceLabel} · {host.label(r.status)} · {host.date(r.createdAt)} · #{r.enrollmentId}
+            {r.enrollmentId === row.id && ' (hồ sơ đang xem)'}
+          </li>)}</ul>
+        </Section>
+      )}
       <Section title="Lộ trình học viên">
         <strong>{row.progress}% công đoạn đã hoàn thành hoặc bỏ qua</strong>
         <progress value={row.progress} max={100} />

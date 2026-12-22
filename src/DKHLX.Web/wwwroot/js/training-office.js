@@ -14,7 +14,7 @@ async function pricingScreen(token) {
     }
     const d=await api('/pricing');
     if(token!==loadId)return;
-    const rows=[...meta.services,'Cấp mất GPLX'].map(service=>d.services.find(r=>r.service===service)??{service});
+    const rows=meta.services.map(service=>d.services.find(r=>r.service===service)??{service});
     const display=value=>value==null?'Chưa cấu hình':money(value);
     show(panel('Giá gốc và giá báo mặc định',btn('Thiết lập giá dịch vụ',()=>servicePriceForm(d)),
         el('p','muted','Giá chung áp dụng khi ghi danh mới, chưa gồm phụ phí. Đổi bảng giá không đổi hồ sơ đã ghi danh.'),
@@ -27,7 +27,7 @@ async function pricingScreen(token) {
 }
 
 function servicePriceForm(data,row={}) {
-    const form=formDialog('Giá dịch vụ',[select('service','Hạng bằng / dịch vụ',[...meta.services,'Cấp mất GPLX'],row.service??meta.services[0]),financeAmount('baseCost','Giá gốc (VND)',row.baseCost),
+    const form=formDialog('Giá dịch vụ',[select('service','Hạng bằng / dịch vụ',meta.services,row.service??meta.services[0]),financeAmount('baseCost','Giá gốc (VND)',row.baseCost),
         financeAmount('defaultQuote','Giá báo mặc định (VND)',row.defaultQuote)],async values=>{
         const prior=data.services.find(x=>x.service===values.service);
         await api('/pricing/service','PUT',{...values,verifyExisting:true,

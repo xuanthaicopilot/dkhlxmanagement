@@ -42,12 +42,25 @@ type Link = {
   completedSteps: number | null
   totalSteps: number | null
 }
+type StudentService = { enrollmentId: number; serviceLabel: string; status: string; createdAt: string }
+
+function StudentServices({ host, history = [] }: { host: Host; history?: StudentService[] }) {
+  const current = history.filter((r) => ['Active', 'Pending'].includes(r.status))
+  return (
+    <Section title="Dịch vụ của học viên">
+      <p><strong>Đang sử dụng:</strong> {current.length ? [...new Set(current.map((r) => r.serviceLabel))].join(' · ') : 'Không có ghi danh đang mở'}</p>
+      <h3>Lịch sử dịch vụ</h3>
+      {history.length ? <ul>{history.map((r) => <li key={r.enrollmentId}>{r.serviceLabel} · {label(host, r.status)} · {host.date(r.createdAt)} · #{r.enrollmentId}</li>)}</ul> : <p>Chưa ghi danh dịch vụ.</p>}
+    </Section>
+  )
+}
 type Profile = {
   id: number
   name: string | null
   consentAt: string | null
   page: number
   size: number
+  serviceHistory?: StudentService[]
   enrollmentTotal: number
   leadTotal: number
   enrollments: Link[]
@@ -180,7 +193,7 @@ export function Students({ host, route }: { host: Host; route: string }) {
                   onChange={(e) => setDraft({ ...draft, service: e.target.value })}
                 >
                   <option value="">Tất cả</option>
-                  {[...host.services, ...(host.meta.studentFinance ? ['Cấp mất GPLX'] : [])].map((s) => (
+                  {host.services.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
                 </select>
@@ -306,6 +319,7 @@ export function ProfileView({ host, id }: { host: Host; id: string }) {
         <Timeline host={host} id={id} />
       ) : (
         <>
+          <StudentServices host={host} history={data.serviceHistory} />
           <Section title="Ghi danh">
             <Table
               rows={data.enrollments}

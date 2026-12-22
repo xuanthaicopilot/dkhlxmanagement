@@ -24,6 +24,17 @@ public static partial class Management
                 LicenseClass = x.LicenseClass, FromClass = x.FromClass }).ToDictionaryAsync(x => x.EnrollmentId);
     }
 
+    internal record StudentService(int EnrollmentId, string Service, string ServiceLabel, string Status, DateTime CreatedAt);
+
+    internal static async Task<StudentService[]> ServiceHistory(AppDb db, V3Features features, IQueryable<Enrollment> scope)
+    {
+        var rows = await scope.Select(e => new { e.Id, e.Service, e.Status, e.CreatedAt }).ToListAsync();
+        var labels = await ServiceLabels(db, features, rows.Select(e => e.Id));
+        return rows.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
+            .Select(e => new StudentService(e.Id, e.Service, labels.GetValueOrDefault(e.Id)?.Label(e.Service) ?? e.Service, e.Status, e.CreatedAt))
+            .ToArray();
+    }
+
     private static IQueryable<Enrollment> FindStudents(IQueryable<Enrollment> query, AppDb db, V3Features features,
         string? search, bool allowPhone = false)
     {
@@ -34,7 +45,7 @@ public static partial class Management
         var matchesLost = "Cấp mất GPLX".Contains(q, StringComparison.OrdinalIgnoreCase);
         var lost = db.EnrollmentDeals.Where(x=>x.Procedure=="Lost").Select(x=>x.EnrollmentId);
         return query.Where(x=>x.Contact.Name.Contains(q) || (allowPhone && x.Contact.Phone.Contains(q))
-            || (lost.Contains(x.Id) ? matchesLost : x.Service.Contains(q)));
+            || (x.Service == "Cấp đổi GPLX" && lost.Contains(x.Id) ? matchesLost : x.Service.Contains(q)));
     }
 
     private static async Task<Contact> AddDirectContact(ContactEdit input, AppDb db, ClaimsPrincipal user, IConfiguration cfg)
@@ -82,13 +93,14 @@ public static partial class Management
         var procedure = service switch
         {
             "Cấp đổi GPLX" => Choice(i.Procedure, ["Lost","Exchange"]),
+            ReplacementService => Choice(i.Procedure, ["Lost","Standard"]),
             "Nâng hạng" => Choice(i.Procedure, ["Upgrade"]),
             _ => Choice(i.Procedure, ["Standard"])
         };
         var license = procedure == "Standard" ? "" : Choice(i.LicenseClass, LicenseClasses);
         var from = procedure == "Upgrade" ? Choice(i.FromClass, LicenseClasses) : "";
         Need(procedure != "Upgrade" || from != license, "Hạng trước và sau khi nâng phải khác nhau.");
-        Need(service == "Cấp đổi GPLX" || !(i.Lookup || i.Correction),
+        Need(service is "Cấp đổi GPLX" or ReplacementService || !(i.Lookup || i.Correction),
             "Phí tra cứu và cập nhật thông tin chỉ dành cho cấp mất hoặc cấp đổi GPLX.");
         var basis = Choice(i.RevenueBasis, ["Unconfirmed","Service","Referral"]);
         Need(basis != "Referral" || hasPartner, "Hồ sơ thu hộ phải có đối tác.");
@@ -116,7 +128,7 @@ public static partial class Management
             LookupFee = i.Lookup ? ExtraFee : 0, CorrectionFee = i.Correction ? ExtraFee : 0,
             QuotedPrice = Money(i.UseGeneralPrice ? tariff!.DefaultQuote : i.QuotedPrice ?? 0),
             ServiceCost = medical == "Pending" ? null : CostFor(true,
-                i.UseGeneralPrice || i.UseCatalogCost && tariff != null ? tariff!.BaseCost : i.ServiceCost),
+                (i.UseGeneralPrice || i.UseCatalogCost && tariff != null ? tariff!.BaseCost : i.ServiceCost) ?? DefaultServiceBaseCost(service)),
             MedicalCost = CostFor(medical == "Center", i.MedicalCost),
             LookupCost = CostFor(i.Lookup, i.LookupCost), CorrectionCost = CostFor(i.Correction, i.CorrectionCost),
             RevenueBasis = basis
@@ -161,14 +173,23 @@ public static partial class Management
         CheckDays(null, i.TuitionDueOn);
         var locked = features.Available && (await db.V3Terms.AnyAsync(t => t.EnrollmentId == id)
             || await db.V3ReceivableChanges.AnyAsync(t => t.EnrollmentId == id));
+        string? adjustmentReference = null;
         if (locked)
         {
             Need(i.ReferralAgreed == row.ReferralAgreed, "Không sửa phí giới thiệu của thỏa thuận V3.");
             if (delta != 0)
             {
                 Need(features.Enabled("Finance"), "Cần bật phân hệ Tài chính V3 để ghi điều chỉnh.");
+                // Use the same unique operation identifier for the automatic internal reference.
+                // Groups of at most eight hexadecimal characters satisfy the existing privacy validator.
+                var operationId = Guid.NewGuid();
+                var hex = operationId.ToString("N");
+                var reasonRef = string.IsNullOrWhiteSpace(i.ReasonRef)
+                    ? $"HS:DC-{hex[..8]}-{hex[8..16]}-{hex[16..24]}-{hex[24..]}"
+                    : i.ReasonRef;
+                adjustmentReference = V3.EvidenceReference(reasonRef);
                 db.V3ReceivableChanges.Add(new V3ReceivableChange { EnrollmentId = id, Amount = delta,
-                    ReasonRef = V3.EvidenceReference(i.ReasonRef), ActorId = Actor(user), OperationId = Guid.NewGuid() });
+                    ReasonRef = adjustmentReference, ActorId = Actor(user), OperationId = operationId });
             }
         }
         else row.TuitionAgreed = next.Total;
@@ -190,7 +211,7 @@ public static partial class Management
         await Workflows.SyncTuitionWork(db, row, paid, Actor(user), total);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return Results.Ok(new { row.Version, total });
+        return Results.Ok(new { row.Version, total, adjustmentReference });
     }
 
     private static async Task<IResult> FinanceAccount(int id, AppDb db, V3Features features)

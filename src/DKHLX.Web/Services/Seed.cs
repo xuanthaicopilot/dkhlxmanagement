@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DKHLX.Web.Data;
 using DKHLX.Web.Domain;
 using Microsoft.AspNetCore.Identity;
@@ -49,21 +50,45 @@ public static class Seed
             u = new AppUser { UserName = name, DisplayName = "Quản trị viên" };
             Check(await um.CreateAsync(u, password)); Check(await um.AddToRoleAsync(u, Roles.Admin));
         }
-        if (!await db.Templates.AnyAsync())
+        var configuredTemplates = (await db.Templates.Select(t => t.Service).ToListAsync()).ToHashSet();
+        var newServices = new[] { Rules.ReplacementService, Rules.LicenseLookupService };
         {
-            foreach (var service in Rules.ServiceCodes)
+            foreach (var service in configuredTemplates.Count == 0 ? Rules.ServiceCodes : newServices.Where(s => !configuredTemplates.Contains(s)))
             {
                 string[] labels = service switch
                 {
                     "A1" or "A" => ["Ghi danh", "Kiểm tra hồ sơ", "Xếp lịch", "Ôn lý thuyết", "Luyện thực hành", "Sát hạch", "Theo dõi nhận GPLX"],
                     "Cấp đổi GPLX" => ["Tiếp nhận", "Kiểm tra hồ sơ", "Theo dõi nộp hồ sơ", "Theo dõi kết quả"],
+                    Rules.ReplacementService => ["Tiếp nhận yêu cầu", "Kiểm tra thông tin và hồ sơ", "Theo dõi nộp hồ sơ", "Theo dõi kết quả", "Bàn giao kết quả"],
+                    Rules.LicenseLookupService => ["Tiếp nhận yêu cầu", "Xác minh thông tin tra cứu", "Tra cứu hồ sơ", "Đối chiếu và thông báo kết quả"],
                     "Bổ túc tay lái" => ["Xác nhận nhu cầu", "Xếp lịch", "Thực hành", "Hoàn thành"],
                     _ => ["Ghi danh", "Kiểm tra hồ sơ", "Bàn giao", "Xếp lớp", "Theo dõi đào tạo", "Hoàn thành đào tạo", "Theo dõi sát hạch", "Theo dõi kết quả"]
                 };
                 db.Templates.Add(new JourneyTemplate { Name = "Mẫu " + service, Service = service, Steps = labels.Select((s,i) => new TemplateStep { Title = s, Position = i + 1 }).ToList() });
             }
-            await db.SaveChangesAsync();
         }
+        if (features.Available)
+        {
+            var configured = await db.V3Services.AsNoTracking().ToListAsync();
+            var existingChecklists = (await db.V3DocumentTemplates.Select(t => t.ServiceCode).Distinct().ToListAsync()).ToHashSet();
+            foreach (var definition in V3Migration.ServiceAdditions)
+            {
+                var service = configured.SingleOrDefault(s => s.LegacyCode == definition.LegacyCode);
+                if (service == null && !configured.Any(s => s.Code == definition.Code))
+                {
+                    service = definition;
+                    db.V3Services.Add(service);
+                }
+                if (service is { Active: true } && !existingChecklists.Contains(service.Code))
+                    db.V3DocumentTemplates.Add(new V3DocumentTemplate
+                    {
+                        ServiceCode = service.Code, Revision = 1, EffectiveAt = DateTime.UtcNow,
+                        PolicyRef = "DKHLX:CHECKLIST", PublishedBy = "system", PublishedAt = DateTime.UtcNow,
+                        Checklist = JsonSerializer.Serialize(Rules.InitialServiceDocuments(service.LegacyCode))
+                    });
+            }
+        }
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync();
     }
     public static void Check(IdentityResult result) { if (!result.Succeeded) throw new RuleException(string.Join("; ", result.Errors.Select(x => x.Description))); }
 }

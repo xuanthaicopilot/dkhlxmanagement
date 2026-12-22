@@ -181,9 +181,8 @@ def browser_check():
         btn('Quay lại').click()
         expect(field('consent')).not_to_be_checked()
         btn('Tiếp tục').click()
-        match = field('templateId').locator('option').filter(has_text='Cấp đổi / cấp mất GPLX').first
+        match = field('templateId').locator('option').filter(has_text='Cấp mất GPLX').first
         field('templateId').select_option(value=match.get_attribute('value'))
-        field('procedure').select_option('Lost')
         field('licenseClass').select_option('B')
         field('quotedPrice').fill('1500000')
         field('medical').select_option('Center')

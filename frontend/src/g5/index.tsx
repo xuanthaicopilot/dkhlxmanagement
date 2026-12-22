@@ -3,6 +3,7 @@ import type { Host } from '../contract.ts'
 import { FinanceDetail, FinanceList } from './Finance.tsx'
 import { Contracts, Pricing } from './Pricing.tsx'
 import { Attribution, Cohort, Funnel, LiveFinance, Reconciliation } from './Reports.tsx'
+import { RevenueProfit } from './RevenueProfit.tsx'
 import { isFinance, Session } from './ui.tsx'
 import './finance.css'
 
@@ -56,6 +57,7 @@ export default function G5({ host, route, id }: { host: Host; route: string; id:
         {route === 'attribution' && <Attribution />}
         {route === 'bao-cao' && <Cohort notify={notify} />}
         {route === 'funnel' && <Funnel />}
+        {isFinance(host) && (route === 'bao-cao' || route === 'funnel') && <RevenueProfit key={route} notify={notify} />}
         {route === 'live-finance' && <LiveFinance notify={notify} />}
       </div>
     </Session.Provider>

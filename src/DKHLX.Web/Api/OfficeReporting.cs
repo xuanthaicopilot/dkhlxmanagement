@@ -15,6 +15,7 @@ public static partial class Management
     {
         var reports=a.MapGroup("").RequireAuthorization(p=>p.RequireRole(Roles.Admin,Roles.Finance));
         reports.MapGet("/reports/funnel",Funnel);
+        MapRevenueProfit(reports);
         reports.MapGet("/reports/live-finance",LiveFinance);
         reports.MapPut("/reports/live-finance/{id:int}",async(int id,SessionCostInput input,AppDb db,ClaimsPrincipal u)=>
         {

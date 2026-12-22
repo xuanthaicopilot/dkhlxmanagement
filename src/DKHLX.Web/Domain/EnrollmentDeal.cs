@@ -21,7 +21,15 @@ public sealed class EnrollmentDeal
     public long Total => checked(QuotedPrice + MedicalFee + LookupFee + CorrectionFee);
     public long? Cost => checked(ServiceCost + MedicalCost + LookupCost + CorrectionCost);
 
-    public string Label(string service) => Procedure switch
+    public string Label(string service) => service switch
+    {
+        Services.Rules.ReplacementService when Procedure == "Lost" && !string.IsNullOrWhiteSpace(LicenseClass) =>
+            $"{service} · {LicenseClass}",
+        Services.Rules.ReplacementService or Services.Rules.LicenseLookupService => service,
+        _ => LegacyLabel(service)
+    };
+
+    private string LegacyLabel(string service) => Procedure switch
     {
         "Lost" => $"Cấp mất GPLX · {LicenseClass}",
         "Exchange" => $"Cấp đổi GPLX · {LicenseClass}",

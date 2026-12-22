@@ -99,6 +99,9 @@ def run():
             if btn("Kiểm tra giao dịch", d).count():
                 btn("Kiểm tra giao dịch", d).click()
                 btn("Ghi vào sổ", d).click()
+            elif btn("Kiểm tra thỏa thuận", d).count():
+                btn("Kiểm tra thỏa thuận", d).click()
+                btn("Lưu thỏa thuận", d).click()
             else:
                 p.once("dialog", lambda diag:diag.accept())
                 btn("Xác nhận", d).click()
@@ -208,7 +211,7 @@ def run():
         btn("Thỏa thuận phí").click()
         field("medical").select_option("Center")
         field("medicalCost").fill("100000")
-        field("reasonRef").fill("QA:CHANGE-1")
+        expect(field("reasonRef")).to_have_count(0)
         confirm()
         shown("1.200.000 ₫")
         shown("Lịch cũ khác")
@@ -216,7 +219,7 @@ def run():
         btn("Thỏa thuận phí").click()
         field("medical").select_option("Self")
         expect(field("medicalCost")).to_have_count(0)
-        field("reasonRef").fill("QA:CHANGE-2")
+        expect(field("reasonRef")).to_have_count(0)
         confirm()
         shown("Tự khám")
         assert ledger()["adjustedTotal"]==1000000 and ledger()["deal"]["medicalCost"]==0

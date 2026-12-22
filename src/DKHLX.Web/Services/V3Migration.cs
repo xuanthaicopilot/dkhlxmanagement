@@ -17,21 +17,26 @@ internal static class V3Migration
     private sealed record SchemaObject(string Type, string Name, string Table, string Sql);
     private static readonly Lazy<SchemaObject[]> Expected = new(DescribeModel);
 
-    internal static IEnumerable<ServiceDefinition> Services => Rules.ServiceCodes.Select(code => new ServiceDefinition
+    // v8 verification hashes the original seed catalog. Later business additions must not change that stamp.
+    internal static bool IsAdditionalService(string code) => code is Rules.ReplacementService or Rules.LicenseLookupService;
+    internal static IEnumerable<ServiceDefinition> Services => Rules.ServiceCodes.Where(code => !IsAdditionalService(code)).Select(Definition);
+    internal static IEnumerable<ServiceDefinition> ServiceAdditions => Rules.ServiceCodes.Where(IsAdditionalService).Select(Definition);
+
+    private static ServiceDefinition Definition(string code) => new()
     {
         Code = code switch
         {
             "B tự động" => "B-AUTO", "B số sàn" => "B-MANUAL", "Nâng hạng" => "UPGRADE",
-            "Cấp đổi GPLX" => "RENEWAL", "Bổ túc tay lái" => "REFRESHER", "Xe nâng" => "FORKLIFT", "Khác" => "OTHER",
+            "Cấp đổi GPLX" => "RENEWAL", Rules.ReplacementService => "REPLACEMENT", Rules.LicenseLookupService => "LICENSE-LOOKUP", "Bổ túc tay lái" => "REFRESHER", "Xe nâng" => "FORKLIFT", "Khác" => "OTHER",
             _ => code
         },
         LegacyCode = code, Name = code,
         Category = code switch
         {
-            "Nâng hạng" => "Upgrade", "Cấp đổi GPLX" => "Procedure", "Bổ túc tay lái" => "Refresher",
+            "Nâng hạng" => "Upgrade", "Cấp đổi GPLX" or Rules.ReplacementService or Rules.LicenseLookupService => "Procedure", "Bổ túc tay lái" => "Refresher",
             "Xe nâng" => "Vocational", "Khác" => "Other", _ => "Training"
         }
-    });
+    };
 
     private static string Hash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", Expected.Value.Select(o => o.Sql)) + "\n" + JsonSerializer.Serialize(Services))));

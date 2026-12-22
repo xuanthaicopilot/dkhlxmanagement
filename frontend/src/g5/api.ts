@@ -7,7 +7,10 @@ export type Command = {
   payload: object
   confirmation: string
   csv?: string
+  xlsx?: string
 }
+
+const excelType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 async function send(host: Host, path: string, signal: AbortSignal, command?: Command) {
   if (command && !host.csrf) throw new RequestError(400)
@@ -18,7 +21,7 @@ async function send(host: Host, path: string, signal: AbortSignal, command?: Com
     signal,
     method: command?.method ?? 'GET',
     headers: {
-      Accept: command?.csv ? 'text/csv' : 'application/json',
+      Accept: command?.csv ? 'text/csv' : command?.xlsx ? excelType : 'application/json',
       ...(command ? { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': host.csrf } : {}),
     },
     body: command ? JSON.stringify(command.payload) : undefined,
@@ -43,17 +46,18 @@ export async function read<T>(host: Host, path: string, signal: AbortSignal): Pr
 // Never retry in the transport. Only the payment form exposes explicit same-command replay.
 export async function write(host: Host, cmd: Command, signal: AbortSignal) {
   const response = await send(host, cmd.path, signal, cmd)
-  if (cmd.csv) {
+  const attachment = cmd.csv ?? cmd.xlsx
+  if (attachment) {
     const blob = await response.blob()
     signal.throwIfAborted()
-    if (!blob.type.startsWith('text/csv')) throw new RequestError(0)
+    if (!blob.type.startsWith(cmd.csv ? 'text/csv' : excelType)) throw new RequestError(0)
     const url = URL.createObjectURL(blob),
       link = document.createElement('a')
     link.href = url
-    link.download = cmd.csv
+    link.download = attachment
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
-    return 'Đã tạo tệp CSV theo bộ lọc.'
+    return cmd.csv ? 'Đã tạo tệp CSV theo bộ lọc.' : 'Đã tạo tệp Excel theo bộ lọc.'
   }
   if (cmd.path === 'finance/payments') {
     const result: { id: number; duplicate?: boolean } = await response.json()
@@ -76,6 +80,9 @@ export async function write(host: Host, cmd: Command, signal: AbortSignal) {
     const result: unknown = JSON.parse(body)
     if (!result || typeof result !== 'object' || Array.isArray(result) || 'error' in result)
       throw new RequestError(0)
+    if (/^finance\/\d+\/deal$/.test(cmd.path) && 'adjustmentReference' in result &&
+      typeof result.adjustmentReference === 'string' && result.adjustmentReference.length <= 80)
+      return 'Đã lưu thỏa thuận. Mã điều chỉnh: ' + result.adjustmentReference
   }
   return 'Máy chủ đã xác nhận thay đổi.'
 }

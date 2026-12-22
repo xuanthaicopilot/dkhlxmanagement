@@ -136,6 +136,8 @@ GET /api/intake/live/channel dùng cùng credential live.events.write và header
 | `/pricing`, `/pricing/quotes`, `/finance/{id}/details`, `/finance/{id}/installments` | Admin/Tài chính quản lý giá và chia đợt. Tư vấn/Điều phối được xem giá báo áp dụng. |
 | `/notices/{scope}/{id}`, `/notices/{scope}/{id}/permission`, `POST /notices`, `/notices/{id}/send` | Nhân viên xem, lưu quyền theo kênh và soạn theo phạm vi. Admin gửi khi đã cấu hình cổng. |
 | `/reports/funnel`, `/reports/live-finance`, `/reports/live-finance/{id}` | Admin/Tài chính xem báo cáo và nhập chi phí phiên LIVE. |
+| `GET /reports/revenue` | Admin/Tài chính. `from,to` (VN, tính cả hai ngày, tối đa 366 ngày), `bucket=day/week/month`, `owner` (`unassigned` nếu chưa gán), `service`, `source`. |
+| `POST /reports/revenue.csv`, `POST /reports/revenue.xlsx` | Cùng quyền, có CSRF và audit. Nội dung `{"filter":{"from":"2026-12-01","to":"2026-12-31","bucket":"month"},"reason":"Đối soát"}`. Trả các nhóm tổng hợp, không xuất thông tin học viên. |
 | `/office-automation`, `/office-automation/run` | Admin thử điều kiện hoặc tạo việc, xem lịch sử. |
 | `/search`, `/admin/audit` | Tìm hồ sơ theo quyền. Admin lọc nhật ký theo ngày, hành động và đối tượng. |
 
@@ -148,3 +150,9 @@ Các đợt học phí có ngày tăng dần, tổng bằng học phí thỏa th
 - `PUT /admin/users/{id}` nhận `displayName`, `role`, `contactId` (Student) hoặc `partnerId` (Partner), và `version` trả từ danh sách tài khoản. Trả 409 khi bản ghi thay đổi kể từ lúc mở form. Giữ nguyên ID, tên đăng nhập, mật khẩu, trạng thái vô hiệu hóa và các liên kết nghiệp vụ như người phụ trách. Student/Partner bắt buộc có liên kết hợp lệ; các liên kết cổng không còn phù hợp được xóa khỏi tài khoản.
 - Đổi vai trò/liên kết hoặc thay đổi trạng thái sẽ thu hồi phiên đăng nhập cũ. Admin không thể tự hạ quyền hoặc vô hiệu hóa. Nhật ký ghi người thực hiện và vai trò/liên kết trước–sau; không ghi mật khẩu.
 - Không xóa cứng tài khoản hay tái sử dụng username cho người khác. Bản ghi vô hiệu hóa vẫn hiện trong bộ lọc quản trị và có thể kích hoạt lại. Tạo trùng username trả 409 với cách xử lý.
+
+### Cách đọc báo cáo doanh thu
+
+- **Kết quả theo ngày ghi danh:** lấy ghi danh tạo trong kỳ, tiền đến hết kỳ (tính cả thu trước ghi danh nếu có trên sổ); thỏa thuận, giá gốc, người phụ trách và trạng thái hiện tại, không tái hiện lịch sử các trường không có snapshot. Điều chỉnh phải thu chỉ tính đến cuối kỳ. Phải thu/còn phải thu là học phí; hồ sơ hủy không phát sinh phải thu; tiền thu/hoàn thực tế và chi phí đã biết của hồ sơ hủy vẫn được tính. Công nợ sàn 0 theo từng hồ sơ, không lấy dư hồ sơ này bù hồ sơ khác.
+- **Dòng tiền theo ngày giao dịch:** thu/hoàn thực tế trong kỳ, kể cả ghi danh cũ. Người phụ trách hiện tại theo hồ sơ; người ghi theo sổ giao dịch (`CreatedBy`), không ghi đè lịch sử hoặc suy đoán khi thiếu. Tiền bên đối tác dựa trên đối soát học phí, tách khỏi tiền ròng DKHLX.
+- **Lợi nhuận quản trị tạm tính:** thu ròng DKHLX trừ giá gốc và khoản chi phí khám/tra cứu/điều chỉnh đã xác nhận trên thỏa thuận. Giá gốc đọc từ `EnrollmentDeal.ServiceCost` nếu có, dự phòng `Enrollment.BaseCostAgreed`. Thiếu giá gốc hoặc chi phí phát sinh của nhóm thì lợi nhuận nhóm là `null`, khác với lợi nhuận 0. Không tự phân bổ chi phí chung/LIVE, không dùng làm báo cáo thuế hoặc báo cáo lợi nhuận kế toán.

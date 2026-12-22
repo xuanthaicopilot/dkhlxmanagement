@@ -22,7 +22,8 @@ public static partial class Management
         if (await V3.SchemaAvailable(db) && await db.V3DocumentStates.AnyAsync(s => s.TemplateId != null
             && db.Documents.Any(d => d.Id == s.DocumentId && d.EnrollmentId == enrollment.Id))) return;
         var codes = await db.Documents.Where(x => x.EnrollmentId == enrollment.Id).Select(x => x.Code).ToListAsync();
-        foreach (var (code, title, required) in StandardDocuments.Where(x => !codes.Contains(x.Code)))
+        var checklist = InitialServiceDocuments(enrollment.Service)?.Select(d => (d.Code, d.Title, d.Required)) ?? StandardDocuments;
+        foreach (var (code, title, required) in checklist.Where(x => !codes.Contains(x.Code)))
             db.Documents.Add(new DocumentCheck { EnrollmentId = enrollment.Id, Code = code, Title = title,
                 Required = required || code == "license" && enrollment.Service == "Nâng hạng" });
     }

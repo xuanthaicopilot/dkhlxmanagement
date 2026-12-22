@@ -237,7 +237,8 @@ export function Agreement({ x, ...events }: AccountEditor) {
   const [medical, setMedical] = useState(d && d.medical !== 'Pending' ? d.medical : 'Unspecified')
   const [lookup, setLookup] = useState(!!d?.lookupFee),
     [correction, setCorrection] = useState(!!d?.correctionFee)
-  const paper = x.service === 'Cấp đổi GPLX',
+  const lost = x.service === 'Cấp mất GPLX',
+    paper = x.service === 'Cấp đổi GPLX' || lost,
     upgrade = x.service === 'Nâng hạng'
   const fee = typeof host.meta.extraFee === 'number' ? host.meta.extraFee : null
   const licenseList = Array.isArray(host.meta.licenseClasses)
@@ -301,13 +302,13 @@ export function Agreement({ x, ...events }: AccountEditor) {
     <Editor
       title="Thỏa thuận phí"
       {...events}
+      inlineConfirm
+      reviewLabels={{ start: 'Kiểm tra thỏa thuận', heading: 'Kiểm tra trước khi lưu', apply: 'Lưu thỏa thuận' }}
       prepare={(data) => {
         if (fee == null) throw new Error('Thiếu cấu hình phụ phí. Tải lại để kiểm tra.')
         const payload = quote(data, x)
         const newTotal = payload.deal.quotedPrice + flags.length * fee
         const estimate = x.adjustedTotal + newTotal - (d?.total ?? x.tuitionAgreed)
-        if (x.locked && estimate !== x.adjustedTotal && !payload.reasonRef)
-          throw new Error('Nhập mã điều chỉnh V3 để đổi tổng tiền.')
         return {
           path: 'finance/' + x.id + '/deal',
           method: 'PUT',
@@ -332,8 +333,8 @@ export function Agreement({ x, ...events }: AccountEditor) {
           Hồ sơ cũ chưa tách phí. Trừ phụ phí đã bao gồm khỏi giá chốt để không cộng hai lần.
         </p>
       )}
-      {x.locked && <p>Thỏa thuận V3 đã khóa. Đổi tổng sẽ ghi điều chỉnh riêng, không sửa giá ban đầu.</p>}
-      {paper && (
+      {x.locked && <p>Khi đổi tổng, hệ thống tự tạo mã điều chỉnh và lưu lịch sử; giá ban đầu không bị ghi đè.</p>}
+      {paper && !lost && (
         <label>
           Loại thủ tục
           <select name="procedure" required defaultValue={d?.procedure ?? ''}>
@@ -352,7 +353,7 @@ export function Agreement({ x, ...events }: AccountEditor) {
           </select>
         </label>
       )}
-      {(paper || upgrade) && (
+      {(x.service === 'Cấp đổi GPLX' || lost && d?.procedure === 'Lost' || upgrade) && (
         <label>
           Hạng cần cấp
           <select name="licenseClass" required defaultValue={d?.licenseClass ?? ''}>
@@ -397,12 +398,6 @@ export function Agreement({ x, ...events }: AccountEditor) {
         </>
       )}
       {common}
-      {x.locked && (
-        <label>
-          Mã điều chỉnh V3
-          <input name="reasonRef" placeholder="HS:DC-01" maxLength={80} />
-        </label>
-      )}
       <p>Giá vốn nội bộ: để trống nếu chưa biết. 0 nghĩa là xác nhận không tốn chi phí.</p>
       <label>
         Căn cứ tính lãi gộp

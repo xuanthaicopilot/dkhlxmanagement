@@ -214,19 +214,21 @@ export function schedule(data: FormData, total: number) {
   return lines
 }
 export function quote(data: FormData, x: Account) {
-  const paper = x.service === 'Cấp đổi GPLX',
+  const lost = x.service === 'Cấp mất GPLX',
+    paper = x.service === 'Cấp đổi GPLX' || lost,
     upgrade = x.service === 'Nâng hạng'
   const lookup = paper && data.has('lookup'),
     correction = paper && data.has('correction'),
     medical = getString(data, 'medical')
+  const procedure = lost ? (x.deal?.procedure === 'Lost' ? 'Lost' : 'Standard') : paper ? getString(data, 'procedure') : upgrade ? 'Upgrade' : 'Standard'
   return {
     version: x.version,
     referralAgreed: x.locked ? x.referralAgreed : funds(data, 'referralAgreed'),
     tuitionDueOn: getString(data, 'tuitionDueOn') || null,
     reasonRef: getString(data, 'reasonRef') || null,
     deal: {
-      procedure: paper ? getString(data, 'procedure') : upgrade ? 'Upgrade' : 'Standard',
-      licenseClass: paper || upgrade ? getString(data, 'licenseClass') : null,
+      procedure,
+      licenseClass: procedure !== 'Standard' ? getString(data, 'licenseClass') : null,
       fromClass: upgrade ? getString(data, 'fromClass') : null,
       medical,
       lookup,

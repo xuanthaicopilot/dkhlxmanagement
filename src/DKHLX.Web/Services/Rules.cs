@@ -7,7 +7,26 @@ using Microsoft.EntityFrameworkCore;
 namespace DKHLX.Web.Services;
 public static class Rules
 {
-    public static readonly string[] ServiceCodes = ["A1", "A", "B tự động", "B số sàn", "C1", "C", "D1", "D2", "D", "BE", "C1E", "CE", "D1E", "D2E", "DE", "Nâng hạng", "Cấp đổi GPLX", "Bổ túc tay lái", "Xe nâng", "Khác"];
+    public const string ReplacementService = "Cấp mất GPLX";
+    public const string LicenseLookupService = "Tra cứu GPLX";
+    internal static long? DefaultServiceBaseCost(string service) => service switch
+    {
+        ReplacementService => 700_000, LicenseLookupService => 70_000, _ => null
+    };
+    internal record ServiceDocument(string Code, string Title, bool Required);
+
+    // Operational checklist: optional documents are verified for the specific case, not treated as legal requirements.
+    internal static ServiceDocument[]? InitialServiceDocuments(string service) => service switch
+    {
+        ReplacementService => [new("identity", "Thông tin định danh của khách", true),
+            new("license-record", "Thông tin GPLX đã đối chiếu", true),
+            new("photo", "Ảnh hồ sơ (nếu áp dụng)", false), new("health", "Giấy khám sức khỏe (nếu áp dụng)", false)],
+        LicenseLookupService => [new("identity", "Thông tin định danh để đối chiếu", true),
+            new("lookup-scope", "Thông tin GPLX cần tra cứu", true), new("lookup-result", "Kết quả tra cứu đã đối chiếu", true)],
+        _ => null
+    };
+
+    public static readonly string[] ServiceCodes = ["A1", "A", "B tự động", "B số sàn", "C1", "C", "D1", "D2", "D", "BE", "C1E", "CE", "D1E", "D2E", "DE", "Nâng hạng", "Cấp đổi GPLX", ReplacementService, LicenseLookupService, "Bổ túc tay lái", "Xe nâng", "Khác"];
     public static readonly string[] LeadStates = ["New", "Consulting", "Quoted", "Appointment", "OnHold", "Lost", "Converted"];
     public static readonly string[] EnrollmentStates = ["Pending", "Active", "Completed", "Cancelled"];
     public static readonly string[] StepStates = ["Pending", "InProgress", "Done", "Skipped", "Blocked"];

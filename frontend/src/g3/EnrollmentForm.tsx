@@ -37,10 +37,11 @@ type ContactDraft = {
 type Matches = { count: number; visible: (Named & { area: string })[] }
 type Tariff = { service: string; defaultQuote: number; baseCost?: number }
 const lost = 'Cấp mất GPLX',
-  exchange = 'Cấp đổi GPLX'
-function priceFor(service: string, proc: string | undefined, prices: Tariff[]) {
-  if (service === exchange && !proc) return
-  return prices.find((p) => p.service === (service === exchange && proc === 'Lost' ? lost : service))
+  exchange = 'Cấp đổi GPLX',
+  lookupService = 'Tra cứu GPLX'
+const defaultBaseCost = (service: string) => service === lost ? 700_000 : service === lookupService ? 70_000 : null
+function priceFor(service: string, prices: Tariff[]) {
+  return prices.find((p) => p.service === service)
 }
 export function EnrollmentForm({ host, leadId, contactId, onCancel }: Props) {
   const [contact, setContact] = useState<ContactDraft>()
@@ -253,20 +254,14 @@ function Enrollment({
             medical: 'Unspecified',
             revenueBasis: 'Unconfirmed',
           }
-        if (key === 'procedure') {
-          const next = { ...v, manualQuote: 'false' } as Values
-          delete next.quotedPrice
-          delete next.serviceCost
-          return next
-        }
         if (key === 'partnerId') return { ...v, courseId: '' }
         return v
       }}
       fields={(v) => {
         const current = service(v),
-          paper = direct && current === exchange,
+          paper = direct && (current === exchange || current === lost),
           upgrade = direct && current === 'Nâng hạng'
-        const tariff = priceFor(current, direct ? v.procedure : 'Exchange', prices)
+        const tariff = priceFor(current, prices)
         const use = !!tariff && v.manualQuote !== 'true'
         const partner = number(v.partnerId)
         const active = courses.data!.filter(
@@ -278,7 +273,7 @@ function Enrollment({
             direct ? 'Dịch vụ / hạng bằng' : 'Mẫu lộ trình',
             ts.map((t) => [
               t.id,
-              (direct && t.service === exchange ? 'Cấp đổi / cấp mất GPLX' : t.service) +
+              t.service +
                 ' · ' +
                 t.name +
                 ' v' +
@@ -309,20 +304,6 @@ function Enrollment({
                 ),
               ]
             : []),
-          ...(paper
-            ? [
-                select(
-                  'procedure',
-                  'Loại thủ tục',
-                  [
-                    ['Exchange', exchange],
-                    ['Lost', lost],
-                  ],
-                  '',
-                  true,
-                ),
-              ]
-            : []),
           ...(upgrade ? [select('fromClass', 'Hạng hiện tại', options(host, identity), '', true)] : []),
           ...(paper || upgrade
             ? [select('licenseClass', 'Hạng bằng cần cấp', options(host, identity), '', true)]
@@ -343,7 +324,7 @@ function Enrollment({
                 ...(!direct
                   ? []
                   : [
-                      select(
+                      ...(current === lookupService ? [] : [select(
                         'medical',
                         'Khám sức khỏe',
                         [
@@ -353,7 +334,7 @@ function Enrollment({
                         ],
                         'Unspecified',
                         true,
-                      ),
+                      )]),
                       ...(paper
                         ? [
                             check('lookup', 'Tra cứu · +' + money(extra)),
@@ -373,7 +354,7 @@ function Enrollment({
                         true,
                       ),
                       {
-                        ...num('serviceCost', 'Giá gốc dịch vụ (₫)', tariff?.baseCost ?? '', false),
+                        ...num('serviceCost', 'Giá gốc dịch vụ (₫)', tariff?.baseCost ?? defaultBaseCost(current) ?? '', false),
                         readonly: !!tariff,
                       },
                       ...(v.medical === 'Center' ? [num('medicalCost', 'Giá vốn khám (₫)', '', false)] : []),
@@ -389,15 +370,18 @@ function Enrollment({
       }}
       footer={(v) => {
         const current = service(v),
-          tariff = priceFor(current, direct ? v.procedure : 'Exchange', prices)
-        const total = number(v.quotedPrice),
-          surcharges = [v.medical === 'Center', v.lookup === 'true', v.correction === 'true'].filter(
-            Boolean,
-          ).length
+          tariff = priceFor(current, prices)
+        const total = tariff && v.manualQuote !== 'true' ? tariff.defaultQuote : number(v.quotedPrice)
+        const extras = [
+          ['medicalCost', current !== lookupService && v.medical === 'Center'],
+          ['lookupCost', v.lookup === 'true'],
+          ['correctionCost', v.correction === 'true'],
+        ] as const
+        const chargedCosts = extras.filter(([, applies]) => applies)
+        const surcharges = chargedCosts.length
         const gross = total == null ? null : total + surcharges * extra
-        const cost = ['serviceCost', 'medicalCost', 'lookupCost', 'correctionCost']
-          .filter((k) => k in v)
-          .reduce((a, k) => a + (number(v[k]) ?? NaN), 0)
+        const base = (tariff ? tariff.baseCost : number(v.serviceCost)) ?? defaultBaseCost(current)
+        const cost = chargedCosts.reduce((sum, [key]) => sum + (number(v[key]) ?? NaN), base ?? NaN)
         const margin =
           (v.revenueBasis === 'Referral'
             ? Number(v.referralAgreed)
@@ -448,7 +432,7 @@ function Enrollment({
           courseId: number(v.courseId),
           referralAgreed: number(v.referralAgreed) ?? 0,
         }
-        const tariff = priceFor(current, direct ? v.procedure : 'Exchange', prices)
+        const tariff = priceFor(current, prices)
         const useGeneralPrice = !!tariff && v.manualQuote !== 'true'
         const price = { useGeneralPrice, expectedGeneralQuote: useGeneralPrice ? tariff.defaultQuote : null }
         if (!direct) {
@@ -467,7 +451,7 @@ function Enrollment({
           }
         }
         const procedure =
-          current === exchange ? v.procedure : current === 'Nâng hạng' ? 'Upgrade' : 'Standard'
+          current === lost ? 'Lost' : current === exchange ? 'Exchange' : current === 'Nâng hạng' ? 'Upgrade' : 'Standard'
         const deal = {
           ...price,
           procedure,
@@ -475,7 +459,7 @@ function Enrollment({
           fromClass: v.fromClass ?? null,
           ...(adminPrice
             ? {
-                medical: v.medical,
+                medical: current === lookupService ? 'Unspecified' : v.medical,
                 lookup: v.lookup === 'true',
                 correction: v.correction === 'true',
                 quotedPrice: useGeneralPrice ? null : number(v.quotedPrice),

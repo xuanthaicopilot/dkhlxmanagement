@@ -63,24 +63,25 @@ function dealFields(x={},newEnrollment=false) {
             cost('serviceCost','Giá gốc dịch vụ',d.serviceCost??(x.deal?null:x.baseCostAgreed)),
             cost('medicalCost','Giá vốn khám',d.medicalFee?d.medicalCost:null),
             cost('lookupCost','Giá vốn tra cứu',d.lookupFee?d.lookupCost:null),
-            cost('correctionCost','Giá vốn cập nhật',d.correctionFee?d.correctionCost:null),
-            ...(x.locked?[f('reasonRef','Mã điều chỉnh V3','text','',{placeholder:'VD: HS:DC-01',max:80})]:[])
+            cost('correctionCost','Giá vốn cập nhật',d.correctionFee?d.correctionCost:null)
         ])
     ];
 }
 
-function readDeal(v,service,prices=null) {
-    const procedure=service==='Cấp đổi GPLX'?v.procedure:service==='Nâng hạng'?'Upgrade':'Standard';
+function readDeal(v,service,prices=null,existing=null) {
+    const procedure=service==='Cấp mất GPLX'?(prices||existing?.procedure==='Lost'?'Lost':'Standard'):
+        service==='Cấp đổi GPLX'?(prices?'Exchange':v.procedure):service==='Nâng hạng'?'Upgrade':'Standard';
     const identity={procedure,licenseClass:procedure==='Standard'?null:v.licenseClass,fromClass:procedure==='Upgrade'?v.fromClass:null};
     const tariff=findTariff(prices,service,procedure);
     const useDefault=!!tariff&&!v.manualQuote;
     if(!finance())return {...identity,medical:useDefault?'Unspecified':'Pending',revenueBasis:'Unconfirmed',
         useGeneralPrice:useDefault,expectedGeneralQuote:tariff?.defaultQuote??null};
-    const lookup=service==='Cấp đổi GPLX'&&v.lookup,correction=service==='Cấp đổi GPLX'&&v.correction;
-    return {...identity,medical:v.medical,lookup,correction,quotedPrice:useDefault?null:v.quotedPrice,serviceCost:tariff?null:v.serviceCost,
+    const paper=['Cấp đổi GPLX','Cấp mất GPLX'].includes(service);
+    const lookup=paper&&v.lookup,correction=paper&&v.correction;
+    return {...identity,medical:service==='Tra cứu GPLX'&&prices?'Unspecified':v.medical,lookup,correction,quotedPrice:useDefault?null:v.quotedPrice,serviceCost:tariff?null:v.serviceCost,
         useGeneralPrice:useDefault,expectedGeneralQuote:useDefault?tariff.defaultQuote:null,useCatalogCost:!!tariff,
         lookupCost:lookup?v.lookupCost:null,correctionCost:correction?v.correctionCost:null,
-        medicalCost:v.medical==='Center'?v.medicalCost:null,revenueBasis:v.revenueBasis};
+        medicalCost:v.medical==='Center'&&!(service==='Tra cứu GPLX'&&prices)?v.medicalCost:null,revenueBasis:v.revenueBasis};
 }
 
 function bindDeal(form,getService,x={},prices=null) {
@@ -101,9 +102,10 @@ function bindDeal(form,getService,x={},prices=null) {
     }
     grid.append(preview);
     function sync(){
-        const service=getService(),paper=service==='Cấp đổi GPLX',upgrade=service==='Nâng hạng';
-        visible('procedure',paper);visible('fromClass',upgrade);visible('licenseClass',paper||upgrade);
-        const tariff=(!paper||fields.procedure.value)?findTariff(prices,service,fields.procedure.value):null;
+        const service=getService(),lost=service==='Cấp mất GPLX',exchange=service==='Cấp đổi GPLX',paper=lost||exchange,upgrade=service==='Nâng hạng';
+        visible('procedure',exchange&&!prices);visible('fromClass',upgrade);
+        visible('licenseClass',exchange||lost&&(prices||x.deal?.procedure==='Lost')||upgrade);
+        const tariff=findTariff(prices,service,prices?null:fields.procedure.value);
         if(!finance()){
             preview.textContent=tariff?'Giá chung: '+money(tariff.defaultQuote)+' · Chưa cộng phụ phí.':
                 'Chưa có giá chung cho lựa chọn này. Tài chính sẽ xác nhận.';
@@ -117,7 +119,9 @@ function bindDeal(form,getService,x={},prices=null) {
             if(tariff)fields.serviceCost.value=tariff.baseCost;
         }
         const lookup=paper&&fields.lookup.checked,correction=paper&&fields.correction.checked;
-        const center=fields.medical.value==='Center';
+        const lookupOnly=!!prices&&service==='Tra cứu GPLX';
+        visible('medical',!lookupOnly);
+        const center=!lookupOnly&&fields.medical.value==='Center';
         visible('lookup',paper);visible('correction',paper);
         visible('lookupCost',lookup);visible('correctionCost',correction);visible('medicalCost',center);
         const fee=meta.extraFee*(Number(lookup)+Number(correction)+Number(center));
@@ -127,7 +131,6 @@ function bindDeal(form,getService,x={},prices=null) {
         const costFields=['serviceCost','medicalCost','lookupCost','correctionCost'].map(k=>fields[k]).filter(n=>!n.disabled);
         const cost=costFields.reduce((sum,n)=>sum+n.valueAsNumber,0);
         const margin=(fields.revenueBasis.value==='Service'?next:fields.revenueBasis.value==='Referral'?fields.referralAgreed.valueAsNumber:NaN)-cost;
-        if(fields.reasonRef)fields.reasonRef.required=next!==x.adjustedTotal;
         preview.replaceChildren(el('div','row between',el('span','','Tổng học viên phải trả'),
             el('strong','',!fields.medical.value||!Number.isSafeInteger(next)?'Chưa đủ thông tin':money(next))),
             prices?el('div','small',tariff?(fields.manualQuote.checked?'Đang dùng giá thỏa thuận khác.':'Đang dùng giá chung · '+money(tariff.defaultQuote)):
@@ -173,7 +176,7 @@ async function directEnrollment(contact=null,newContact=null) {
     const findService=id=>templates.find(t=>t.id===Number(id))?.service;
     const form=formDialog((newContact?'2 / 2 · ':'')+'Ghi danh trực tiếp',[
         {...select('templateId','Dịch vụ / hạng bằng',templates.map(t=>[t.id,
-            (t.service==='Cấp đổi GPLX'?'Cấp đổi / cấp mất GPLX':t.service)+' · '+t.name+' v'+t.version]),'',false,true),wide:true},
+            t.service+' · '+t.name+' v'+t.version]),'',false,true),wide:true},
         ...ownerField(me.id),partnerField(),
         {...courseField('', '', 0),title:'Lớp dự kiến',disabled:true},...dealFields({},true)
     ],async v=>{
@@ -202,12 +205,12 @@ async function directEnrollment(contact=null,newContact=null) {
 
 function editDeal(x) {
     const form=formDialog('Thỏa thuận phí',dealFields(x),async v=>{
-        await api('/finance/'+x.id+'/deal','PUT',{deal:readDeal(v,x.service),referralAgreed:v.referralAgreed,
-            tuitionDueOn:v.tuitionDueOn||null,reasonRef:v.reasonRef||null,version:x.version});
+        await api('/finance/'+x.id+'/deal','PUT',{deal:readDeal(v,x.service,null,x.deal),referralAgreed:v.referralAgreed,
+            tuitionDueOn:v.tuitionDueOn||null,version:x.version});
         await financeDetail(x.id);
     },x.name+' · '+x.serviceLabel+' · Tổng trước khi sửa: '+money(x.adjustedTotal)+
         (!x.deal?' · Hồ sơ cũ chưa tách phí. Nếu giá đã bao gồm phí, hãy trừ phần đó khỏi giá chốt để không cộng hai lần.':'')+
-        (x.locked?' · Đổi tổng sẽ ghi thêm một điều chỉnh V3, không sửa giá ban đầu.':''));
+        (x.locked?' · Đổi tổng sẽ tự sinh mã điều chỉnh V3, không sửa giá ban đầu.':''));
     bindDeal(form,()=>x.service,x);
 }
 
