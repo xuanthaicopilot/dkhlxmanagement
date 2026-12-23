@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import urlsplit
+from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 from windows_acceptance import api, server
 
@@ -104,9 +105,11 @@ def run():
             b("Lưu").click()
             expect(root.locator(".tr-error")).to_be_visible()
             assert a.get(f"/enrollments/{eid}")["courseId"] is None
-            p.once("dialog",lambda d:d.accept())
             b("Đóng").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             api.confirm_documents(a,eid)
+            a.post("/finance/payments", dict(enrollmentId=eid, kind="TuitionReceipt", recipient="DKHLX",
+                amount=1000000, method="Cash", paidAt=times.isoformat(), operationId=str(uuid4())))
             go(f"students/{eid}")
             b("Chỉnh sửa").click()
             control("courseId").select_option(str(course))
@@ -126,12 +129,12 @@ def run():
             b("Chỉnh sửa").click()
             control("handoverStatus").select_option("Sent")
             control("handoverEvidence").fill("QA thiếu đồng ý")
-            p.once("dialog",lambda d:d.accept())
             b("Lưu").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             expect(root.locator(".tr-error")).to_contain_text("căn cứ chia sẻ dữ liệu")
             assert a.get(f"/enrollments/{eid}")["handoverStatus"]=="NotSent"
-            p.once("dialog",lambda d:d.accept())
             b("Đóng").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             api.check("Versioned step update and refused handover with missing consent")
             go("courses")
             b("Điểm danh").click()
@@ -151,18 +154,18 @@ def run():
             b("+ Đăng ký thí sinh").click()
             control("enrollmentId").fill(str(eid))
             control("feeAgreed").fill("200000")
-            p.once("dialog",lambda d:d.accept())
             b("Lưu").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             expect(root.locator(".tr-error")).to_contain_text("Phí thi lại")
             control("feeAgreed").fill("0")
-            p.once("dialog",lambda d:d.accept())
             b("Lưu").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             expect(root.locator(".tr-edit")).to_have_count(0)
             expect(root).to_contain_text("Đã đăng ký")
             b("Ghi kết quả").click()
             control("result").select_option("Withdrawn")
-            p.once("dialog",lambda d:d.accept())
             b("Lưu").click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             expect(root.locator(".tr-edit")).to_have_count(0)
             expect(root).to_contain_text("Hủy đăng ký")
             api.check("Exam detail link; first attempt fee blocked; zero-fee registration and withdrawal")

@@ -1,3 +1,4 @@
+import { confirmDialog } from './confirmation.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { client, failure, noteBody, type Host, type Lead, type RequestError } from './contract.ts'
 import { RecordActions } from './g2/LeadTools.tsx'
@@ -102,8 +103,8 @@ export function Detail({ host, id }: { host: Host; id: number }) {
       if (!c.signal.aborted) setBusy(false)
     }
   }
-  function cancel() {
-    if (!busy && (!draft || confirm('Bỏ bản nháp ghi chú này?'))) {
+  async function cancel() {
+    if (!busy && (!draft || await confirmDialog('Bỏ bản nháp ghi chú này?'))) {
       edit('')
       setMessage('')
       text.current?.focus()
@@ -208,7 +209,12 @@ export function Detail({ host, id }: { host: Host; id: number }) {
                         setMessage('')
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Escape' && !e.nativeEvent.isComposing) cancel()
+                        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                          // Do not let the same Escape immediately dismiss the dialog it opens.
+                          e.preventDefault()
+                          e.stopPropagation()
+                          void cancel()
+                        }
                       }}
                     />
                   </label>

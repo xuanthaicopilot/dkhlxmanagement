@@ -25,3 +25,11 @@
     min-height: 42px;
   }
 }
+
+/* Shared confirmation sits in the top layer, including above existing modal forms. */
+.dk-confirm-dialog{box-sizing:border-box;width:min(30rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:1.25rem;border:1px solid #cbd5e1;border-radius:.875rem;background:#fff;color:#142035;box-shadow:0 20px 65px #0f172a55;overflow:auto}
+.dk-confirm-dialog::backdrop{background:#0f172a88}
+.dk-confirm-dialog h2{margin:0 0 .625rem;font-size:1.125rem}
+.dk-confirm-dialog p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dk-confirm-controls{display:flex;justify-content:flex-end;gap:.625rem;flex-wrap:wrap;margin-top:1.25rem}
+.dk-confirm-controls button{min-height:2.75rem}

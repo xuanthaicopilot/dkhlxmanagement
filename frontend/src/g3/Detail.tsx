@@ -1,7 +1,7 @@
 import { EnrollmentForm } from './EnrollmentForm.tsx'
 import { StudentServices, type StudentService } from './ServiceHistory.tsx'
 import { lazy, Suspense, useState } from 'react'
-import type { Host } from '../contract.ts'
+import type { ArchiveBlock, Host } from '../contract.ts'
 import {
   Editor,
   Section,
@@ -74,6 +74,7 @@ type Enrollment = {
   documents: Doc[]
   version: string
   canArchive?: boolean
+  archiveBlock?: ArchiveBlock | null
   activities: { title: string; kind: string; state: string; dueAt: string | null; notes: string }[]
 }
 type License = {
@@ -453,6 +454,19 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           HV-{String(row.id).padStart(6, '0')} · {row.serviceLabel ?? row.service}
         </strong>
         {receipt && <p role="status">Đã tải lại hồ sơ.</p>}
+        {admin(host) && row.archiveBlock && (
+          <div className="tr-muted">
+            <p><strong>Không thể xóa:</strong> {row.archiveBlock.message}</p>
+            {row.status === 'Cancelled' ? (
+              <p>Hồ sơ đã hủy; hệ thống vẫn giữ lịch sử.</p>
+            ) : (
+              <button type="button" onClick={() => open('edit')}>Mở chỉnh sửa trạng thái để hủy</button>
+            )}
+            {row.archiveBlock.code === 'EnrollmentLedger' && host.menu.includes('finance') && (
+              <button type="button" onClick={() => host.go('finance/' + id)}>Mở Tài chính để đối soát</button>
+            )}
+          </div>
+        )}
         <Stats
           entries={[
             ['Điện thoại', row.contact.phone],

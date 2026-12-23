@@ -257,7 +257,7 @@ async function liveScreen(token) {
                         : null,
                     btn('Xóa kết nối',async()=>{
                         const effect=c.eulerAlert?.owned?' Alert do DKHLX tạo cũng sẽ bị xóa khỏi Euler.':' Alert không do DKHLX tạo sẽ giữ nguyên.';
-                        if(!confirm('Xóa kết nối @'+c.username+'? Các phiên cũ vẫn xem được.'+effect))return;
+                        if(!await askBusinessConfirmation('Xóa kết nối @'+c.username+'? Các phiên cũ vẫn xem được.'+effect))return;
                         await api('/live/channels/'+c.id,'DELETE');
                         const stored=localStorage.getItem(key)?.trim().toLowerCase();
                         if(stored===c.username.toLowerCase() || stored===channelState(c)?.uniqueId || stored===c.channelExternalId.toLowerCase())localStorage.removeItem(key);
@@ -768,8 +768,8 @@ async function integrationScreen(token) {
             btn('Hướng dẫn kết nối',()=>openGuide('connector')),
             link('Tải bộ kết nối Windows','/api/integrations/connector-kit')),secret,
         table([['Ứng dụng',c=>c.name],['Scope',c=>c.scopes],['Hết hạn',c=>date(c.expiresAt)],['Lần cuối',c=>date(c.lastUsedAt)],
-            ['Trạng thái',c=>c.enabled?'Có hiệu lực':'Đã tắt'],['Thao tác',c=>c.enabled?el('div','row',btn('Đổi khóa',async()=>{if(confirm('Đổi khóa và thu hồi khóa cũ?'))reveal((await api('/integrations/clients/'+c.id+'/rotate','POST')).token);}),
-                btn('Thu hồi',async()=>{if(confirm('Thu hồi credential của ứng dụng này?')){await api('/integrations/clients/'+c.id+'/revoke','POST');await navigate('integrations');}})):null]],s.clients)));
+            ['Trạng thái',c=>c.enabled?'Có hiệu lực':'Đã tắt'],['Thao tác',c=>c.enabled?el('div','row',btn('Đổi khóa',async()=>{if(await askBusinessConfirmation('Đổi khóa và thu hồi khóa cũ?'))reveal((await api('/integrations/clients/'+c.id+'/rotate','POST')).token);}),
+                btn('Thu hồi',async()=>{if(await askBusinessConfirmation('Thu hồi credential của ứng dụng này?')){await api('/integrations/clients/'+c.id+'/revoke','POST');await navigate('integrations');}})):null]],s.clients)));
 }
 let inboxSearch='',inboxProvider='',inboxState='',inboxPage=1;
 async function inboxScreen(token) {

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import type { Lead } from '../contract.ts'
 import { call, encoded, utc } from './api.ts'
 import { choice, field, Form, note, Read, timing, useWork, type Values } from './Ui.tsx'
@@ -93,9 +94,9 @@ export function Intake({
                 <button
                   type="button"
                   key={c.id}
-                  onClick={() => {
+                  onClick={async () => {
                     if (direct) {
-                      if (!confirm('Bỏ bản nháp và xem hồ sơ này?')) return
+                      if (!await confirmDialog('Bỏ bản nháp và xem hồ sơ này?')) return
                       host.guard('clean')
                       host.go('contacts/' + c.id)
                       return
@@ -138,13 +139,13 @@ export function Intake({
         if (result.count) return matches(result.visible, 'số điện thoại')
         if (action === 'phone') return 'Chưa tìm thấy hồ sơ cùng số trong phạm vi của bạn.'
       }
-      if (v.confirmSeparateContact && !confirm('Tạo người khác có cùng số điện thoại?')) return
+      if (v.confirmSeparateContact && !await confirmDialog('Tạo người khác có cùng số điện thoại?', s)) return
     }
     if (
       editing &&
       person?.consentAt &&
       !v.consent &&
-      !confirm('Thu hồi đồng ý chia sẻ sẽ làm đối tác mất quyền xem. Tiếp tục?')
+      !await confirmDialog('Thu hồi đồng ý chia sẻ sẽ làm đối tác mất quyền xem. Tiếp tục?', s)
     )
       return
     const base = existing
@@ -274,10 +275,10 @@ export function EditLead({ lead: x, status = x.status }: { lead: Lead; status?: 
         if (
           v.status === 'Lost' &&
           x.status !== 'Lost' &&
-          !confirm(
+          !await confirmDialog(
             'Chuyển ' +
               x.contact.name +
-              ' sang Không tiếp tục? Hệ thống bỏ giờ hẹn lại và không thể ghi danh ở trạng thái này.',
+              ' sang Không tiếp tục? Hệ thống bỏ giờ hẹn lại và không thể ghi danh ở trạng thái này.', s,
           )
         )
           return

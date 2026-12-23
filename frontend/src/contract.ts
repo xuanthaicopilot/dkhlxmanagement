@@ -15,10 +15,13 @@ interface Activity {
   done: boolean
   dueAt: string | null
 }
+export type ArchiveBlock = { code: string; message: string }
+
 export interface Lead extends Omit<LeadSummary, 'name' | 'phone'> {
   contact: { id: number; name: string; phone: string; email: string; area: string; consentAt: string | null }
   campaign?: string
   canArchive?: boolean
+  archiveBlock?: ArchiveBlock | null
   notes: string
   ownerId: string | null
   ownerName: string | null

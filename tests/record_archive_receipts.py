@@ -24,7 +24,7 @@ def run():
     a.login('advisor_a'); b.login('advisor_b'); finance.login('finance_qa')
     def lead(user, serial, **extra):
         return user.post('/leads', dict(name='QA lead '+str(serial), phone='09004000'+str(serial).zfill(2),
-            service='A1', source='QA', **extra))
+            service='B tự động', source='QA', **extra))
     def record_path(scope, rid):
         return '/record-archive/'+scope+'/'+str(rid)
     def move(user, scope, rid, ver, **kw):
@@ -67,7 +67,7 @@ def run():
     api.check('Transfer does not assign creator permissions or recover creator visibility')
 
     absent = lead(admin,3,ownerId=aid)
-    template = next(x['id'] for x in admin.get('/templates') if x['service']=='A1' and x['active'])
+    template = next(x['id'] for x in admin.get('/templates') if x['service']=='B tự động' and x['active'])
     draft = a.post('/enrollments',dict(contactId=absent['contactId'],templateId=template,tuitionAgreed=0,referralAgreed=0))['id']
     ver = a.get(f'/enrollments/{draft}')['version']
     move(a,'Enrollment',draft,ver)
@@ -129,7 +129,6 @@ def run():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ['DKHLX_TEST_BROWSER'],args=['--no-sandbox'])
         p = browser.new_page(viewport=dict(width=390,height=900), locale='vi-VN')
-        p.on('dialog',lambda d:d.accept())
         p.goto(api.BASE+'/Login?ui=react#/students/'+str(eid))
         p.locator('#username').fill('advisor_a')
         p.locator('#password').fill(api.PASS)
@@ -139,6 +138,7 @@ def run():
         p.get_by_label('Phương thức').select_option('Bank')
         p.get_by_label('Mã chứng từ').fill('QA-UI-REV')
         p.get_by_role('button',name='Lưu',exact=True).click()
+        p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(p.get_by_text('Đã tải lại hồ sơ.',exact=True)).to_be_visible()
         assert sum(p['amount'] for p in finance.get(f'/finance/{eid}')['payments'])==350000
         p.goto(api.BASE+'/#/leads/'+str(made['id']))

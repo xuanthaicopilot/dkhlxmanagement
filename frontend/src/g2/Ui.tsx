@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import {
   createContext,
   isValidElement,
@@ -43,12 +44,12 @@ export function Workspace({
     state.current = next
     host.guard(next)
   }
-  function dismiss() {
-    if (
-      state.current === 'writing' ||
-      (state.current === 'dirty' && !confirm('Bỏ dữ liệu chưa lưu và đóng biểu mẫu?'))
-    )
-      return
+  async function dismiss() {
+    if (state.current === 'writing') return
+    if (state.current === 'dirty' && !await confirmDialog('Bỏ dữ liệu chưa lưu và đóng biểu mẫu?')) return
+    finishDismiss()
+  }
+  function finishDismiss() {
     guard('clean')
     modal.current?.close()
     set(null)
@@ -74,8 +75,7 @@ export function Workspace({
         },
         close: dismiss,
         saved(message = 'Đã lưu.') {
-          guard('clean')
-          dismiss()
+          finishDismiss()
           setSuccess(message)
           setRefresh((n) => n + 1)
           onReload?.()
@@ -234,7 +234,7 @@ export function Form({
   )
   const [busy, mark] = useState(false)
   const [locked, lock] = useState(false)
-  const [message, alert] = useState('')
+  const [message, setMessage] = useState('')
   const [info, display] = useState<ReactNode>()
   const task = useRef<AbortController | null>(null)
   const dirty = useRef(false)
@@ -254,7 +254,7 @@ export function Form({
     dirty.current = !readOnly
     if (!readOnly) host.guard('dirty')
     display(null)
-    if (!locked) alert('')
+    if (!locked) setMessage('')
   }
   const visible = fields.filter((f) => !f.show || f.show(v))
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -264,17 +264,18 @@ export function Form({
     if (action === 'save') {
       const missing = visible.find((f) => f.required && !v[f.name]?.trim())
       if (missing) {
-        alert('Vui lòng nhập ' + missing.title.toLowerCase() + '.')
+        setMessage('Vui lòng nhập ' + missing.title.toLowerCase() + '.')
         return
       }
-      if (confirmText && !confirm(confirmText)) return
     }
     const ctrl = (task.current = new AbortController())
-    mark(true)
-    host.guard('writing')
-    alert('')
-    display(null)
     try {
+      if (action === 'save' && confirmText && !await confirmDialog(confirmText, ctrl.signal)) return
+      if (ctrl.signal.aborted) return
+      mark(true)
+      host.guard('writing')
+      setMessage('')
+      display(null)
       const result = await submit(
         Object.fromEntries(visible.map((f) => [f.name, v[f.name]?.trim() ?? ''])),
         ctrl.signal,
@@ -291,7 +292,7 @@ export function Form({
         !readOnly
       )
         lock(true)
-      alert(
+      setMessage(
         unknown
           ? 'Chưa xác nhận kết quả. Hãy kiểm tra lại hồ sơ trước khi thao tác tiếp.'
           : err instanceof Error

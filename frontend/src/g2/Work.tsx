@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { Host } from '../contract.ts'
+import type { ArchiveBlock, Host } from '../contract.ts'
 import { Form, Read, Rows, Workspace, useWork, field, choice, note, timing } from './Ui.tsx'
 import { call, utc } from './api.ts'
 import { Notices } from './Care.tsx'
@@ -57,6 +57,7 @@ type Item = {
   actualAt: string | null
   completedAt: string | null
   canArchive?: boolean
+  archiveBlock?: ArchiveBlock | null
   canOpenLead: boolean
   canOpenEnrollment: boolean
   leadId?: number
@@ -409,6 +410,11 @@ function Card({ x }: { x: Item }) {
       </dl>
       {x.notes && <p>{x.notes}</p>}
       {x.reason && <p>{x.reason}</p>}
+      {host.role === 'Admin' && x.archiveBlock && (
+        <p className="dk-hint"><strong>Không thể xóa:</strong> {x.archiveBlock.message}{' '}
+          {x.done ? 'Mở Lịch sử để đối chiếu.' : appt
+            ? 'Dùng Chốt kết quả nếu buổi hẹn không tiếp tục.' : 'Dùng Hủy việc nếu không còn cần xử lý.'}</p>
+      )}
       <div className="g2-row">
         {x.canOpenLead && <button onClick={() => host.go('leads/' + x.leadId)}>Lead #{x.leadId}</button>}
         {x.canOpenEnrollment && (

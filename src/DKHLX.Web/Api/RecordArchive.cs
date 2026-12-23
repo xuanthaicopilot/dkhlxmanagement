@@ -63,6 +63,62 @@ public static partial class Management
 
     private sealed record ArchivedRecord(string Scope, int Id, string Name, Guid Version, DateTime ArchivedAt);
 
+    private sealed record ArchiveBlock(string Code, string Message);
+    private sealed record ArchiveDecision(bool CanArchive, ArchiveBlock? Block);
+
+    private static ArchiveDecision ArchivePolicy(bool permitted, bool admin, ArchiveBlock? block) =>
+        new(permitted && block == null, admin ? block : null);
+
+    private static async Task<ArchiveBlock?> LeadArchiveBlock(AppDb db, Lead row)
+    {
+        if (row.Status == "Converted" || await db.Enrollments.IgnoreQueryFilters().AnyAsync(x => x.LeadId == row.Id))
+            return new("LeadEnrolled", "Lead đã ghi danh hoặc có hồ sơ ghi danh liên kết. Hồ sơ cần được giữ lại.");
+        if (row.ExternalId != null || await db.LiveInteractions.AnyAsync(x => x.LeadId == row.Id)
+            || await db.Conversations.AnyAsync(x => x.LeadId == row.Id))
+            return new("LeadSynced", "Lead có lịch sử đồng bộ hoặc hội thoại. Hồ sơ cần được giữ lại.");
+        return null;
+    }
+
+    private static async Task<ArchiveBlock?> EnrollmentArchiveBlock(AppDb db, Enrollment row)
+    {
+        var id = row.Id;
+        if (row.LeadId != null) return new("EnrollmentFromLead", "Ghi danh được chuyển từ Lead. Hệ thống giữ liên kết và lịch sử ghi danh.");
+        if (row.CourseId != null) return new("EnrollmentAssignedCourse", "Ghi danh đã được xếp lớp.");
+        if (row.HandoverStatus != "NotSent") return new("EnrollmentHandover", "Ghi danh đã có trạng thái bàn giao đối tác.");
+        if (row.Status != "Pending") return new("EnrollmentNotDraft", "Ghi danh không còn ở trạng thái Chờ xử lý.");
+        if (await db.Payments.AnyAsync(x => x.EnrollmentId == id))
+            return new("EnrollmentLedger", "Ghi danh đã có giao dịch tài chính. Sổ giao dịch không cho xóa hoặc sửa bút toán đã ghi.");
+        if (await db.ExamAttempts.AnyAsync(x => x.EnrollmentId == id))
+            return new("EnrollmentExam", "Ghi danh đã có lượt sát hạch.");
+        if (await db.Licenses.AnyAsync(x => x.EnrollmentId == id))
+            return new("EnrollmentLicense", "Ghi danh đã có hồ sơ bàn giao giấy phép.");
+        if (await V3.SchemaAvailable(db))
+        {
+            if (await db.V3CourseWaitlist.AnyAsync(x => x.EnrollmentId == id))
+                return new("EnrollmentWaitlist", "Ghi danh đã có lịch sử danh sách chờ lớp.");
+            if (await db.V3Progress.AnyAsync(x => x.EnrollmentId == id))
+                return new("EnrollmentProgress", "Ghi danh đã có lịch sử tiến độ đào tạo.");
+            if (await db.V3LicenseEvents.AnyAsync(x => x.EnrollmentId == id))
+                return new("EnrollmentLicenseEvents", "Ghi danh đã có lịch sử xử lý giấy phép.");
+            if (await db.V3Handovers.AnyAsync(x => x.EnrollmentId == id))
+                return new("EnrollmentHandoverEvents", "Ghi danh đã có lịch sử bàn giao đối tác.");
+        }
+        return null;
+    }
+
+    private static ArchiveBlock? ActivityArchiveBlock(string? sourceKey, bool done, bool replaced)
+    {
+        if (sourceKey != null) return new("WorkGenerated", "Công việc do hệ thống tạo để theo dõi nghiệp vụ; không thể đưa vào thùng rác.");
+        if (done) return new("WorkClosed", "Công việc đã kết thúc. Kết quả và lịch sử cần được giữ lại.");
+        if (replaced) return new("WorkReplaced", "Công việc đã có bản thay thế. Hệ thống giữ liên kết giữa hai bản.");
+        return null;
+    }
+
+    private static void RequireArchivable(ArchiveBlock? block)
+    {
+        if (block != null) Need(false, block.Message);
+    }
+
     private static async Task<IResult> ChangeArchive(string scope, int id, ArchiveInput input, AppDb db, ClaimsPrincipal u, bool restore)
     {
         var admin = IsAdmin(u);
@@ -82,14 +138,7 @@ public static partial class Management
             var row = await query.SingleOrDefaultAsync(x => x.Id == id);
             if (row == null || !admin && !await CreatedByAdvisor(db,scope,id,u)) return Results.NotFound();
             Version(row.Version,input.Version);
-            if (!restore)
-            {
-                Need(row.Status != "Converted" && !await db.Enrollments.IgnoreQueryFilters().AnyAsync(x => x.LeadId == id),
-                    "Lead đã ghi danh, không thể đưa vào thùng rác.");
-                Need(row.ExternalId == null && !await db.LiveInteractions.AnyAsync(x => x.LeadId == id)
-                    && !await db.Conversations.AnyAsync(x => x.LeadId == id),
-                    "Lead có lịch sử đồng bộ hoặc hội thoại. Giữ hồ sơ và dùng trạng thái Không tiếp tục.");
-            }
+            if (!restore) RequireArchivable(await LeadArchiveBlock(db, row));
             row.Version = Guid.NewGuid();
         }
         else if (scope == "Enrollment")
@@ -98,19 +147,7 @@ public static partial class Management
             var row = await query.SingleOrDefaultAsync(x => x.Id == id);
             if (row == null || !admin && !await CreatedByAdvisor(db,scope,id,u)) return Results.NotFound();
             Version(row.Version,input.Version);
-            if (!restore)
-            {
-                Need(row.LeadId == null && row.CourseId == null && row.HandoverStatus == "NotSent"
-                    && row.Status == "Pending" && !await db.Payments.AnyAsync(x => x.EnrollmentId == id)
-                    && !await db.ExamAttempts.AnyAsync(x => x.EnrollmentId == id)
-                    && !await db.Licenses.AnyAsync(x => x.EnrollmentId == id)
-                    && (!await V3.SchemaAvailable(db)
-                        || !await db.V3CourseWaitlist.AnyAsync(x => x.EnrollmentId == id)
-                        && !await db.V3Progress.AnyAsync(x => x.EnrollmentId == id)
-                        && !await db.V3LicenseEvents.AnyAsync(x => x.EnrollmentId == id)
-                        && !await db.V3Handovers.AnyAsync(x => x.EnrollmentId == id)),
-                    "Chỉ đưa ghi danh nháp trực tiếp, chưa có lớp, bàn giao hoặc giao dịch vào thùng rác. Dùng quy trình hủy/đối soát cho hồ sơ đã phát sinh nghiệp vụ.");
-            }
+            if (!restore) RequireArchivable(await EnrollmentArchiveBlock(db, row));
             row.Version = Guid.NewGuid();
         }
         else
@@ -127,9 +164,8 @@ public static partial class Management
                 Need(row.EnrollmentId == null || await db.Enrollments.AnyAsync(x => x.Id == row.EnrollmentId),
                     "Khôi phục ghi danh liên quan trước.");
             }
-            else Need(row.SourceKey == null && !row.Done
-                    && !await db.Activities.IgnoreQueryFilters().AnyAsync(x => x.PreviousActivityId == id),
-                    "Chỉ đưa công việc nhập tay chưa kết thúc và không có việc thay thế vào thùng rác.");
+            else RequireArchivable(ActivityArchiveBlock(row.SourceKey, row.Done, row.SourceKey == null && !row.Done &&
+                await db.Activities.IgnoreQueryFilters().AnyAsync(x => x.PreviousActivityId == id)));
             row.Version = Guid.NewGuid();
         }
         db.AuditLogs.Add(new AuditLog { Entity = scope, RecordId = recordId, ActorId = actor,

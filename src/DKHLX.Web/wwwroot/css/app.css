@@ -133,3 +133,8 @@ th[aria-sort=descending] .sort-header::after{content:' ↓'}
 .form-grid [aria-invalid=true]{outline:2px solid var(--danger,#b42318);outline-offset:1px}
 .kanban-title{display:flex;align-items:center;gap:.5rem}
 .kanban-count{display:inline-block;flex-shrink:0;padding:.1em .55em;border-radius:999px;background:var(--surface,#fff);color:var(--muted,#475569);font-variant-numeric:tabular-nums}
+
+#business-confirmation{max-width:min(460px,calc(100vw - 24px))}
+.business-confirmation-body{padding:16px 20px;overflow-wrap:anywhere}
+.business-confirmation-body p{margin:0;white-space:pre-line}
+#business-confirmation .form-actions{flex-wrap:wrap}

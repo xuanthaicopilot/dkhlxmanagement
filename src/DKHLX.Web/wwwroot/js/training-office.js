@@ -86,7 +86,7 @@ function installmentsForm(x,details) {
     const form=formDialog('Đặt kế hoạch đóng học phí',[],async()=>{
         const lines=read();
         if(lines.length&&scheduled()!==total)throw new Error('Tổng các đợt chưa khớp khoản phải thu.');
-        if(!lines.length&&initial.length&&!confirm('Bỏ kế hoạch chia đợt? Khoản thu và hoàn đã ghi vẫn được giữ.'))return false;
+        if(!lines.length&&initial.length&&!await askBusinessConfirmation('Bỏ kế hoạch chia đợt? Khoản thu và hoàn đã ghi vẫn được giữ.'))return false;
         await api('/finance/'+x.id+'/installments','PUT',{lines,version:x.version});await financeDetail(x.id);
     },'Nhập đủ lịch từ đợt đầu, kể cả phần đã đóng. Ngày tăng dần, tối đa 24 đợt. Thu ròng phân bổ từ đợt đầu tiên.');
     form.querySelector('.form-grid').append(rows,add,amount);
@@ -159,7 +159,7 @@ async function openNotices(scope,id) {
             }),table([['Thời gian',r=>date(r.createdAt)],['Kênh',r=>r.channel],['Nội dung',r=>r.content],
                 ['Trạng thái',r=>noticeNames[r.state]??r.state],['Kết quả',r=>r.result],
                 ['Thao tác',r=>admin()&&data.enabled&&r.state==='Draft'?btn('Gửi',async()=>{
-                    if(!confirm('Gửi nội dung đã soạn qua '+r.channel+'?'))return;
+                    if(!await askBusinessConfirmation('Gửi nội dung đã soạn qua '+r.channel+'?'))return;
                     await api('/notices/'+r.id+'/send','POST');await display();
                 }):null]],data.rows)));
         if(!modal.open)modal.showModal();
@@ -222,7 +222,7 @@ async function officeAutomationScreen(token) {
             select('trigger','Điều kiện',data.triggers.map(t=>[t,triggerNames[t]]),data.triggers[0]),
             f('preview','Chỉ chạy thử, không lưu','checkbox',true)
         ],async vals=>{
-            if(!vals.preview&&!confirm('Tạo việc cho các hồ sơ thỏa điều kiện?'))return false;
+            if(!vals.preview&&!await askBusinessConfirmation('Tạo việc cho các hồ sơ thỏa điều kiện?'))return false;
             const result=await api('/office-automation/run','POST',vals);await navigate('office-automation');
             notice(vals.preview?'Khớp '+result.count+' hồ sơ hoặc lượt thi.':'Đã tạo '+result.created+' việc.');
         },'',{submitLabel:'Chạy',quiet:true})),

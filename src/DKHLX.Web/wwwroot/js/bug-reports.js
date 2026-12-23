@@ -119,7 +119,7 @@ function bugBlock(title,value) {
 }
 
 async function bugReportDetail(id) {
-    if (typeof leadPilot !== "undefined" && leadPilot && !leadPilot.leave()) return;
+    if (typeof leadPilot !== "undefined" && leadPilot && !await leadPilot.leave()) return;
     const load=++loadId;
     if (typeof leadPilot !== 'undefined' && leadPilot?.enabled('bug-reports'))
         return leadPilot.render(load,'bug-reports',id);

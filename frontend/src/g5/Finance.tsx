@@ -468,7 +468,8 @@ export function FinanceDetail({ id, notify }: { id: string; notify: Finish }) {
         />
       </Panel>
       <Panel title="Sổ giao dịch">
-        <p>Đối chiếu mã chứng từ trước khi ghi thu hoặc hoàn. Không sửa, xóa giao dịch đã ghi.</p>
+        <p>Không sửa hoặc xóa giao dịch đã ghi. Nếu có sai lệch, đối chiếu mã chứng từ và dùng luồng
+          thu/hoàn hiện có khi có căn cứ và đúng quyền.</p>
         <Table
           title="Sổ giao dịch"
           rows={x.payments}

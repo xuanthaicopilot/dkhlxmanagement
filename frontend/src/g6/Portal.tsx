@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useEffect, useState } from 'react'
 import type { Host } from '../contract.ts'
 import { Grid, Options, useAction, useRead, type Props } from './common.tsx'
@@ -162,10 +163,10 @@ function RecordView({ host, id }: Props) {
       </section>
     )
   const open = partner && ['Pending', 'Active'].includes(x.status)
-  function decide(status: 'Accepted' | 'Rejected') {
+  async function decide(status: 'Accepted' | 'Rejected') {
     if (
       !x?.version ||
-      !window.confirm((status === 'Accepted' ? 'Tiếp nhận' : 'Từ chối') + ' hồ sơ #' + id + '?')
+      !await confirmDialog((status === 'Accepted' ? 'Tiếp nhận' : 'Từ chối') + ' hồ sơ #' + id + '?')
     )
       return
     void action.run(path + '/handover', 'PUT', { status, version: x.version }, () => {
@@ -274,8 +275,8 @@ function RecordView({ host, id }: Props) {
                     <button
                       type="button"
                       disabled={action.busy}
-                      onClick={() => {
-                        if (action.discard()) edit(undefined)
+                      onClick={async () => {
+                        if (await action.discard()) edit(undefined)
                       }}
                     >
                       Hủy

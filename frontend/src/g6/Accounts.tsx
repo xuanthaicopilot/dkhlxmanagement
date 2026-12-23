@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useState, type FormEvent } from 'react'
 import { Grid, Options, useRead, useAction, type Props } from './common.tsx'
 
@@ -39,21 +40,21 @@ export function Accounts({ host }: Props) {
     setRole('')
     action.tell(message)
   }
-  function toggle(user: User) {
+  async function toggle(user: User) {
     if (self(user)) return
     const op = user.disabled ? 'Kích hoạt lại' : 'Vô hiệu hóa'
-    if (!confirm(op + ' ' + user.userName + '? Hồ sơ và lịch sử vẫn được giữ.')) return
+    if (!await confirmDialog(op + ' ' + user.userName + '? Hồ sơ và lịch sử vẫn được giữ.')) return
     void action.run(userPath(user) + (user.disabled ? '/enable' : '/disable'), 'POST', undefined, () =>
       done('Đã cập nhật trạng thái.'),
     )
   }
-  function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!editor || (row && self(row))) return
     const form = new FormData(e.currentTarget)
     const password = form.get('password')
     if (editor.kind === 'reset' && row) {
-      if (confirm('Đặt mật khẩu mới cho ' + row.userName + '?'))
+      if (await confirmDialog('Đặt mật khẩu mới cho ' + row.userName + '?'))
         void action.run(userPath(row) + '/reset-password', 'POST', { password }, () =>
           done('Đã đặt mật khẩu mới.'),
         )
@@ -67,7 +68,7 @@ export function Accounts({ host }: Props) {
       if (
         !row.version ||
         (changesAccess &&
-          !confirm(
+          !await confirmDialog(
             'Đổi quyền truy cập của ' +
               row.userName +
               '? Phiên đăng nhập cũ sẽ kết thúc. Hồ sơ đang phụ trách không tự chuyển người.',
@@ -90,8 +91,8 @@ export function Accounts({ host }: Props) {
       (!filter || r.disabled === (filter === 'disabled')) &&
       (r.userName + ' ' + r.displayName).toLocaleLowerCase('vi').includes(q.trim().toLocaleLowerCase('vi')),
   )
-  const close = () => {
-    if (action.discard()) {
+  const close = async () => {
+    if (await action.discard()) {
       show(undefined)
       setRole('')
     }
@@ -103,7 +104,11 @@ export function Accounts({ host }: Props) {
           onSubmit={save}
           onChange={() => action.dirty()}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') close()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              void close()
+            }
           }}
         >
           <h3>
@@ -321,7 +326,7 @@ export function Integrations({ host }: Props) {
     setToken(secret)
     status.refresh()
   }
-  function create(e: FormEvent<HTMLFormElement>) {
+  async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
     const selected = data.getAll('scope')
@@ -329,7 +334,7 @@ export function Integrations({ host }: Props) {
       action.show('Chọn ít nhất một quyền.')
       return
     }
-    if (!confirm('Tạo khóa mới cho ứng dụng này với các quyền đã chọn?')) return
+    if (!await confirmDialog('Tạo khóa mới cho ứng dụng này với các quyền đã chọn?')) return
     void action.run(
       path,
       'POST',
@@ -342,9 +347,9 @@ export function Integrations({ host }: Props) {
       reveal,
     )
   }
-  function change(client: Client, kind: 'rotate' | 'revoke') {
+  async function change(client: Client, kind: 'rotate' | 'revoke') {
     const rotate = kind === 'rotate'
-    if (!confirm((rotate ? 'Đổi và thu hồi khóa cũ của ' : 'Thu hồi khóa của ') + client.name + '?')) return
+    if (!await confirmDialog((rotate ? 'Đổi và thu hồi khóa cũ của ' : 'Thu hồi khóa của ') + client.name + '?')) return
     void action.run<{ token: string }>(
       path + '/' + encodeURIComponent(client.id) + '/' + kind,
       'POST',
@@ -432,8 +437,8 @@ export function Integrations({ host }: Props) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (action.discard()) edit(false)
+                  onClick={async () => {
+                    if (await action.discard()) edit(false)
                   }}
                 >
                   Hủy

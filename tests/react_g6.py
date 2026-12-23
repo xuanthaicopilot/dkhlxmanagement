@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 from windows_acceptance import server, api
 from react_leads import sign_in
@@ -27,6 +28,8 @@ def seed():
     template=next(x for x in a.get("/templates") if x["service"]=="A1" and x["active"])
     en=a.post("/enrollments",dict(leadId=l["id"],courseId=course,templateId=template["id"],
                 partnerId=partner,tuitionAgreed=900000,referralAgreed=142123))["id"]
+    a.post("/finance/payments", dict(enrollmentId=en, kind="TuitionReceipt", recipient="DKHLX",
+        method="Cash", amount=900000, paidAt=now.isoformat(), operationId=str(uuid4())))
     record=api.confirm_documents(a,en)
     a.put(f"/enrollments/{en}",dict(courseId=course,partnerId=partner,status="Active",
           handoverStatus="Sent",handoverEvidence="QA G6",version=record["version"]))
@@ -99,8 +102,8 @@ def run():
         expect(part).to_contain_text("QA Cổng G6")
         expect(part).not_to_contain_text("Học phí")
         expect(part).not_to_contain_text("900.000")
-        partner.once("dialog",lambda d:d.accept())
         btn(part,"Tiếp nhận").click()
+        partner.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         btn(part,"Cập nhật").first.click()
         part.locator('[name="status"]').select_option("InProgress")
         btn(part,"Lưu").click()
@@ -117,17 +120,19 @@ def run():
         expect(guide).not_to_contain_text("Cấp quyền ứng dụng")
         api.check("Role-filtered guidance and Vietnamese search")
         admin=new('admin','users',1280)
-        admin.on("dialog",lambda d:d.accept())
         users=ready(admin,"users")
         account=users.get_by_role("row").filter(has_text="g6_advisor")
         expect(account).to_have_count(1)
         btn(account,"Chỉnh sửa").click()
         users.locator('[name="role"]').select_option("Coordinator")
         btn(users,"Lưu").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(account).to_contain_text("Điều phối")
         btn(account,"Vô hiệu hóa").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(btn(account,"Kích hoạt lại")).to_be_visible()
         btn(account,"Kích hoạt lại").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(btn(account,"Vô hiệu hóa")).to_be_visible()
         assert next(x for x in a.get("/admin/users") if x["userName"]=="g6_advisor")["role"]=="Coordinator"
         api.check("Admin role change, disable, re-enable without rebinding the account")
@@ -157,6 +162,7 @@ def run():
         expect(users.get_by_role("alert")).to_contain_text("đã thay đổi")
         expect(users.locator('input[name="displayName"]')).to_have_value("QA Nội dung nháp")
         btn(users,"Hủy").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         api.check("Grid local sort, reorder, visibility, Vietnamese filtering, double-click and stale 409 keep draft")
         btn(users,"+ Tạo tài khoản").click()
         users.locator('input[name="username"]').fill("qa_new")
@@ -216,6 +222,7 @@ def run():
         upload(data)
         btn(imported,"Xem trước (không ghi)").click()
         btn(imported,"Xác nhận nhập").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(imported).to_contain_text("Đã nhập 1 Lead.")
         assert a.get("/leads")["total"]==2
         api.check("UTF-8 CSV preview never writes, replacement clears approval, duplicate blocked, confirmed import")
@@ -255,6 +262,7 @@ def run():
         admin.route("**/api/admin/users/*/disable",lose)
         users=go(admin,"users")
         btn(account,"Vô hiệu hóa").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(users.get_by_role("alert")).to_contain_text("Đối chiếu")
         expect(btn(account,"Vô hiệu hóa")).to_be_disabled()
         assert blocked==["POST"]
@@ -280,6 +288,7 @@ def run():
         assert not issues
         integrations.get_by_label("Đọc trạng thái").check()
         btn(integrations,"Tạo khóa").click()
+        admin.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
         expect(integrations).to_contain_text(token_marker)
         assert issues==["POST"]
         btn(integrations,"Đóng").click()

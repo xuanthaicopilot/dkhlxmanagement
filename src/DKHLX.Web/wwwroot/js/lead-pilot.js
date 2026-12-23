@@ -22,15 +22,28 @@ function createLeadPilot() {
     const beforeUnload = event => {
         if (active && active.state !== 'clean') { event.preventDefault(); event.returnValue = true; }
     };
-    function leave(pop = false) {
-        if (!active) return true;
-        if (active.state === 'writing' ||
-            (active.state === 'dirty' && !confirm('Thay đổi chưa được lưu. Bỏ bản nháp và rời màn hình?'))) {
-            if (pop) history.pushState(null, '', active.url);
-            if (active.state === 'writing') notice('Đang lưu. Vui lòng chờ xác nhận.', true);
-            return false;
-        }
+    let checkingLeave = false;
+    async function leave() {
         const previous = active;
+        if (!previous) return true;
+        const blocked = () => {
+            if (active === previous && location.href !== previous.url)
+                history.pushState(null, '', previous.url);
+            if (previous.state === 'writing') notice('Đang lưu. Vui lòng chờ xác nhận.', true);
+            return false;
+        };
+        if (previous.state === 'writing') return blocked();
+        if (checkingLeave) return false;
+        if (previous.state === 'dirty') {
+            checkingLeave = true;
+            try {
+                if (!await askBusinessConfirmation('Thay đổi chưa được lưu. Bỏ bản nháp và rời màn hình?',
+                    {title:'Rời màn hình đang chỉnh sửa?',accept:'Bỏ bản nháp',cancel:'Tiếp tục chỉnh sửa'}))
+                    return blocked();
+            } finally { checkingLeave = false; }
+        }
+        if (active !== previous) return false;
+        if (previous.state === 'writing') return blocked();
         active = null;
         window.removeEventListener('beforeunload', beforeUnload);
         previous.unmount?.();
@@ -73,18 +86,18 @@ function createLeadPilot() {
         window.addEventListener('beforeunload', beforeUnload);
         const current = () => active === view && token === loadId;
         const legacy = async (failed = false) => {
-            if (!current() || !leave()) return;
+            if (!current() || !await leave()) return;
             const url = new URL(location.href);
             url.searchParams.set('ui', 'razor');
             history.replaceState(null,'',url);
             await openRoute(key);
             if (failed) notice('Không tải được giao diện mới. Đã trở về giao diện cũ.', true);
         };
-        const go = path => {
+        const go = async path => {
             if (!current()) return;
             const [,next,nextId] = path.match(/^([a-z-]+)(?:\/(\d+))?$/) ?? [];
             if (!visible().includes(next) || (nextId && !Number.isSafeInteger(Number(nextId)))) return;
-            if (!leave()) return;
+            if (!await leave()) return;
             if (isQR) history.replaceState(null, '', '#/' + path);
             else pushRoute(next, nextId);
             void openRoute(key);
@@ -106,8 +119,8 @@ function createLeadPilot() {
                     leadQuery = query.q; leadPage = query.page; leadState = query.status;
                     leadFilters = { ...query.filters };
                 },
-                open: record => go('leads/' + record),
-                list: () => go('leads'),
+                open: record => void go('leads/' + record),
+                list: () => void go('leads'),
                 legacy: () => void legacy(),
                 guard: value => { if (current()) view.state = value; },
                 expired() {

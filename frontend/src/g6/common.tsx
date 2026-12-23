@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Host } from '../contract.ts'
 import { RequestError } from '../contract.ts'
@@ -122,8 +123,8 @@ export function useAction(host: Host) {
     if (!uncertain.current) show('')
     tell('')
   }
-  function discard() {
-    if (running.current || (changed.current && !window.confirm('Bỏ các thay đổi chưa lưu?'))) return false
+  async function discard() {
+    if (running.current || (changed.current && !await confirmDialog('Bỏ các thay đổi chưa lưu?'))) return false
     dirty(false)
     clear()
     return true

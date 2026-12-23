@@ -2,6 +2,7 @@ import { Component, type ComponentType, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Host } from './contract.ts'
 import './shell.css'
+import { cancelConfirmation } from './confirmation.ts'
 
 interface View {
   route: string
@@ -26,7 +27,10 @@ export async function prepare(group: string) {
     node.tabIndex = -1
     node.focus({ preventScroll: true })
     window.scrollTo(0, 0)
-    return () => root.unmount()
+    return () => {
+      cancelConfirmation()
+      root.unmount()
+    }
   }
 }
 

@@ -26,7 +26,17 @@
     <footer class="footer">DKHLX Management @appVersion · Hệ thống nội bộ · Giờ Việt Nam (UTC+7)</footer>
   </main>
 </div>
-<dialog id="modal"><div class="dialog-head"><h2 id="modal-title"></h2><div class="row">@if (BugReports.Available) { <button id="bug-report-modal-open" type="button" class="ghost">Báo lỗi</button> }<button id="modal-close" type="button" class="ghost" aria-label="Đóng">✕</button></div></div><div id="modal-body"></div></dialog>
+<dialog id="business-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="business-confirmation-title" aria-describedby="business-confirmation-message">
+    <div class="dialog-head"><h2 id="business-confirmation-title">Xác nhận thao tác</h2></div>
+    <div class="business-confirmation-body">
+        <p id="business-confirmation-message"></p>
+        <div class="form-actions">
+            <button type="button" id="business-confirmation-cancel" autofocus>Hủy</button>
+            <button type="button" id="business-confirmation-accept" class="primary">Xác nhận</button>
+        </div>
+    </div>
+</dialog>
+<dialog id="modal" aria-labelledby="modal-title"><div class="dialog-head"><h2 id="modal-title"></h2><div class="row">@if (BugReports.Available) { <button id="bug-report-modal-open" type="button" class="ghost">Báo lỗi</button> }<button id="modal-close" type="button" class="ghost" aria-label="Đóng">✕</button></div></div><div id="modal-body"></div></dialog>
 @if (BugReports.Available)
 {
     <dialog id="bug-report-dialog" aria-labelledby="bug-report-title">

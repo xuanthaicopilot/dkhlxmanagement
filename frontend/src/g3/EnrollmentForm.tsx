@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useState } from 'react'
 import type { Host } from '../contract.ts'
 import { Editor, State, check, dateTime, field, memo, num, required, select } from './core.tsx'
@@ -150,8 +151,8 @@ export function EnrollmentForm({ host, leadId, contactId, onCancel }: Props) {
                 <button
                   type="button"
                   key={c.id}
-                  onClick={() => {
-                    if (confirm('Dùng hồ sơ có sẵn thay vì lưu thông tin vừa nhập?')) {
+                  onClick={async () => {
+                    if (await confirmDialog('Dùng hồ sơ có sẵn thay vì lưu thông tin vừa nhập?')) {
                       setMatches(undefined)
                       choose(c.id)
                     }
@@ -420,8 +421,8 @@ function Enrollment({
             {onBack && (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm('Quay lại và bỏ thông tin dịch vụ đã nhập?')) onBack()
+                onClick={async () => {
+                  if (await confirmDialog('Quay lại và bỏ thông tin dịch vụ đã nhập?')) onBack()
                 }}
               >
                 Quay lại

@@ -301,6 +301,20 @@ export function RecordActions({ lead: x, blocked }: { lead: Lead; blocked: boole
           </button>
         )}
       </div>
+      {host.role === 'Admin' && x.archiveBlock && (
+        <div className="dk-hint">
+          <p><strong>Không thể xóa:</strong> {x.archiveBlock.message}</p>
+          {x.archiveBlock.code === 'LeadEnrolled' ? (
+            <p>Nếu cần dừng dịch vụ, mở hồ sơ ghi danh liên quan và xử lý ở đó.</p>
+          ) : x.status === 'Lost' ? (
+            <p>Lead đã ở trạng thái Không tiếp tục.</p>
+          ) : x.status !== 'Converted' && (
+            <button disabled={blocked} onClick={() => open(<EditLead lead={x} status="Lost" />)}>
+              Mở trạng thái Không tiếp tục
+            </button>
+          )}
+        </div>
+      )}
       {blocked && (
         <p className="dk-hint">Lưu hoặc hủy ghi chú, đối chiếu thay đổi trước khi thao tác khác.</p>
       )}

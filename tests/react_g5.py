@@ -62,7 +62,7 @@ def seed(service="A1", *, include_exam=True):
 
 
 def run():
-    admin, enrollment, partner = seed()
+    admin, enrollment, partner = seed("B tự động")
     path = "/finance/" + str(enrollment)
     def ledger():
         return admin.get(path)
@@ -104,8 +104,8 @@ def run():
                 btn("Kiểm tra thỏa thuận", d).click()
                 btn("Lưu thỏa thuận", d).click()
             else:
-                p.once("dialog", lambda diag:diag.accept())
                 btn("Xác nhận", d).click()
+                btn("Xác nhận", p.locator(".dk-confirm-dialog")).click()
             expect(d).to_have_count(0)
         def fit():
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
@@ -233,17 +233,19 @@ def run():
         assert "QA-THU" in down.value.path().read_text("utf-8-sig")
         assert writes[-1][1]["from"] is None and writes[-1][1]["to"] is None
         api.check("Cash ledger export on existing permission, blank dates sent as null")
+        # A1 is a separate price record from the main B installment fixture.
+        admin.put("/pricing/service",dict(service="A1",baseCost=450000,defaultQuote=1000000))
         go("pricing","Thiết lập giá dịch vụ")
         btn("Thiết lập giá dịch vụ").click()
         field("service").select_option("A1")
         field("defaultQuote").fill("1100000")
         admin.put("/pricing/service",dict(service="A1",baseCost=450000,defaultQuote=1010000))
-        p.once("dialog",lambda diag:diag.accept())
         btn("Xác nhận",d).click()
+        btn("Xác nhận", p.locator(".dk-confirm-dialog")).click()
         expect(d).to_contain_text("đã thay đổi")
         expect(field("defaultQuote")).to_have_value("1100000")
-        p.once("dialog",lambda diag:diag.accept())
         btn("Đóng và tải lại",d).click()
+        btn("Xác nhận", p.locator(".dk-confirm-dialog")).click()
         shown("1.010.000 ₫")
         btn("Thiết lập giá dịch vụ").click()
         field("service").select_option("A1")
@@ -277,13 +279,13 @@ def run():
                 status=status,content_type="text/html",body="<html>QA proxy</html>"),times=1)
             btn("Nhập chi phí").click()
             field("amount").fill("60000")
-            p.once("dialog",lambda diag:diag.accept())
             btn("Xác nhận",d).click()
+            btn("Xác nhận", p.locator(".dk-confirm-dialog")).click()
             expect(d).to_contain_text("Chưa xác nhận được kết quả")
             expect(btn("Gửi lại cùng mã",d)).to_have_count(0)
             expect(btn("Xác nhận",d)).to_have_count(0)
-            p.once("dialog",lambda diag:diag.accept())
             btn("Đóng và tải lại",d).click()
+            btn("Xác nhận", p.locator(".dk-confirm-dialog")).click()
             shown("-35.000 ₫")
             assert len(writes)==before+1
         api.check("Non-idempotent command blocked after simulated HTML 200 and 503; no blind retries")
@@ -291,7 +293,7 @@ def run():
         shown("650.000 ₫")
         p.locator('.g5 [name="courseId"]').fill("0")
         assert not p.locator('.g5 [name="courseId"]').evaluate("el=>el.checkValidity()")
-        btn("Đặt lại").click()
+        btn("Đặt lại", p.locator('.g5 form').filter(has=p.locator('[name="courseId"]'))).click()
         expect(p.locator('.g5 [name="courseId"]')).to_have_value("")
         btn("Xuất CSV").click()
         field("reasonRef").fill("QA:EXPORT-01")

@@ -127,12 +127,12 @@ def browser():
     }), qa.server(Path(t)), sync_playwright() as pw:
         chrome=pw.chromium.launch(executable_path=os.environ.get('DKHLX_CHROMIUM'))
         page=chrome.new_page(viewport={'width':1280,'height':850})
-        page.goto(qa.api.BASE+'/Login')
+        page.goto(qa.api.BASE+'/Login?ui=razor')
         page.get_by_label('Tên đăng nhập').fill('admin')
         page.get_by_label('Mật khẩu').fill(qa.api.PASS)
         page.get_by_role('button',name='Đăng nhập',exact=True).click()
-        page.wait_for_url(qa.api.BASE+'/')
-        page.goto(qa.api.BASE+'/#/live')
+        page.wait_for_url(lambda u: u in (qa.api.BASE+'/', qa.api.BASE+'/?ui=razor'))
+        page.goto(qa.api.BASE+'/?ui=razor#/live')
         page.get_by_role('button',name='Thêm kênh',exact=True).click()
         page.get_by_label('ID kênh ổn định').fill('kenh_browser_euler')
         page.get_by_label('Username',exact=True).fill('kenh_browser_euler')
@@ -141,8 +141,8 @@ def browser():
         row=page.get_by_role('row').filter(has_text='Kênh thử Euler')
         expect(row.get_by_text('Alert và webhook đã đồng bộ.')).to_be_visible()
         assert len(remote['alerts'])==1 and list(remote['alerts'].values())==['kenh_browser_euler']
-        page.once('dialog',lambda dialog:dialog.accept())
         row.get_by_role('button',name='Xóa kết nối',exact=True).click()
+        page.locator("#business-confirmation-accept").click()
         expect(row).to_have_count(0)
         assert not remote['alerts']
         chrome.close()

@@ -317,8 +317,8 @@ function Ticket({ host, id }: Props) {
   const next = (x.nextStatuses ?? []).filter(
     (k) => (k !== 'Closed' || r.status === 'ReadyForRetest') && (r.status !== 'Closed' || k === 'Reopened'),
   )
-  const cancel = () => {
-    if (action.discard()) edit(false)
+  const cancel = async () => {
+    if (await action.discard()) edit(false)
   }
   return (
     <>
@@ -387,7 +387,11 @@ function Ticket({ host, id }: Props) {
             {editing ? (
               <form
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') cancel()
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    void cancel()
+                  }
                 }}
                 onChange={() => action.dirty()}
                 onSubmit={(e) => {

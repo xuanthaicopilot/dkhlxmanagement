@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { failure, type Host } from '../contract.ts'
@@ -460,7 +461,7 @@ export function Editor({
     if (unknown || stale) done('Đã yêu cầu tải lại. Hãy đối chiếu số liệu trước khi ghi thêm.')
     else close()
   }
-  const cancel = () => {
+  const cancel = async () => {
     if (busy.current) return
     if (!dirty.current) return finishClose()
     if (inlineConfirm) {
@@ -468,14 +469,14 @@ export function Editor({
       setConfirmClose(true)
       return
     }
-    if (window.confirm(closeMessage)) finishClose()
+    if (await confirmDialog(closeMessage)) finishClose()
   }
   async function submit(cmd: Command, replay = false) {
     if (
       busy.current ||
       stale ||
       (!inlineConfirm &&
-        !window.confirm(
+        !await confirmDialog(
           replay
             ? 'Gửi lại nguyên yêu cầu với cùng mã thao tác để đối chiếu?\n' + cmd.confirmation
             : cmd.confirmation,

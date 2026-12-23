@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useRef, useState, type FormEvent } from 'react'
 import { Grid, Options, useAction, type Props } from './common.tsx'
 type Row = {
@@ -132,7 +133,7 @@ export function ImportData({ host }: Props) {
       read(false)
     }
   }
-  function apply() {
+  async function apply() {
     if (
       !preview ||
       preview.source !== file.current?.files?.[0] ||
@@ -140,7 +141,7 @@ export function ImportData({ host }: Props) {
       preview.result.rows.some((r) => !r.ok)
     )
       return
-    if (!confirm('Nhập ' + preview.rows.length + ' Lead đã kiểm tra?')) return
+    if (!await confirmDialog('Nhập ' + preview.rows.length + ' Lead đã kiểm tra?')) return
     void action.run<{ imported: number }>(endpoint, 'POST', { rows: preview.rows, dryRun: false }, (r) => {
       set(undefined)
       if (file.current) file.current.value = ''

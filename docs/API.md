@@ -163,3 +163,7 @@ Các đợt học phí có ngày tăng dần, tổng bằng học phí thỏa th
 - Kế hoạch cũ của dịch vụ không chia đợt vẫn được đọc để đối chiếu, không sửa, thay thế hay xóa qua API lập kế hoạch. Không thay đổi giao dịch và lịch cũ khi nâng cấp.
 - `GET /finance/{id}/tuition-receipt-options` trả `allowsInstallments` và `outstanding`. CTV chỉ tra hồ sơ được phân công; Admin/Tài chính giữ phạm vi hồ sơ hiện có.
 - Hồ sơ mới thuộc nhóm thu đủ trước khi xử lý mà chỉ có số tiền mặc định 0, chưa chốt giá, phải qua bước chốt phí. Giá miễn phí đã chốt vẫn hợp lệ; không gắn nhãn lại các hồ sơ cũ.
+
+### Lý do không thể đưa hồ sơ vào thùng rác
+
+`GET /leads/{id}`, `GET /enrollments/{id}` và từng mục của `GET /activities` có cờ `canArchive` phản ánh điều kiện hiện hành. Với Admin, nếu hồ sơ bị bảo vệ thì `archiveBlock` chứa mã và nội dung lý do; cùng điều kiện được kiểm tra lại khi bấm xóa. CTV vẫn chỉ có quyền trên hồ sơ mình tạo và còn trong phạm vi được phép, không nhận chi tiết chặn xóa dành cho Admin. Xóa hợp lệ là đưa vào thùng rác và có thể khôi phục, không xóa vĩnh viễn. Hướng dẫn trạng thái, chốt kết quả và đối soát không tự thay đổi dữ liệu; sổ giao dịch vẫn chỉ ghi thêm.

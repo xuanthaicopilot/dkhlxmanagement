@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { createContext, useContext, useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { RequestError, type Host } from '../contract.ts'
 
@@ -318,8 +319,8 @@ function Modal({
       host.guard('clean')
     }
   }, [host])
-  const cancel = () => {
-    if (pending.current || (dirty.current && !window.confirm('Bỏ nội dung chưa lưu?'))) return
+  const cancel = async () => {
+    if (pending.current || (dirty.current && !await confirmDialog('Bỏ nội dung chưa lưu?'))) return
     host.guard('clean')
     close()
   }

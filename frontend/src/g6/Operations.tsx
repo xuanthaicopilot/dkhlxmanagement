@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useState } from 'react'
 import { Grid, Options, Pager, useRead, useAction, search, type Props, type Page } from './common.tsx'
 type Logs = {
@@ -209,10 +210,10 @@ export function Reminders({ host }: Props) {
   if (!data) return pending
   const options = data.triggers.map((t) => [t, readable(t) ?? t] as const)
   const current = rule || data.triggers[0] || ''
-  const run = (dry: boolean) => {
+  const run = async (dry: boolean) => {
     if (
       !data.triggers.includes(current) ||
-      (!dry && (verified !== current || !confirm('Tạo việc cho các hồ sơ hiện thỏa điều kiện?')))
+      (!dry && (verified !== current || !await confirmDialog('Tạo việc cho các hồ sơ hiện thỏa điều kiện?')))
     )
       return
     preview('')

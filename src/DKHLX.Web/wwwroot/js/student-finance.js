@@ -204,7 +204,7 @@ async function directEnrollment(contact=null,newContact=null) {
         modal.close();await studentDetail(result.id);
     },(contact?'Hồ sơ #'+contact.id+' · ':'Người mới · ')+(contact??newContact).name+
         (finance()?' · Chưa ghi nhận thu tiền.':' · Dùng giá chung nếu đã có; tài chính xác nhận phụ phí.'),
-        {submitLabel:'Ghi danh',actions:newContact?[['Quay lại',()=>directContact(true,newContact)]]:[]});
+        {submitLabel:'Ghi danh',warnUnsaved:true,actions:newContact?[['Quay lại',async(_,form)=>{if(await formDismissers.get(form)?.())return directContact(true,newContact);}]]:[]});
     const syncCourse=()=>{
         const {templateId,partnerId,courseId}=form.elements;
         const service=findService(templateId.value);

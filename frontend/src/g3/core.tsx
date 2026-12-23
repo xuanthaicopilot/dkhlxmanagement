@@ -1,3 +1,4 @@
+import { confirmDialog } from '../confirmation.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Host } from '../contract.ts'
 import { RequestError } from '../contract.ts'
@@ -396,8 +397,8 @@ export function Editor({
       if (old instanceof HTMLElement && old.isConnected) old.focus({ preventScroll: true })
     }
   }, [host])
-  const cancel = () => {
-    if (!controller.current && (!changed.current || confirm('Bỏ thay đổi chưa lưu?'))) {
+  const cancel = async () => {
+    if (!controller.current && (!changed.current || await confirmDialog('Bỏ thay đổi chưa lưu?'))) {
       host.guard('clean')
       onCancel()
     }
@@ -416,8 +417,9 @@ export function Editor({
       ref={form}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          e.preventDefault()
           e.stopPropagation()
-          cancel()
+          void cancel()
         }
       }}
       onSubmit={async (e) => {
@@ -432,7 +434,7 @@ export function Editor({
               throw new InputError(f.title + ' phải là số nguyên.')
           }
           const action = submit?.(values)
-          if (action?.confirm && !confirm(action.confirm)) return
+          if (action?.confirm && !await confirmDialog(action.confirm, c.signal)) return
           wait(true)
           setError('')
           host.guard('writing')

@@ -153,7 +153,7 @@ def check_browser_connect(folder):
         page = browser.new_page(viewport={"width": 1280, "height": 880})
         errors = []
         page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
-        page.goto(qa.api.BASE + "/Login")
+        page.goto(qa.api.BASE + "/Login?ui=razor")
         page.get_by_label("Tên đăng nhập").fill("admin")
         page.get_by_label("Mật khẩu").fill(qa.api.PASS)
         page.get_by_role("button", name="Đăng nhập", exact=True).click()
@@ -169,8 +169,8 @@ def check_browser_connect(folder):
 
         page.get_by_role("button", name="Ngắt", exact=True).first.click()
         expect(page.get_by_text("Chưa kết nối", exact=True).first).to_be_visible()
-        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Xóa kết nối", exact=True).click()
+        page.locator("#business-confirmation-accept").click()
         expect(page.get_by_role("button", name="Xóa kết nối", exact=True)).to_have_count(0)
         room=page.get_by_role("button", name="7999000111222", exact=True)
         expect(room).to_be_visible()

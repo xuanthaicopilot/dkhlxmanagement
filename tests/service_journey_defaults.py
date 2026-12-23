@@ -72,7 +72,6 @@ def run(env):
         with sync_playwright() as pw:
             b=pw.chromium.launch(executable_path=browser,args=['--no-sandbox'])
             p=b.new_page(viewport=dict(width=390,height=900),locale='vi-VN')
-            p.on('dialog', lambda d:d.accept())
             p.goto(api.BASE+'/Login?ui=react#/students/'+str(legacy))
             p.locator('#username').fill('admin')
             p.locator('#password').fill(api.PASS)
@@ -80,6 +79,7 @@ def run(env):
             p.get_by_role('button',name='Đổi về mẫu đúng dịch vụ',exact=True).click()
             p.get_by_label('Lý do').fill('QA giữ lịch sử')
             p.get_by_role('button',name='Lưu',exact=True).click()
+            p.locator('.dk-confirm-dialog').get_by_role('button',name='Xác nhận',exact=True).click()
             expect(p.get_by_text('Đã tải lại hồ sơ.',exact=True)).to_be_visible()
             expect(p.get_by_role('button',name='Đổi về mẫu đúng dịch vụ',exact=True)).to_have_count(0)
             expect(p.get_by_text('Lớp dự kiến chưa giữ chỗ.',exact=False)).to_have_count(0)
