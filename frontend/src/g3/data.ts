@@ -42,6 +42,8 @@ export interface Template extends Named {
   version: number
   service: string
   active: boolean
+  available?: boolean
+  isDefault?: boolean
   steps: { position: number; title: string; dueDays: number | null }[]
 }
 export type User = { id: string; displayName: string; role: string; disabled: boolean }

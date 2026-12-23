@@ -1,3 +1,4 @@
+import { StudentServices, type StudentService } from './ServiceHistory.tsx'
 import { useState } from 'react'
 import type { Host } from '../contract.ts'
 import { EnrollmentForm } from './EnrollmentForm.tsx'
@@ -41,18 +42,6 @@ type Link = {
   followUpAt: string | null
   completedSteps: number | null
   totalSteps: number | null
-}
-type StudentService = { enrollmentId: number; serviceLabel: string; status: string; createdAt: string }
-
-function StudentServices({ host, history = [] }: { host: Host; history?: StudentService[] }) {
-  const current = history.filter((r) => ['Active', 'Pending'].includes(r.status))
-  return (
-    <Section title="Dịch vụ của học viên">
-      <p><strong>Đang sử dụng:</strong> {current.length ? [...new Set(current.map((r) => r.serviceLabel))].join(' · ') : 'Không có ghi danh đang mở'}</p>
-      <h3>Lịch sử dịch vụ</h3>
-      {history.length ? <ul>{history.map((r) => <li key={r.enrollmentId}>{r.serviceLabel} · {label(host, r.status)} · {host.date(r.createdAt)} · #{r.enrollmentId}</li>)}</ul> : <p>Chưa ghi danh dịch vụ.</p>}
-    </Section>
-  )
 }
 type Profile = {
   id: number
@@ -284,9 +273,11 @@ function summaryColumns(
 export function ProfileView({ host, id }: { host: Host; id: string }) {
   const [page, change] = useState(1)
   const [timeline, show] = useState(false)
+  const [adding, add] = useState<string>()
   const [selected, open] = useState<Link>()
   const { data, error, reload } = useData<Profile>(host, '/v3/students/' + id + '?page=' + page)
   if (!data) return <State error={error} reload={reload} />
+  if (adding === id) return <EnrollmentForm host={host} contactId={data.id} onCancel={() => add(undefined)} />
   if (selected) return <EnrollmentTabs host={host} row={selected} back={() => open(undefined)} />
   return (
     <>
@@ -319,7 +310,7 @@ export function ProfileView({ host, id }: { host: Host; id: string }) {
         <Timeline host={host} id={id} />
       ) : (
         <>
-          <StudentServices host={host} history={data.serviceHistory} />
+          <StudentServices host={host} history={data.serviceHistory} add={staff(host) ? () => add(id) : undefined} />
           <Section title="Ghi danh">
             <Table
               rows={data.enrollments}

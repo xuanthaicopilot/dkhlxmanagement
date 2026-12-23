@@ -309,6 +309,7 @@ async function enrollForm(lead=null,contact=null,draft={}) {
     const ts=templateCache.filter(t=>t.active&&(!lead||t.service===lead.service));
     if(!ts.length)throw new Error('Chưa có mẫu lộ trình phù hợp. Quản trị có thể tạo trong Mẫu lộ trình.');
     const template=ts.find(t=>t.id===draft.templateId)??ts[0];
+    const operationId=crypto.randomUUID();
     const reopen=values=>enrollForm(lead,contact,values);
     const actions=[];
     if(admin())actions.push(['+ Đối tác mới',values=>partnerForm(undefined,{
@@ -322,7 +323,7 @@ async function enrollForm(lead=null,contact=null,draft={}) {
     const form=formDialog('Ghi danh học viên',[
         select('templateId','Mẫu lộ trình',ts.map(t=>[t.id,`${t.service} · ${t.name} v${t.version}`]),template.id,false,true),
         partnerField(draft.partnerId),{...courseField(draft.courseId,template.service,draft.partnerId),title:'Lớp dự kiến'},
-        ...(lead?[]:ownerField(draft.ownerId)),
+        ...(lead?[]:ownerField(draft.ownerId)),...serviceAddonFields(draft),
         ...(admin()?[f('manualQuote','Nhập giá thỏa thuận khác','checkbox',!!draft.manualQuote),
             f('tuitionAgreed','Học phí thỏa thuận (VND)','number',draft.tuitionAgreed??'',{required:true}),
             f('referralAgreed','Phí giới thiệu (VND)','number',draft.referralAgreed??0)]:[])
@@ -330,7 +331,7 @@ async function enrollForm(lead=null,contact=null,draft={}) {
         const tariff=priceFor(v.templateId);
         const useGeneral=!!tariff&&!v.manualQuote;
         if(!tariff&&!admin())throw new Error('Dịch vụ chưa có bảng giá chung. Nhờ Admin/Finance cấu hình giá trước; hoặc dùng ghi danh trực tiếp để lưu hồ sơ chờ xác nhận.');
-        const r=await api('/enrollments','POST',{...v,leadId:lead?.id??null,contactId:contact?.id??null,
+        const r=await api('/enrollments','POST',{...v,operationId,addons:addonSelection(v),leadId:lead?.id??null,contactId:contact?.id??null,
             useGeneralPrice:useGeneral,expectedGeneralQuote:useGeneral?tariff.defaultQuote:null,
             tuitionAgreed:useGeneral?0:v.tuitionAgreed??0,referralAgreed:v.referralAgreed??0});
         await studentDetail(r.id);
@@ -341,6 +342,7 @@ async function enrollForm(lead=null,contact=null,draft={}) {
     const priceNotice=el('p','notice-box wide');
     form.querySelector('.form-grid').append(priceNotice);
     const showPrice=()=>{
+        showAddonSelection(form,allowsServiceAddons(ts.find(t=>t.id===Number(form.elements.templateId.value))?.service));
         const tariff=priceFor(form.elements.templateId.value);
         const manual=form.elements.manualQuote;
         if(manual){
@@ -382,13 +384,18 @@ function documentsPanel(d,add,toggle,standard){
             ['Trạng thái',r=>status(r.complete?'Done':'Pending')],
             ['Thao tác',r=>toggle?btn(r.complete?'Bỏ xác nhận':'Xác nhận',()=>toggle(r)):null]],d));
 }
-function serviceHistoryPanel(rows, currentId=null) {
-    return panel('Lịch sử dịch vụ', table([
-        ['Hồ sơ', r => '#'+r.enrollmentId+(r.enrollmentId===currentId?' (đang xem)':'')],
-        ['Dịch vụ', r => r.serviceLabel], ['Trạng thái', r => status(r.status)], ['Ngày ghi danh', r => date(r.createdAt)]
+function serviceHistoryPanel(rows, currentId=null, contact=null) {
+    return panel('Lịch sử dịch vụ',
+        contact && (admin() || ['Advisor','Coordinator'].includes(me.role))
+            ? btn('+ Thêm dịch vụ',()=>enrollForm(null,contact),'primary') : null,
+        table([
+        ['Hồ sơ', r => r.enrollmentId===currentId?'#'+r.enrollmentId+' (đang xem)':
+            admin() || ['Advisor','Coordinator'].includes(me.role) ? btn('#'+r.enrollmentId,()=>studentDetail(r.enrollmentId),'ghost') :
+            finance() ? btn('#'+r.enrollmentId,()=>financeDetail(r.enrollmentId),'ghost') : '#'+r.enrollmentId],
+        ['Dịch vụ', r => r.serviceLabel+(r.isAddon?' (kèm theo)':'')], ['Trạng thái hồ sơ', r => status(r.status)], ['Ngày ghi danh', r => date(r.createdAt)]
     ], rows));
 }
-async function studentDetail(id){const token=++loadId;const x=await api('/enrollments/'+id);const training=await trainingRecord(x);if(token!==loadId)return;setActiveNavigation('students');pushRoute('students',id);const open=['Pending','Active'].includes(x.status);show(panel('Hồ sơ ghi danh',titleRow(x.contact.name,`HV-${String(id).padStart(6,'0')} · ${x.serviceLabel??x.service}`,btn('Danh sách',()=>navigate('students')),btn('Nhắc khách',()=>openNotices('Enrollment',id)),open?btn('Bảo lưu',()=>leaveForm(x)):null,admin()?btn('Bàn giao CTV',()=>assignmentDialog('Enrollment',id,()=>studentDetail(id))):null,open||admin()?btn('Chỉnh sửa',()=>studentEdit(x),'primary'):null,finance()?btn('Tài chính',()=>financeDetail(id)):null),kv([['Điện thoại',x.contact.phone],['Dịch vụ / hạng bằng',x.serviceLabel??x.service],['Trạng thái',status(x.status)],['CTV phụ trách',x.ownerName],['Đối tác',x.partner],['Lớp',x.course],['Lớp dự kiến',x.requestedCourseId?'#'+x.requestedCourseId:'—'],['Bảo lưu đến',dayDisplay(x.leaveUntil)],['Bàn giao',status(x.handoverStatus)],['Ngày ghi danh',date(x.createdAt)],['Mẫu quy trình',`${x.template} v${x.templateVersion}`],['Bàn giao lúc',date(x.handoverAt)]]),x.handoverEvidence?el('p','notice-box',x.handoverEvidence):null),x.serviceHistory?.length?serviceHistoryPanel(x.serviceHistory,id):null,panel('Lộ trình học viên',el('div','row between',el('strong','',`${x.progress}% công đoạn đã xử lý`),el('span','muted small','Hoàn thành hoặc bỏ qua')),progress(x.progress),stepList(x.steps,open?s=>stepEdit(x,s):null)),documentsPanel(x.documents,open?()=>formDialog('Thêm mục hồ sơ',[f('title','Tên mục','text','',{required:true}),f('complete','Đã đầy đủ','checkbox',false)],async v=>{await api(`/enrollments/${id}/documents`,'POST',v);await studentDetail(id);}):null,open?async d=>{await api(`/enrollments/${id}/documents/${d.id}`,'PUT',{title:d.title,complete:!d.complete});await studentDetail(id);}:null,open?async()=>{await api('/enrollments/'+id+'/documents/standard','POST');await studentDetail(id);}:null),...training,activitiesPanel(x.activities,open?()=>taskForm({enrollmentId:id},()=>studentDetail(id)):null));}
+async function studentDetail(id){const token=++loadId;const x=await api('/enrollments/'+id);const training=await trainingRecord(x);if(token!==loadId)return;setActiveNavigation('students');pushRoute('students',id);const open=['Pending','Active'].includes(x.status);show(panel('Hồ sơ ghi danh',titleRow(x.contact.name,`HV-${String(id).padStart(6,'0')} · ${x.serviceLabel??x.service}`,btn('Danh sách',()=>navigate('students')),btn('Nhắc khách',()=>openNotices('Enrollment',id)),open?btn('Bảo lưu',()=>leaveForm(x)):null,admin()?btn('Bàn giao CTV',()=>assignmentDialog('Enrollment',id,()=>studentDetail(id))):null,open||admin()?btn('Chỉnh sửa',()=>studentEdit(x),'primary'):null,finance()?btn('Tài chính',()=>financeDetail(id)):null),kv([['Điện thoại',x.contact.phone],['Dịch vụ / hạng bằng',x.serviceLabel??x.service],['Trạng thái',status(x.status)],['CTV phụ trách',x.ownerName],['Đối tác',x.partner],['Lớp',x.course],['Lớp dự kiến',x.requestedCourseId?'#'+x.requestedCourseId:'—'],['Bảo lưu đến',dayDisplay(x.leaveUntil)],['Bàn giao',status(x.handoverStatus)],['Ngày ghi danh',date(x.createdAt)],['Mẫu quy trình',`${x.template} v${x.templateVersion}`],['Bàn giao lúc',date(x.handoverAt)]]),x.handoverEvidence?el('p','notice-box',x.handoverEvidence):null),x.serviceHistory?.length?serviceHistoryPanel(x.serviceHistory,id,x.contact):null,panel('Lộ trình học viên',el('div','row between',el('strong','',`${x.progress}% công đoạn đã xử lý`),el('span','muted small','Hoàn thành hoặc bỏ qua')),progress(x.progress),stepList(x.steps,open?s=>stepEdit(x,s):null)),documentsPanel(x.documents,open?()=>formDialog('Thêm mục hồ sơ',[f('title','Tên mục','text','',{required:true}),f('complete','Đã đầy đủ','checkbox',false)],async v=>{await api(`/enrollments/${id}/documents`,'POST',v);await studentDetail(id);}):null,open?async d=>{await api(`/enrollments/${id}/documents/${d.id}`,'PUT',{title:d.title,complete:!d.complete});await studentDetail(id);}:null,open?async()=>{await api('/enrollments/'+id+'/documents/standard','POST');await studentDetail(id);}:null),...training,activitiesPanel(x.activities,open?()=>taskForm({enrollmentId:id},()=>studentDetail(id)):null));}
 async function studentEdit(x){await refs();formDialog('Cập nhật hồ sơ',[partnerField(x.partnerId),courseField(x.courseId??x.requestedCourseId,x.service),select('status','Trạng thái',meta.enrollmentStates,x.status),select('handoverStatus','Bàn giao',meta.handoverStates,x.handoverStatus),f('handoverEvidence','Căn cứ bàn giao / ghi nhận đối tác','textarea',x.handoverEvidence,{wide:true})],async v=>{await api('/enrollments/'+x.id,'PUT',{...v,version:x.version});await studentDetail(x.id);},'Bàn giao yêu cầu căn cứ đồng ý còn hiệu lực trong hồ sơ cá nhân. Đổi đối tác phải đặt lại chưa bàn giao; giao dịch đã phát sinh sẽ khóa đổi đối tác.');}
 function stepEdit(x,s){formDialog(s.title,[select('status','Trạng thái',meta.stepStates,s.status),f('dueAt','Dự kiến (giờ VN)','datetime-local',local(s.dueAt)),f('notes','Ghi chú nội bộ','textarea',s.notes,{wide:true})],async v=>{await api(`/enrollments/${x.id}/steps/${s.id}`,'PUT',{...v,version:s.version});await studentDetail(x.id);});}
 
@@ -673,13 +680,13 @@ async function financeDetail(id) {
     setActiveNavigation('finance');pushRoute('finance',id);
     const t=net(x.payments,'Tuition'),r=net(x.payments,'Referral');
     const total=x.adjustedTotal??x.tuitionAgreed;
-    const cancelled=x.status==='Cancelled';
+    const cancelled=x.status==='Cancelled',pending=x.pendingQuote||x.deal?.medical==='Pending';
     show(panel('Hồ sơ tài chính',titleRow(x.name,'HV #'+id+' · '+(x.serviceLabel??x.service)+' · '+text(x.partner),
         btn('Danh sách tài chính',()=>navigate('finance')),admin()?btn('Hồ sơ học viên',()=>studentDetail(id)):null,
         cancelled?null:btn('Thỏa thuận phí',()=>meta.studentFinance?editDeal(x):feeForm(x)),
-        x.deal?.medical==='Pending'?null:btn('+ Giao dịch',()=>paymentForm(x),'primary')),
+        pending?null:btn('+ Giao dịch',()=>paymentForm(x),'primary')),
         cancelled?el('p','notice-box','Hồ sơ đã hủy. Chỉ đối soát và hoàn tiền, không tiếp tục thu.'):null,
-        el('div','grid',panel('Học phí học viên',kv([['Phải thu sau điều chỉnh',cancelled?'Đã hủy':x.deal?.medical==='Pending'?'Chờ chốt phí':money(total)],['Hạn chung',cancelled?'—':dayDisplay(x.tuitionDueOn)],
+        el('div','grid',panel('Học phí học viên',kv([['Phải thu sau điều chỉnh',cancelled?'Đã hủy':pending?'Chờ chốt phí':money(total)],['Hạn chung',cancelled?'—':dayDisplay(x.tuitionDueOn)],
             ['Thu ròng',money(t)],[cancelled?'Còn phải thu':total<t?'Thu thừa':'Còn lại',money(cancelled?0:Math.abs(total-t))]])),
         panel('Phí giới thiệu',kv([['Thỏa thuận',money(x.referralAgreed)],['Thu ròng',money(r)],['Còn lại',money(cancelled?0:x.referralAgreed-r)]])))),
         meta.studentFinance?dealBreakdown(x):el('p','notice-box','Chưa cài chi tiết chi phí học viên. Liên hệ quản trị để nâng cấp dữ liệu.'),
@@ -694,17 +701,20 @@ function paymentForm(x,exam=null) {
     const operationId=crypto.randomUUID();
     const kinds=(exam?['ExamReceipt','ExamRefund']:meta.paymentKinds.filter(k=>!k.startsWith('Exam') &&
         (x.partnerId||!k.startsWith('Referral')))).filter(k=>x.status!=='Cancelled'||k.endsWith('Refund'));
+    const remaining=Math.max(0,(x.adjustedTotal??x.tuitionAgreed)-net(x.payments,'Tuition'));
+    const fullMessage='Dịch vụ này không chia đợt. Cần ghi nhận toàn bộ học phí còn lại: '+money(remaining)+'.';
     formDialog(exam?'Phí thi lại · Lượt '+exam.attemptNo:'Ghi nhận giao dịch',[
         select('kind','Loại',kinds,kinds[0]),select('recipient','Bên nhận',exam||!x.partnerId?['DKHLX']:['DKHLX','Partner'],'DKHLX'),
         select('method','Phương thức',[['Cash','Tiền mặt'],['Bank','Ngân hàng']],'',true),
-        f('amount','Số tiền (VND)','number',0,{required:true,min:1}),
+        f('amount','Số tiền (VND)','number',!exam&&!x.allowsInstallments&&kinds[0]==='TuitionReceipt'?remaining:0,{required:true,min:1}),
         f('paidAt','Ngày giao dịch (giờ VN)','datetime-local',vnNow(),{required:true}),
         f('reference','Mã chứng từ / giao dịch','text','',{wide:true,required:true,max:150}),f('notes','Ghi chú','textarea','',{wide:true})
     ],async v=>{
         if(!v.method)throw new Error('Chọn phương thức thu hoặc hoàn.');
+        if(v.kind==='TuitionReceipt'&&!x.allowsInstallments&&Number(v.amount)!==remaining)throw new Error(fullMessage);
         await api('/finance/payments','POST',{...v,enrollmentId:x.id,examAttemptId:exam?.id??null,operationId});
         await financeDetail(x.id);
-    },'Đối chiếu chứng từ trước khi ghi nhận giao dịch.');
+    },!exam&&!x.allowsInstallments?fullMessage+' Đối chiếu chứng từ trước khi ghi nhận.':'Đối chiếu chứng từ trước khi ghi nhận giao dịch.');
 }
 screens.calendar=async id=>{const d=await api('/calendar/status');if(id!==loadId)return;show(panel('Lịch & Google Calendar',el('p','notice-box','Xuất ICS gồm lịch công việc và đào tạo từ 7 ngày trước trở đi. Tiêu đề chỉ dùng mã công việc, không gửi tên hay số điện thoại.'),el('div','row',link('Tải lịch ICS','/api/calendar/export.ics'),admin()?btn('Đẩy lên Google Calendar',async()=>{if(!confirm('Đẩy các lịch đang hoạt động lên Google Calendar đã cấu hình?'))return;const r=await api('/calendar/publish','POST');notice(`Đã đẩy ${r.published}, lỗi ${r.failed}. ${r.message}`,r.failed>0);},'primary'):null),el('p','muted',d.configured?'Đã có cấu hình OAuth (chưa xác minh kết nối).':'Chưa cấu hình OAuth; vẫn có thể tải ICS.'),el('p','muted small','Đồng bộ một chiều thủ công; không tự xóa sự kiện cũ. Không yêu cầu API AI.')));};
 function parseCsv(text){const out=[];let row=[],v='',quoted=false;const src=text.replace(/^\uFEFF/,'');for(let i=0;i<src.length;i++){const c=src[i];if(quoted){if(c==='"'&&src[i+1]==='"'){v+='"';i++;}else if(c==='"')quoted=false;else v+=c;}else if(c==='"'&&v==='')quoted=true;else if(c===','){row.push(v);v='';}else if(c==='\r'||c==='\n'){if(c==='\r'&&src[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(quoted)throw new Error('CSV có dấu nháy chưa đóng.');row.push(v);if(row.some(x=>x.trim()))out.push(row);return out;}

@@ -3,7 +3,8 @@ public record LeadInput(string? Name, string? Phone, string? Email, string? Area
 public record LeadEdit(string? Status, string? Service, string? Source, string? Notes, string? OwnerId, DateTime? FollowUpAt, Guid Version, string? ReferralSource = null, string? LostReason = null, string? Campaign = null);
 public record ContactEdit(string? Name, string? Phone, string? Email, string? Area, bool Consent, string? ConsentEvidence, string? ConsentChannel = null, DateTimeOffset? ConsentAt = null, string? Cccd = null);
 public record EnrollmentInput(int? LeadId, int? ContactId, int TemplateId, int? PartnerId, int? CourseId, string? OwnerId, long TuitionAgreed, long ReferralAgreed, int? PriceVersionId = null, string? PricingReasonRef = null,
-    ContactEdit? NewContact = null, DealInput? Deal = null, DateOnly? TuitionDueOn = null, Guid? OperationId = null, bool UseGeneralPrice = false, long? ExpectedGeneralQuote = null);
+    ContactEdit? NewContact = null, DealInput? Deal = null, DateOnly? TuitionDueOn = null, Guid? OperationId = null, bool UseGeneralPrice = false, long? ExpectedGeneralQuote = null, EnrollmentAddonInput? Addons = null);
+public record EnrollmentAddonInput(bool Lookup, bool Correction);
 public record DealInput(string Procedure, string? LicenseClass, string? FromClass, string Medical,
     bool Lookup, bool Correction, long? QuotedPrice, long? ServiceCost, long? MedicalCost, long? LookupCost,
     long? CorrectionCost, string RevenueBasis, bool UseGeneralPrice = false, long? ExpectedGeneralQuote = null, bool UseCatalogCost = false);

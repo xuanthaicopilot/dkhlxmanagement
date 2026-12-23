@@ -13,22 +13,28 @@ with TemporaryDirectory(prefix="dkhlx-legacy-relabel-") as folder, server(Path(f
     a = api.Client()
     a.login("admin")
     original = next(t["id"] for t in a.get("/templates") if t["service"] == "Khác" and t["active"])
+    data_path = Path(env["DataDir"]) / "dkhlx.db"
 
     def new(i, *references):
         lead = a.post("/leads", dict(name="Test only", phone=f"09005310{i:02d}", service="Khác", source="QA"))
         e = a.post("/enrollments", dict(leadId=lead["id"], templateId=original,
             tuitionAgreed=1000000, referralAgreed=0))["id"]
-        for ref in references:
-            a.post("/finance/payments", dict(enrollmentId=e, kind="TuitionReceipt", recipient="DKHLX",
-                amount=100000, reference=ref, method="Cash", paidAt=datetime.now(timezone.utc).isoformat(),
-                operationId=str(uuid4())))
+        # Imported split receipts predate the current full-payment rule. Fixture only:
+        # the new API must not mint them for an ineligible current service.
+        with sqlite3.connect(data_path) as db:
+            actor = db.execute("SELECT Id FROM AspNetUsers WHERE NormalizedUserName='ADMIN'").fetchone()[0]
+            ts = datetime.now(timezone.utc).isoformat()
+            db.executemany(
+                "INSERT INTO Payments (EnrollmentId, Kind, Recipient, Amount, Reference, Notes, PaidAt, CreatedAt, CreatedBy, OperationId, Method) "
+                "VALUES (?, 'TuitionReceipt', 'DKHLX', 100000, ?, '', ?, ?, ?, ?, 'Cash')",
+                [(e, ref, ts, ts, actor, str(uuid4())) for ref in references],
+            )
         return e, lead["id"]
 
     cm, lead = new(1, "imp-qa-01-cm", "imp-qa-01-tra")
     tra, _ = new(2, "imp-qa-02-tra")
     keep, _ = new(3, "imp-qa-03")
     conflict, _ = new(4, "imp-qa-04-cm", "imp-qa-04-tra")
-    data_path = Path(env["DataDir"]) / "dkhlx.db"
     with sqlite3.connect(data_path) as db:
         # These two metadata rows stand in for the independent service seed, only when not already installed.
         for service in ("Cấp mất GPLX", "Tra cứu GPLX"):

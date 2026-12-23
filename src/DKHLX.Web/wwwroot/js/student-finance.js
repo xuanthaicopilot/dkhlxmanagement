@@ -42,6 +42,21 @@ function directContact(asStudent=false,draft={}) {
 
 const dealMoney=n=>n==null?'Chưa xác định':money(n);
 const priceBases=[['Unconfirmed','Chưa xác định'],['Service','Trung tâm cung cấp dịch vụ'],['Referral','Thu hộ · chỉ hưởng phí giới thiệu']];
+const allowsServiceAddons=service=>['Cấp đổi GPLX','Cấp mất GPLX','Nâng hạng','Gia hạn GPLX'].includes(service);
+const serviceAddonFields=(draft={})=>[
+    f('requestLookup','Tra cứu GPLX · dịch vụ kèm theo','checkbox',!!draft.requestLookup),
+    f('requestCorrection','Cập nhật thông tin GPLX · dịch vụ kèm theo','checkbox',!!draft.requestCorrection)
+];
+const addonSelection=v=>({lookup:!!(v.requestLookup||v.lookup),correction:!!(v.requestCorrection||v.correction)});
+function showAddonSelection(form, enabled) {
+    for(const name of ['requestLookup','requestCorrection']){
+        const input=form.elements[name];
+        if(!input)continue;
+        input.closest('label').hidden=!enabled;
+        input.disabled=!enabled;
+        if(!enabled)input.checked=false;
+    }
+}
 const catalogKey=(service,procedure)=>service==='Cấp đổi GPLX'&&procedure==='Lost'?'Cấp mất GPLX':service;
 const findTariff=(prices,service,procedure)=>prices?.find(p=>p.service===catalogKey(service,procedure));
 function dealFields(x={},newEnrollment=false) {
@@ -103,6 +118,7 @@ function bindDeal(form,getService,x={},prices=null) {
     grid.append(preview);
     function sync(){
         const service=getService(),lost=service==='Cấp mất GPLX',exchange=service==='Cấp đổi GPLX',paper=lost||exchange,upgrade=service==='Nâng hạng';
+        showAddonSelection(form,!!prices&&allowsServiceAddons(service)&&!(finance()&&paper));
         visible('procedure',exchange&&!prices);visible('fromClass',upgrade);
         visible('licenseClass',exchange||lost&&(prices||x.deal?.procedure==='Lost')||upgrade);
         const tariff=findTariff(prices,service,prices?null:fields.procedure.value);
@@ -178,12 +194,12 @@ async function directEnrollment(contact=null,newContact=null) {
         {...select('templateId','Dịch vụ / hạng bằng',templates.map(t=>[t.id,
             t.service+' · '+t.name+' v'+t.version]),'',false,true),wide:true},
         ...ownerField(me.id),partnerField(),
-        {...courseField('', '', 0),title:'Lớp dự kiến',disabled:true},...dealFields({},true)
+        {...courseField('', '', 0),title:'Lớp dự kiến',disabled:true},...serviceAddonFields(),...dealFields({},true)
     ],async v=>{
         const service=findService(v.templateId);
         const result=await api('/enrollments','POST',{
             newContact,contactId:contact?.id??null,operationId,templateId:v.templateId,
-            partnerId:v.partnerId,courseId:v.courseId,ownerId:v.ownerId,referralAgreed:v.referralAgreed??0,tuitionDueOn:v.tuitionDueOn||null,deal:readDeal(v,service,prices)
+            partnerId:v.partnerId,courseId:v.courseId,ownerId:v.ownerId,referralAgreed:v.referralAgreed??0,tuitionDueOn:v.tuitionDueOn||null,addons:addonSelection(v),deal:readDeal(v,service,prices)
         });
         modal.close();await studentDetail(result.id);
     },(contact?'Hồ sơ #'+contact.id+' · ':'Người mới · ')+(contact??newContact).name+

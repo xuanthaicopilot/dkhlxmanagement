@@ -84,6 +84,9 @@ export interface Account {
   baseCostAgreed: number | null
   tuitionDueOn: string | null
   deal: Deal | null
+  allowsInstallments: boolean
+  requiresFullPaymentForProcessing: boolean
+  pendingQuote: boolean
   installments: PlanLine[]
   examFees: Exam[]
   payments: LedgerRow[]

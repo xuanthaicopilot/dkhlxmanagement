@@ -9,6 +9,11 @@ public static class Rules
 {
     public const string ReplacementService = "Cấp mất GPLX";
     public const string LicenseLookupService = "Tra cứu GPLX";
+    public const string LicenseCorrectionService = "Cập nhật thông tin GPLX";
+    public const string LicenseRenewalService = "Gia hạn GPLX";
+    internal static bool AllowsServiceAddons(string service) =>
+        service is "Cấp đổi GPLX" or ReplacementService or "Nâng hạng" or LicenseRenewalService;
+
     internal static long? DefaultServiceBaseCost(string service) => service switch
     {
         ReplacementService => 700_000, LicenseLookupService => 70_000, _ => null
@@ -23,10 +28,15 @@ public static class Rules
             new("photo", "Ảnh hồ sơ (nếu áp dụng)", false), new("health", "Giấy khám sức khỏe (nếu áp dụng)", false)],
         LicenseLookupService => [new("identity", "Thông tin định danh để đối chiếu", true),
             new("lookup-scope", "Thông tin GPLX cần tra cứu", true), new("lookup-result", "Kết quả tra cứu đã đối chiếu", true)],
+        LicenseCorrectionService => [new("identity", "Thông tin định danh để đối chiếu", true),
+            new("correction-scope", "Thông tin cần cập nhật", true), new("correction-result", "Kết quả cập nhật đã đối chiếu", true)],
+        LicenseRenewalService => [new("identity", "Thông tin định danh của khách", true),
+            new("license-record", "Thông tin GPLX đã đối chiếu", true),
+            new("photo", "Ảnh hồ sơ (nếu áp dụng)", false), new("health", "Giấy khám sức khỏe (nếu áp dụng)", false)],
         _ => null
     };
 
-    public static readonly string[] ServiceCodes = ["A1", "A", "B tự động", "B số sàn", "C1", "C", "D1", "D2", "D", "BE", "C1E", "CE", "D1E", "D2E", "DE", "Nâng hạng", "Cấp đổi GPLX", ReplacementService, LicenseLookupService, "Bổ túc tay lái", "Xe nâng", "Khác"];
+    public static readonly string[] ServiceCodes = ["A1", "A", "B tự động", "B số sàn", "C1", "C", "D1", "D2", "D", "BE", "C1E", "CE", "D1E", "D2E", "DE", "Nâng hạng", "Cấp đổi GPLX", ReplacementService, LicenseLookupService, LicenseCorrectionService, LicenseRenewalService, "Bổ túc tay lái", "Xe nâng", "Khác"];
     public static readonly string[] LeadStates = ["New", "Consulting", "Quoted", "Appointment", "OnHold", "Lost", "Converted"];
     public static readonly string[] EnrollmentStates = ["Pending", "Active", "Completed", "Cancelled"];
     public static readonly string[] StepStates = ["Pending", "InProgress", "Done", "Skipped", "Blocked"];

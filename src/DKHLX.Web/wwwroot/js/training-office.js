@@ -57,17 +57,20 @@ function installmentPanel(x,details) {
     const open=lines.filter(line=>line.remaining>0);
     const mismatch=lines.length>0&&lines.reduce((a,line)=>a+line.amount,0)!==due;
     const cancelled=x.status==='Cancelled',paid=net(x.payments,'Tuition');
+    const pending=x.pendingQuote||x.deal?.medical==='Pending';
     const next=lines.length?open[0]?.dueOn:x.tuitionDueOn;
     const ready=!mismatch&&!cancelled;
-    const remaining=x.deal?.medical==='Pending'?'Chờ chốt phí':lines.length?open.length+'/'+lines.length:paid>=due?'Đã đủ':x.tuitionDueOn?'1/1':'Chưa lập';
+    const remaining=pending?'Chờ chốt phí':lines.length?open.length+'/'+lines.length:paid>=due?'Đã đủ':!x.allowsInstallments?'Thu một lần':x.tuitionDueOn?'1/1':'Chưa lập';
     return [
-        panel('Các đợt học phí',kv([['Đợt còn lại',ready?remaining:'—'],
+        panel(x.allowsInstallments?'Các đợt học phí':'Thanh toán học phí',kv([['Đợt còn lại',ready?remaining:'—'],
             ['Hạn tiếp theo',ready&&paid<due?dayDisplay(next):'—'],
             ['Hạn cuối',ready?dayDisplay(lines.at(-1)?.dueOn??x.tuitionDueOn):'—']]),
-            cancelled||x.deal?.medical==='Pending'?null:progress(due>0?Math.min(100,Math.round(100*paid/due)):0),
-            !cancelled&&mismatch?el('p','notice-box','Lịch cũ khác tổng phải thu. Đặt lại lịch trước khi theo dõi quá hạn.'):null,
-            cancelled||(!due&&!lines.length)?null:btn('Đặt kế hoạch đóng tiền',()=>installmentsForm(x,details)),
-            !cancelled&&!mismatch&&lines.length?installmentTable(lines):null),
+            cancelled||pending?null:progress(due>0?Math.min(100,Math.round(100*paid/due)):0),
+            !x.allowsInstallments?el('p','notice-box','Không chia đợt. Thu đủ số tiền còn lại trong một lần.'+
+                (lines.length?' Lịch cũ chỉ để đối chiếu, không thể chỉnh hoặc thay thế.':'')):null,
+            !cancelled&&mismatch?el('p','notice-box',x.allowsInstallments?'Lịch cũ khác tổng phải thu. Đặt lại lịch trước khi theo dõi quá hạn.':'Lịch cũ khác tổng phải thu. Đối chiếu số còn phải thu ở trên.'):null,
+            !x.allowsInstallments||cancelled||pending||(!due&&!lines.length)?null:btn('Đặt kế hoạch đóng tiền',()=>installmentsForm(x,details)),
+            ((!cancelled&&!mismatch)||!x.allowsInstallments)&&lines.length?installmentTable(lines):null),
         panel('Phí thi lại',table([['Lượt',r=>r.attemptNo],['Đợt thi',r=>r.title],['Phải thu',r=>money(r.feeAgreed)],
             ['Đã thu ròng',r=>money(r.paid)],['Còn lại',r=>money(r.feeAgreed-r.paid)],
             ['Thao tác',r=>btn('Thu / hoàn',()=>paymentForm(x,r))]],details.examFees??[]))

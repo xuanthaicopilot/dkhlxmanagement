@@ -7,6 +7,7 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
 {
     public DbSet<BugReport> BugReports => Set<BugReport>();
     public DbSet<BugReportEvent> BugReportEvents => Set<BugReportEvent>();
+    public DbSet<EnrollmentServiceAddon> EnrollmentServiceAddons => Set<EnrollmentServiceAddon>();
     public DbSet<EnrollmentDeal> EnrollmentDeals => Set<EnrollmentDeal>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
@@ -58,6 +59,9 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        var serviceAddons = b.Entity<EnrollmentServiceAddon>();
+        serviceAddons.HasKey(x => new { x.EnrollmentId, x.Service });
+        serviceAddons.HasOne<Enrollment>().WithMany().HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.Cascade);
         b.HasDbFunction(() => SqliteSearch.Fold(null)).HasName(SqliteSearch.FunctionName);
         b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.OperationId }).IsUnique();
         b.Entity<BugReport>().HasIndex(x => new { x.ReporterId, x.UpdatedAt, x.Id });

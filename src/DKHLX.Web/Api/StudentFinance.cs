@@ -24,14 +24,21 @@ public static partial class Management
                 LicenseClass = x.LicenseClass, FromClass = x.FromClass }).ToDictionaryAsync(x => x.EnrollmentId);
     }
 
-    internal record StudentService(int EnrollmentId, string Service, string ServiceLabel, string Status, DateTime CreatedAt);
+    internal record StudentService(int EnrollmentId, string Service, string ServiceLabel, string Status, DateTime CreatedAt, bool IsAddon = false)
+    {
+        public string InstanceKey => $"{EnrollmentId}:{(IsAddon ? Service : "main")}";
+    }
 
     internal static async Task<StudentService[]> ServiceHistory(AppDb db, V3Features features, IQueryable<Enrollment> scope)
     {
         var rows = await scope.Select(e => new { e.Id, e.Service, e.Status, e.CreatedAt }).ToListAsync();
-        var labels = await ServiceLabels(db, features, rows.Select(e => e.Id));
+        var ids = rows.Select(e => e.Id).ToArray();
+        var labels = await ServiceLabels(db, features, ids);
+        var addons = (await db.EnrollmentServiceAddons.AsNoTracking().Where(a => ids.Contains(a.EnrollmentId))
+            .OrderBy(a => a.Service).ToListAsync()).ToLookup(a => a.EnrollmentId);
         return rows.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
-            .Select(e => new StudentService(e.Id, e.Service, labels.GetValueOrDefault(e.Id)?.Label(e.Service) ?? e.Service, e.Status, e.CreatedAt))
+            .SelectMany(e => new[] { new StudentService(e.Id, e.Service, labels.GetValueOrDefault(e.Id)?.Label(e.Service) ?? e.Service, e.Status, e.CreatedAt) }
+                .Concat(addons[e.Id].Select(a => new StudentService(e.Id, a.Service, a.Service, e.Status, e.CreatedAt, true))))
             .ToArray();
     }
 
@@ -233,9 +240,12 @@ public static partial class Management
             a.Id,a.AttemptNo,a.Round.Title,a.FeeAgreed,
             paid=db.Payments.Where(p=>p.ExamAttemptId==a.Id).Sum(p=>p.Kind=="ExamReceipt"?p.Amount:-p.Amount)
         }).ToListAsync();
+        var pendingQuote = await ServicePaymentPolicy.QuotePending(db, x, adjustedTotal, deal?.Medical);
         await tx.CommitAsync();
         return Results.Ok(new { x.Id, name = x.Contact.Name, x.Service, serviceLabel = deal?.Label(x.Service) ?? x.Service,
             x.Status, x.PartnerId, partner=x.Partner?.Name, x.TuitionAgreed, x.TuitionDueOn, x.ReferralAgreed, x.Version, payments,
-            deal, adjustedTotal, locked, margin, installments, examFees, x.BaseCostAgreed });
+            deal, adjustedTotal, locked, margin, installments, examFees, x.BaseCostAgreed, pendingQuote,
+            allowsInstallments = ServicePaymentPolicy.AllowsInstallments(x.Service),
+            requiresFullPaymentForProcessing = ServicePaymentPolicy.RequiresFullPayment(x.Service) });
     }
 }

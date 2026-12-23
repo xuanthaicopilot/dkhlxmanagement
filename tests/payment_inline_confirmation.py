@@ -10,8 +10,8 @@ from windows_acceptance import api, server
 with TemporaryDirectory() as folder, server(Path(folder)), sync_playwright() as pw:
     admin = api.Client()
     admin.login("admin")
-    lead = admin.post("/leads", dict(name="QA synthetic", phone="0900450001", service="A1", source="QA"))
-    template = next(t["id"] for t in admin.get("/templates") if t["active"] and t["service"] == "A1")
+    lead = admin.post("/leads", dict(name="QA synthetic", phone="0900450001", service="B tự động", source="QA"))
+    template = next(t["id"] for t in admin.get("/templates") if t["active"] and t["service"] == "B tự động")
     enrollment = admin.post("/enrollments", dict(leadId=lead["id"], templateId=template,
                                               tuitionAgreed=1200000, referralAgreed=0))["id"]
     browser = pw.chromium.launch(executable_path=os.getenv("DKHLX_TEST_BROWSER"), args=["--no-sandbox"])

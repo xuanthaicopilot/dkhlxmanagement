@@ -18,7 +18,7 @@ internal static class V3Migration
     private static readonly Lazy<SchemaObject[]> Expected = new(DescribeModel);
 
     // v8 verification hashes the original seed catalog. Later business additions must not change that stamp.
-    internal static bool IsAdditionalService(string code) => code is Rules.ReplacementService or Rules.LicenseLookupService;
+    internal static bool IsAdditionalService(string code) => code is Rules.ReplacementService or Rules.LicenseLookupService or Rules.LicenseCorrectionService or Rules.LicenseRenewalService;
     internal static IEnumerable<ServiceDefinition> Services => Rules.ServiceCodes.Where(code => !IsAdditionalService(code)).Select(Definition);
     internal static IEnumerable<ServiceDefinition> ServiceAdditions => Rules.ServiceCodes.Where(IsAdditionalService).Select(Definition);
 
@@ -27,13 +27,13 @@ internal static class V3Migration
         Code = code switch
         {
             "B tự động" => "B-AUTO", "B số sàn" => "B-MANUAL", "Nâng hạng" => "UPGRADE",
-            "Cấp đổi GPLX" => "RENEWAL", Rules.ReplacementService => "REPLACEMENT", Rules.LicenseLookupService => "LICENSE-LOOKUP", "Bổ túc tay lái" => "REFRESHER", "Xe nâng" => "FORKLIFT", "Khác" => "OTHER",
+            "Cấp đổi GPLX" => "RENEWAL", Rules.ReplacementService => "REPLACEMENT", Rules.LicenseLookupService => "LICENSE-LOOKUP", Rules.LicenseCorrectionService => "LICENSE-CORRECTION", Rules.LicenseRenewalService => "LICENSE-RENEWAL", "Bổ túc tay lái" => "REFRESHER", "Xe nâng" => "FORKLIFT", "Khác" => "OTHER",
             _ => code
         },
         LegacyCode = code, Name = code,
         Category = code switch
         {
-            "Nâng hạng" => "Upgrade", "Cấp đổi GPLX" or Rules.ReplacementService or Rules.LicenseLookupService => "Procedure", "Bổ túc tay lái" => "Refresher",
+            "Nâng hạng" => "Upgrade", "Cấp đổi GPLX" or Rules.ReplacementService or Rules.LicenseLookupService or Rules.LicenseCorrectionService or Rules.LicenseRenewalService => "Procedure", "Bổ túc tay lái" => "Refresher",
             "Xe nâng" => "Vocational", "Khác" => "Other", _ => "Training"
         }
     };

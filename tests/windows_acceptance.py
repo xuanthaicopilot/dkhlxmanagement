@@ -19,7 +19,7 @@ APP = ["dotnet", os.getenv("DKHLX_TEST_DLL") or str(WEB / "bin" / "Release" / "n
 
 
 @contextmanager
-def server(folder, environment="Development"):
+def server(folder, environment="Development", *, startup_steps=100):
     with socket.socket() as port:
         port.bind(("127.0.0.1", 0))
         api.BASE = f"http://127.0.0.1:{port.getsockname()[1]}"
@@ -43,7 +43,7 @@ def server(folder, environment="Development"):
     with log.open("wb") as output:
         proc = subprocess.Popen(APP, cwd=WEB, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
-            for _ in range(100):
+            for _ in range(startup_steps):
                 if proc.poll() is not None:
                     raise RuntimeError(f"Server exited with {proc.returncode}")
                 try:

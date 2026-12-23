@@ -10,6 +10,7 @@ import {
   methods,
   quote,
   schedule,
+  sumLedger,
   vnTime,
   type Account,
   type Exam,
@@ -62,6 +63,9 @@ export function Payment({ x, exam, ...events }: AccountEditor & { exam?: Exam })
     : []
   const [kind, setKind] = useState(allowed[0] ?? '')
   const partner = !!x.partnerId && kind.startsWith('Tuition')
+  const remaining = Math.max(0, x.adjustedTotal - sumLedger(x.payments, 'Tuition'))
+  const fullTuition = kind === 'TuitionReceipt' && !x.allowsInstallments
+  const fullMessage = 'Dịch vụ này không chia đợt. Cần ghi nhận toàn bộ học phí còn lại: ' + vnd(remaining) + '.'
   return (
     <Editor
       {...events}
@@ -71,6 +75,8 @@ export function Payment({ x, exam, ...events }: AccountEditor & { exam?: Exam })
         const p = buildPayment(data, x.id, exam?.id ?? null, operationId)
         if (!allowed.includes(p.kind) || !['Cash', 'Bank'].includes(p.method))
           throw new Error('Kiểm tra loại và phương thức giao dịch.')
+        if (p.kind === 'TuitionReceipt' && !x.allowsInstallments && p.amount !== remaining)
+          throw new Error(fullMessage)
         const existing = x.payments.some((row) => row.reference === p.reference)
         const recipient = p.recipient === 'Partner' ? x.partner : 'DKHLX'
         const confirm = [
@@ -115,7 +121,8 @@ export function Payment({ x, exam, ...events }: AccountEditor & { exam?: Exam })
           <option value="Bank">Ngân hàng</option>
         </select>
       </label>
-      <Amount name="amount" label="Số tiền" min={1} />
+      {fullTuition && <p className="g5-warn">{fullMessage}</p>}
+      <Amount key={kind} name="amount" label="Số tiền" min={1} value={fullTuition ? remaining : undefined} />
       <label>
         Ngày giao dịch (giờ VN)
         <input name="paidAt" type="datetime-local" required defaultValue={vnTime()} />

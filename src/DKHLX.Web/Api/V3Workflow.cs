@@ -166,6 +166,8 @@ internal static partial class V3
         if (!ctx.User.IsInRole(Roles.Admin) && !ctx.User.IsInRole(rule.Role)) return Results.Forbid();
         Version(step.Version, i.Version);
         var next = Choice(i.Status, StepStates);
+        if (next!=step.Status && next is ("InProgress" or "Done") && JourneyFulfillment(rule.Title))
+            await ServicePaymentPolicy.RequireFullPaymentForProcessing(db,row,features:f);
         var complete = step.Status is "Done" or "Skipped";
         var finishing = next is "Done" or "Skipped";
         Need(next != step.Status && (!complete || !finishing && CanEditDocuments(ctx.User)), "Không thể chuyển trạng thái này.");

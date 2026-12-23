@@ -343,7 +343,7 @@ export function FinanceDetail({ id, notify }: { id: string; notify: Finish }) {
   if (!x) return fallback
   if (String(x.id) !== id) return <p role="alert">Mã hồ sơ trả về không khớp. Không thể tiếp tục.</p>
   const cancelled = x.status === 'Cancelled',
-    pending = x.deal?.medical === 'Pending'
+    pending = x.pendingQuote || x.deal?.medical === 'Pending'
   const tuition = sumLedger(x.payments, 'Tuition'),
     referral = sumLedger(x.payments, 'Referral'),
     due = x.adjustedTotal
@@ -394,7 +394,9 @@ export function FinanceDetail({ id, notify }: { id: string; notify: Finish }) {
         />
       </Panel>
       {host.meta.studentFinance === true && <Breakdown x={x} />}
-      <Panel title="Các đợt học phí">
+      <Panel title={x.allowsInstallments ? 'Các đợt học phí' : 'Thanh toán học phí'}>
+        {!x.allowsInstallments && <p>Không chia đợt. Thu đủ số tiền còn lại trong một lần.
+          {x.installments.length > 0 ? ' Lịch cũ chỉ để đối chiếu, không thể chỉnh hoặc thay thế.' : ''}</p>}
         <Numbers
           items={[
             [
@@ -405,9 +407,11 @@ export function FinanceDetail({ id, notify }: { id: string; notify: Finish }) {
                   ? open.length + '/' + x.installments.length
                   : tuition >= due
                     ? 'Đã đủ'
-                    : x.tuitionDueOn
-                      ? '1/1'
-                      : 'Chưa lập',
+                    : !x.allowsInstallments
+                      ? 'Thu một lần'
+                      : x.tuitionDueOn
+                        ? '1/1'
+                        : 'Chưa lập',
             ],
             [
               'Hạn kế tiếp',
@@ -420,14 +424,15 @@ export function FinanceDetail({ id, notify }: { id: string; notify: Finish }) {
           <progress aria-label="Tiến độ đóng học phí" value={Math.min(tuition, due)} max={due} />
         )}
         {!cancelled && mismatch && (
-          <p className="g5-warn">Lịch cũ khác tổng phải thu. Đặt lại lịch trước khi theo dõi quá hạn.</p>
+          <p className="g5-warn">Lịch cũ khác tổng phải thu. {x.allowsInstallments
+            ? 'Đặt lại lịch trước khi theo dõi quá hạn.' : 'Đối chiếu số còn phải thu ở trên; không chỉnh lịch cũ.'}</p>
         )}
-        {!cancelled && !pending && (due > 0 || !!x.installments.length) && (
+        {x.allowsInstallments && !cancelled && !pending && (due > 0 || !!x.installments.length) && (
           <button type="button" onClick={() => set({ type: 'plan' })}>
             Đặt kế hoạch đóng tiền
           </button>
         )}
-        {ready && !!x.installments.length && (
+        {(ready || !x.allowsInstallments) && !!x.installments.length && (
           <Table
             title="Các đợt học phí"
             rows={x.installments}

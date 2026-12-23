@@ -1,3 +1,5 @@
+import { EnrollmentForm } from './EnrollmentForm.tsx'
+import { StudentServices, type StudentService } from './ServiceHistory.tsx'
 import { lazy, Suspense, useState } from 'react'
 import type { Host } from '../contract.ts'
 import {
@@ -21,6 +23,7 @@ import {
   label,
   local,
   metaList,
+  money,
   now,
   number,
   options,
@@ -48,7 +51,7 @@ type Enrollment = {
   id: number
   contact: { id: number; name: string; phone: string }
   serviceLabel?: string
-  serviceHistory?: { enrollmentId: number; serviceLabel: string; status: string; createdAt: string }[]
+  serviceHistory?: StudentService[]
   service: string
   status: string
   ownerName: string
@@ -64,6 +67,7 @@ type Enrollment = {
   handoverAt: string | null
   createdAt: string
   template: string
+  templateService?: string
   templateVersion: number
   progress: number
   steps: Step[]
@@ -88,6 +92,7 @@ type Training = {
 type Action =
   | 'edit'
   | 'receipt'
+  | 'repairJourney'
   | 'archive'
   | 'leave'
   | 'license'
@@ -187,7 +192,7 @@ function EditAction({
   license,
   back,
   saved,
-}: Edit & { action: Exclude<Action, 'receipt' | 'archive'>; license: License | null }) {
+}: Edit & { action: Exclude<Action, 'receipt' | 'archive' | 'repairJourney'>; license: License | null }) {
   const path = '/enrollments/' + row.id
   const props = { host, onCancel: back, onSaved: saved }
   const [issued] = useState(() => now().slice(0, 10))
@@ -323,28 +328,42 @@ function EditAction({
 }
 function AdvisorReceipt({ host, row, back, saved }: Edit) {
   const [operationId] = useState(() => crypto.randomUUID())
+  const options = useData<{ allowsInstallments: boolean; outstanding: number; pendingQuote: boolean }>(
+    host, '/finance/' + row.id + '/tuition-receipt-options',
+  )
+  if (!options.data) return <State error={options.error} reload={options.reload} />
+  const { allowsInstallments, outstanding, pendingQuote } = options.data
+  if (pendingQuote) return <Section title="Ghi nhận học phí">
+    <p role="status">Chờ chốt phí. Nhờ Tài chính chốt học phí trước khi ghi nhận khoản thu.</p>
+    <button type="button" onClick={back}>Quay lại</button>
+  </Section>
+  const full = 'Dịch vụ này không chia đợt. Cần ghi nhận toàn bộ học phí còn lại: ' + money(outstanding) + '.'
   return (
     <Editor
       host={host}
       title="Ghi nhận học phí"
-      hint="Chỉ ghi khoản đã nhận về DKHLX. Đối chiếu chứng từ trước khi lưu; không dùng để hoàn tiền hoặc sửa mức phí."
+      hint={(allowsInstallments ? '' : full + ' ') +
+        'Chỉ ghi khoản đã nhận về DKHLX. Đối chiếu chứng từ trước khi lưu; không dùng để hoàn tiền hoặc sửa mức phí.'}
       fields={() => [
-        field('amount', 'Số tiền (₫)', '', { type: 'number', min: 1, max: 1000000000, required: true }),
+        field('amount', 'Số tiền (₫)', allowsInstallments ? '' : String(outstanding), { type: 'number', min: 1, max: 1000000000000, required: true }),
         select('method', 'Phương thức', [['Cash', 'Tiền mặt'], ['Bank', 'Chuyển khoản']], '', true),
         required('reference', 'Mã chứng từ', '', 150),
         dateTime('paidAt', 'Ngày giờ thực thu', now(), true),
         memo('notes', 'Ghi chú', '', 500),
       ]}
-      submit={(v) => ({
-        path: '/finance/payments',
-        method: 'POST',
-        body: {
-          enrollmentId: row.id, kind: 'TuitionReceipt', recipient: 'DKHLX',
-          amount: Number(v.amount), method: v.method, reference: v.reference?.trim(), notes: v.notes,
-          paidAt: iso(v.paidAt), operationId,
-        },
-        confirm: 'Lưu khoản đã thu vào sổ giao dịch? Bút toán đã lưu không thể sửa hoặc xóa.',
-      })}
+      submit={(v) => {
+        if (!allowsInstallments && Number(v.amount) !== outstanding) throw new Error(full)
+        return {
+          path: '/finance/payments',
+          method: 'POST',
+          body: {
+            enrollmentId: row.id, kind: 'TuitionReceipt', recipient: 'DKHLX',
+            amount: Number(v.amount), method: v.method, reference: v.reference?.trim(), notes: v.notes,
+            paidAt: iso(v.paidAt), operationId,
+          },
+          confirm: 'Lưu khoản đã thu vào sổ giao dịch? Bút toán đã lưu không thể sửa hoặc xóa.',
+        }
+      }}
       onCancel={back}
       onSaved={saved}
     />
@@ -352,9 +371,11 @@ function AdvisorReceipt({ host, row, back, saved }: Edit) {
 }
 export function StudentDetail({ host, id }: { host: Host; id: string }) {
   const { data: row, error, reload } = useData<Enrollment>(host, '/enrollments/' + id)
-  const training = useData<Training>(host, row ? '/enrollments/' + id + '/training' : null)
+  const paper = !!row && ['Cấp đổi GPLX','Cấp mất GPLX','Cấp lại GPLX','Tra cứu GPLX','Cập nhật thông tin GPLX','Gia hạn GPLX','Gia hạn'].includes(row.service)
+  const training = useData<Training>(host, row && (!paper || row.courseId) ? '/enrollments/' + id + '/training' : null)
   const [action, open] = useState<Action>()
   const [receipt, show] = useState(false)
+  const [adding, add] = useState<string>()
   const back = () => open(undefined)
   const saved = () => {
     back()
@@ -363,6 +384,7 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
     training.reload()
   }
   if (!row) return <State error={error} reload={reload} />
+  if (adding === id) return <EnrollmentForm host={host} contactId={row.contact.id} onCancel={() => add(undefined)} />
   const active = ['Pending', 'Active'].includes(row.status),
     editable = active && coord(host)
   const requiredDocs = row.documents.filter((d) => d.required)
@@ -375,6 +397,14 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
     return Math.floor(total / 60) + ' giờ ' + (total % 60) + ' phút'
   }
   const license = training.data?.license
+  if (action === 'repairJourney') return <Editor host={host}
+    title="Đổi về mẫu đúng dịch vụ"
+    hint="Chỉ xử lý hồ sơ chờ chưa phát sinh tiến độ. Giữ nguyên hồ sơ, hoạt động và giao dịch."
+    fields={[required('reason','Lý do','',300)]}
+    submit={v => ({path:'/enrollments/' + row.id + '/journey-repair',method:'PUT',
+      body:{version:row.version,reason:v.reason},confirm:'Dùng mẫu và checklist mặc định đúng dịch vụ cho hồ sơ này?'})}
+    onCancel={back} onSaved={saved}
+  />
   if (action === 'receipt') return <AdvisorReceipt host={host} row={row} back={back} saved={saved} />
   if (action === 'archive') return (
     <Editor
@@ -429,8 +459,10 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
             ['Trạng thái', host.label(row.status)],
             ['CTV phụ trách', row.ownerName],
             ['Đối tác', row.partner],
-            ['Lớp', row.course],
-            ['Lớp dự kiến', row.requestedCourseId ? '#' + row.requestedCourseId : null],
+            ...(!paper || row.courseId || row.requestedCourseId ? [
+              ['Lớp', row.course] as [string, string | null],
+              ['Lớp dự kiến', row.requestedCourseId ? '#' + row.requestedCourseId : null] as [string, string | null],
+            ] : []),
             ['Bảo lưu đến', day(row.leaveUntil)],
             ['Bàn giao', host.label(row.handoverStatus)],
             ['Ngày ghi danh', host.date(row.createdAt)],
@@ -439,21 +471,18 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           ]}
         />
         {row.handoverEvidence && <p>{row.handoverEvidence}</p>}
-        {row.status === 'Pending' && (
+        {row.templateService && row.templateService !== row.service && <p role="alert">
+          Dịch vụ: {row.service}. Mẫu hiện tại thuộc {row.templateService}.
+          {admin(host) && row.status === 'Pending' && <button onClick={() => open('repairJourney')}>Đổi về mẫu đúng dịch vụ</button>}
+        </p>}
+        {!paper && row.status === 'Pending' && (
           <p className="tr-hint">Lớp dự kiến chưa giữ chỗ. Xác nhận lớp sau khi đủ giấy tờ bắt buộc.</p>
         )}
         <Suspense fallback={<p>Đang tải thao tác…</p>}>
           <LinkedActions host={host} id={row.id} contactId={row.contact.id} onReload={saved} canAdd={active} />
         </Suspense>
       </Section>
-      {!!row.serviceHistory?.length && (
-        <Section title="Lịch sử dịch vụ">
-          <ul>{row.serviceHistory.map((r) => <li key={r.enrollmentId}>
-            {r.serviceLabel} · {host.label(r.status)} · {host.date(r.createdAt)} · #{r.enrollmentId}
-            {r.enrollmentId === row.id && ' (hồ sơ đang xem)'}
-          </li>)}</ul>
-        </Section>
-      )}
+      <StudentServices host={host} history={row.serviceHistory} viewing={row.id} add={() => add(id)} />
       <Section title="Lộ trình học viên">
         <strong>{row.progress}% công đoạn đã hoàn thành hoặc bỏ qua</strong>
         <progress value={row.progress} max={100} />
@@ -521,7 +550,7 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           ]}
         />
       </Section>
-      {!training.data ? (
+      {paper && !row.courseId ? null : !training.data ? (
         <State {...training} />
       ) : (
         <>

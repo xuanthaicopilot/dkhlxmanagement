@@ -29,7 +29,8 @@ def verify(root):
         lookup_id = a.post("/enrollments", {"leadId": lead, "templateId": templates[LOOKUP],
                            "tuitionAgreed": 200_000})["id"]
         loss = a.get(f"/enrollments/{lost_id}")
-        assert LOST in loss["serviceLabel"] and len(loss["steps"]) == 5
+        assert LOST in loss["serviceLabel"]
+        assert [step["title"] for step in loss["steps"]] == ["Kiểm tra hồ sơ", "Ghi danh", "Theo dõi kết quả"]
         assert "license-record" in {x["code"] for x in loss["documents"]}
         assert "health" not in {x["code"] for x in a.get(f"/enrollments/{lookup_id}")["documents"]}
         assert {r["service"] for r in loss["serviceHistory"]} == {LOST, LOOKUP}

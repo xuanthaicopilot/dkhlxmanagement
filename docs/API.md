@@ -156,3 +156,10 @@ Các đợt học phí có ngày tăng dần, tổng bằng học phí thỏa th
 - **Kết quả theo ngày ghi danh:** lấy ghi danh tạo trong kỳ, tiền đến hết kỳ (tính cả thu trước ghi danh nếu có trên sổ); thỏa thuận, giá gốc, người phụ trách và trạng thái hiện tại, không tái hiện lịch sử các trường không có snapshot. Điều chỉnh phải thu chỉ tính đến cuối kỳ. Phải thu/còn phải thu là học phí; hồ sơ hủy không phát sinh phải thu; tiền thu/hoàn thực tế và chi phí đã biết của hồ sơ hủy vẫn được tính. Công nợ sàn 0 theo từng hồ sơ, không lấy dư hồ sơ này bù hồ sơ khác.
 - **Dòng tiền theo ngày giao dịch:** thu/hoàn thực tế trong kỳ, kể cả ghi danh cũ. Người phụ trách hiện tại theo hồ sơ; người ghi theo sổ giao dịch (`CreatedBy`), không ghi đè lịch sử hoặc suy đoán khi thiếu. Tiền bên đối tác dựa trên đối soát học phí, tách khỏi tiền ròng DKHLX.
 - **Lợi nhuận quản trị tạm tính:** thu ròng DKHLX trừ giá gốc và khoản chi phí khám/tra cứu/điều chỉnh đã xác nhận trên thỏa thuận. Giá gốc đọc từ `EnrollmentDeal.ServiceCost` nếu có, dự phòng `Enrollment.BaseCostAgreed`. Thiếu giá gốc hoặc chi phí phát sinh của nhóm thì lợi nhuận nhóm là `null`, khác với lợi nhuận 0. Không tự phân bổ chi phí chung/LIVE, không dùng làm báo cáo thuế hoặc báo cáo lợi nhuận kế toán.
+
+### Chính sách thu học phí theo dịch vụ
+
+- Hạng B (tự động/số sàn) và C1 được lập kế hoạch chia đợt và ghi nhận khoản thu học phí từng phần. Các dịch vụ khác chỉ ghi nhận khoản thu học phí mới bằng **toàn bộ số còn phải thu** sau điều chỉnh, trừ thu ròng đã ghi. Có thể tất toán phần còn lại của hồ sơ từng đóng một phần; hoàn tiền, phí giới thiệu và phí thi lại không đổi.
+- Kế hoạch cũ của dịch vụ không chia đợt vẫn được đọc để đối chiếu, không sửa, thay thế hay xóa qua API lập kế hoạch. Không thay đổi giao dịch và lịch cũ khi nâng cấp.
+- `GET /finance/{id}/tuition-receipt-options` trả `allowsInstallments` và `outstanding`. CTV chỉ tra hồ sơ được phân công; Admin/Tài chính giữ phạm vi hồ sơ hiện có.
+- Hồ sơ mới thuộc nhóm thu đủ trước khi xử lý mà chỉ có số tiền mặc định 0, chưa chốt giá, phải qua bước chốt phí. Giá miễn phí đã chốt vẫn hợp lệ; không gắn nhãn lại các hồ sơ cũ.

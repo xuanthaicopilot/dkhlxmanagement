@@ -16,7 +16,7 @@ TODAY = VN.isoformat()
 TOMORROW = (VN + timedelta(days=1)).isoformat()
 
 
-def seed():
+def seed(service="A1", *, include_exam=True):
     a = api.Client()
     a.login("admin")
     def user(role, **kw):
@@ -27,29 +27,30 @@ def seed():
     user("Coordinator")
     partner = a.post("/partners", dict(name="QA Đối tác", active=True))["id"]
     user("Partner", partnerId=partner)
-    lead = a.post("/leads", dict(name="QA Hà", phone="0900045210", service="A1", source="WEB", ownerId=advisor))
+    lead = a.post("/leads", dict(name="QA Hà", phone="0900045210", service=service, source="WEB", ownerId=advisor))
     user("Student", contactId=lead["contactId"])
-    a.put("/pricing/service", dict(service="A1", baseCost=450000, defaultQuote=1000000))
-    template = next(x["id"] for x in a.get("/templates") if x["service"] == "A1" and x["active"])
+    a.put("/pricing/service", dict(service=service, baseCost=450000, defaultQuote=1000000))
+    template = next(x["id"] for x in a.get("/templates") if x["service"] == service and x["active"])
     deal = dict(procedure="Standard", medical="Self", revenueBasis="Service", useGeneralPrice=True,
                 expectedGeneralQuote=1000000)
     enrollment = a.post("/enrollments", dict(leadId=lead["id"], partnerId=partner, templateId=template,
                         operationId=str(uuid4()), deal=deal, referralAgreed=150000))["id"]
-    course = a.post("/courses", dict(name="QA Lớp A1", service="A1", partnerId=partner, capacity=5,
-                                      startAt=NOW.isoformat(), active=True))["id"]
-    row = api.confirm_documents(a, enrollment)
-    a.put(f"/enrollments/{enrollment}", dict(version=row["version"], status="Active", handoverStatus="NotSent",
-                                              courseId=course, partnerId=partner))
-    exam = dict(title="QA Lượt đầu", service="A1", partnerId=partner, location="QA",
-                startsAt=(NOW+timedelta(days=1)).isoformat())
-    first = a.post("/exam-rounds", exam)["id"]
-    a.post(f"/exam-rounds/{first}/attempts", dict(enrollmentId=enrollment, feeAgreed=0))
-    a.put(f"/exam-rounds/{first}", dict(exam, version=a.get("/exam-rounds")[0]["version"],
-                                        startsAt=(NOW-timedelta(minutes=1)).isoformat()))
-    attempt = a.get(f"/exam-rounds/{first}/attempts")[0]
-    a.put("/exam-attempts/"+str(attempt["id"]), dict(result="Failed", version=attempt["version"]))
-    retry = a.post("/exam-rounds", dict(exam, title="QA Thi lại"))["id"]
-    a.post(f"/exam-rounds/{retry}/attempts", dict(enrollmentId=enrollment, feeAgreed=150000))
+    if include_exam:
+        course = a.post("/courses", dict(name="QA Lớp " + service, service=service, partnerId=partner, capacity=5,
+                                          startAt=NOW.isoformat(), active=True))["id"]
+        row = api.confirm_documents(a, enrollment)
+        a.put(f"/enrollments/{enrollment}", dict(version=row["version"], status="Active", handoverStatus="NotSent",
+                                                  courseId=course, partnerId=partner))
+        exam = dict(title="QA Lượt đầu", service=service, partnerId=partner, location="QA",
+                    startsAt=(NOW+timedelta(days=1)).isoformat())
+        first = a.post("/exam-rounds", exam)["id"]
+        a.post(f"/exam-rounds/{first}/attempts", dict(enrollmentId=enrollment, feeAgreed=0))
+        a.put(f"/exam-rounds/{first}", dict(exam, version=a.get("/exam-rounds")[0]["version"],
+                                            startsAt=(NOW-timedelta(minutes=1)).isoformat()))
+        attempt = a.get(f"/exam-rounds/{first}/attempts")[0]
+        a.put("/exam-attempts/"+str(attempt["id"]), dict(result="Failed", version=attempt["version"]))
+        retry = a.post("/exam-rounds", dict(exam, title="QA Thi lại"))["id"]
+        a.post(f"/exam-rounds/{retry}/attempts", dict(enrollmentId=enrollment, feeAgreed=150000))
 
     # Existing local sandbox adapter only. No outward connections or employee accounts.
     channel = a.post("/live/channels", dict(channelExternalId="qa-finance", username="qa_finance", displayName="QA kênh"))["id"]

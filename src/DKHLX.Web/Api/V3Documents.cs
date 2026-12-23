@@ -13,7 +13,7 @@ namespace DKHLX.Web.Api;
 internal static partial class V3
 {
     private sealed record ChecklistItem(string Code, string Title, bool Required);
-    private sealed record PublishChecklist(string ServiceCode, string PolicyRef, DateTimeOffset EffectiveAt, ChecklistItem[] Items);
+    private sealed record PublishChecklist(string ServiceCode, string PolicyRef, DateTimeOffset EffectiveAt, ChecklistItem[] Items, int? ExpectedRevision = null);
     private sealed record DocumentChange(string Status, Guid? Version, DateOnly? ExpiresOn, string? EvidenceRef, string? Reason);
     private static readonly string[] DocumentStates = ["Missing", "Received", "Verified", "Rejected", "Expired", "NotApplicable"];
     private static DateOnly VietnamToday => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
@@ -28,11 +28,11 @@ internal static partial class V3
             var ordered = oldest == true ? query.OrderBy(t => t.Id) : query.OrderByDescending(t => t.Id);
             var rows = await ordered.Skip((p - 1) * s).Take(s).ToListAsync();
             return Results.Ok(new { page = p, size = s, total = await query.CountAsync(), rows = rows.Select(t => new
-                { t.Id, t.ServiceCode, t.Revision, t.PolicyRef, t.EffectiveAt, t.PublishedAt, items = Items(t) }) });
+                { t.Id, t.ServiceCode, t.Revision, t.PolicyRef, t.EffectiveAt, t.PublishedAt, appliesForNew=features.Enabled(Documents) || t.PublishedBy!="system", items = Items(t) }) });
         }).RequireAuthorization(p => p.RequireRole(Roles.Admin, Roles.Coordinator));
         api.MapPost("/document-templates", async (PublishChecklist input, V3Features features, AppDb db, HttpContext ctx) =>
         {
-            if (!features.Enabled(Documents)) return Results.NotFound();
+            if (!features.Available) return Results.NotFound();
             Need(input.Items is { Length: > 0 and <= 30 }, "Checklist cần từ 1 đến 30 mục.");
             var items = input.Items!.Select(item =>
             {
@@ -48,6 +48,8 @@ internal static partial class V3
             await using var tx = await db.Database.BeginTransactionAsync();
             if (!await db.V3Services.AnyAsync(s => s.Code == service && s.Active)) return Results.NotFound();
             var prior = await db.V3DocumentTemplates.Where(t => t.ServiceCode == service).OrderByDescending(t => t.Revision).FirstOrDefaultAsync();
+            if (input.ExpectedRevision.HasValue && (prior?.Revision ?? 0)!=input.ExpectedRevision.Value)
+                return Results.Conflict(new {error="Checklist vừa thay đổi. Tải lại bản mới nhất."});
             Need(prior == null || prior.EffectiveAt < effectiveAt, "Hiệu lực phải sau phiên bản đã công bố gần nhất.");
             var template = new V3DocumentTemplate
             {
@@ -137,11 +139,12 @@ internal static partial class V3
         return Results.Ok(new { state.Status, state.Version });
     }
 
-    internal static async Task<bool> SnapshotDocuments(AppDb db, Enrollment enrollment, V3Features features)
+    internal static async Task<bool> SnapshotDocuments(AppDb db, Enrollment enrollment, V3Features features, DateTime? asOf = null)
     {
-        if (!features.Enabled(Documents)) return false;
-        var effectiveAt = enrollment.CreatedAt;
-        var template = await db.V3DocumentTemplates.Where(t => t.EffectiveAt <= effectiveAt
+        if (!features.Available) return false;
+        var managed = features.Enabled(Documents);
+        var effectiveAt = asOf ?? enrollment.CreatedAt;
+        var template = await db.V3DocumentTemplates.Where(t => t.EffectiveAt <= effectiveAt && (managed || t.PublishedBy != "system")
             && db.V3Services.Any(s => s.Code == t.ServiceCode && s.LegacyCode == enrollment.Service && s.Active))
             .OrderByDescending(t => t.EffectiveAt).FirstOrDefaultAsync();
         if (template == null) return false;
@@ -149,7 +152,8 @@ internal static partial class V3
             Code = item.Code, Title = item.Title, Required = item.Required }).ToArray();
         db.Documents.AddRange(rows);
         await db.SaveChangesAsync();
-        db.V3DocumentStates.AddRange(rows.Select(doc => new V3DocumentStatus { DocumentId = doc.Id, TemplateId = template.Id }));
+        if (managed) db.V3DocumentStates.AddRange(rows.Select(doc => new V3DocumentStatus { DocumentId = doc.Id, TemplateId = template.Id }));
+        else Audit(db, template.PublishedBy, "Snapshot", "ServiceDocumentChecklist", enrollment.Id);
         return true;
     }
 

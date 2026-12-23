@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ServiceChecklist } from './ServiceChecklist.tsx'
 import type { Host } from '../contract.ts'
 import {
   Editor,
@@ -219,10 +220,30 @@ function Teachers({ host }: { host: Host }) {
     </Section>
   )
 }
+const journeyHelp: Record<string, string[]> = {
+  A1: ['Kiểm tra hồ sơ','Ghi danh','Xếp lớp','Hoàn thành đào tạo','Theo dõi sát hạch','Theo dõi kết quả'],
+  'Cấp đổi GPLX': ['Kiểm tra hồ sơ','Ghi danh','Theo dõi kết quả'],
+  'Cấp mất GPLX': ['Kiểm tra hồ sơ','Ghi danh','Theo dõi kết quả'],
+}
+
 function Templates({ host }: { host: Host }) {
   const { data, error, reload } = useData<Template[]>(host, '/templates')
   const [item, edit] = useState<Template | null>()
   const [selected, show] = useState<Template>()
+  const [panel, setPanel] = useState<'checklist' | 'default'>()
+  const [preset, setPreset] = useState<string>()
+  if (panel === 'checklist') return <ServiceChecklist host={host} back={() => setPanel(undefined)} />
+  if (panel === 'default' && selected && data) return <Editor
+    host={host}
+    title="Chọn mẫu mặc định cho ghi danh mới"
+    hint={selected.service + ' · ' + selected.name + ' v' + selected.version}
+    fields={[]}
+    submit={() => ({ path: '/templates/' + selected.id + '/default', method: 'PUT',
+      body: { expectedDefaultId: data.find((t) => t.service === selected.service && t.isDefault)?.id ?? 0 },
+      confirm: 'Áp dụng mẫu này cho các lần ghi danh mới? Hồ sơ cũ không đổi.' })}
+    onCancel={() => setPanel(undefined)}
+    onSaved={() => { setPanel(undefined); show(undefined); reload() }}
+  />
   if (!data) return <State error={error} reload={reload} />
   if (item !== undefined && admin(host))
     return (
@@ -230,18 +251,18 @@ function Templates({ host }: { host: Host }) {
         host={host}
         title={item ? 'Tạo phiên bản mới' : 'Tạo mẫu lộ trình'}
         fields={[
-          required('name', 'Tên mẫu', item?.name),
+          required('name', 'Tên mẫu', item?.name ?? (preset ? 'Mẫu gợi ý ' + preset : undefined)),
           select(
             'service',
             'Hạng bằng / dịch vụ',
-            options(host, item ? [item.service] : host.services),
-            item?.service ?? 'A1',
+            options(host, item ? [item.service] : preset ? [preset] : host.services),
+            item?.service ?? preset ?? 'A1',
             true,
           ),
           memo(
             'steps',
             'Mỗi dòng: tên bước | số ngày dự kiến (tùy chọn)',
-            item?.steps.map((s) => s.title + (s.dueDays == null ? '' : ' | ' + s.dueDays)).join('\n'),
+            item?.steps.map((s) => s.title + (s.dueDays == null ? '' : ' | ' + s.dueDays)).join('\n') ?? (preset ? journeyHelp[preset]?.join('\n') : undefined),
             12000,
             true,
           ),
@@ -266,10 +287,11 @@ function Templates({ host }: { host: Host }) {
         }}
         onSaved={() => {
           edit(undefined)
+          setPreset(undefined)
           show(undefined)
           reload()
         }}
-        onCancel={() => edit(undefined)}
+        onCancel={() => { edit(undefined); setPreset(undefined) }}
       />
     )
   if (selected)
@@ -288,7 +310,13 @@ function Templates({ host }: { host: Host }) {
             </li>
           ))}
         </ol>
+        {selected.isDefault && <p>Mẫu mặc định hiện tại</p>}
         {admin(host) && selected.active && <button onClick={() => edit(selected)}>Phiên bản mới</button>}
+        {admin(host) && selected.available && !selected.isDefault &&
+          <button onClick={() => setPanel('default')}>Đặt làm mặc định</button>}
+        {admin(host) && journeyHelp[selected.service] && <button onClick={() => { setPreset(selected.service); edit(null) }}>
+          Tạo bản từ mẫu gợi ý
+        </button>}
       </Section>
     )
   return (
@@ -296,9 +324,10 @@ function Templates({ host }: { host: Host }) {
       title="Mẫu lộ trình"
       actions={
         admin(host) && (
-          <button className="primary" onClick={() => edit(null)}>
-            + Tạo mẫu
-          </button>
+          <>
+            <button className="primary" onClick={() => edit(null)}>+ Tạo mẫu</button>
+            <button onClick={() => setPanel('checklist')}>Checklist theo dịch vụ</button>
+          </>
         )
       }
     >
@@ -319,6 +348,7 @@ function Templates({ host }: { host: Host }) {
           ['Dịch vụ', (r) => r.service, (r) => r.service],
           ['Phiên bản', (r) => r.version, (r) => r.version],
           ['Số bước', (r) => r.steps.length, (r) => r.steps.length],
+          ['Mặc định', (r) => r.isDefault ? 'Mặc định' : '—'],
           ['Trạng thái', (r) => (r.active ? 'Đang sử dụng' : 'Đã ngừng sử dụng'), (r) => Number(r.active)],
           [
             'Thao tác',

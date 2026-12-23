@@ -23,6 +23,15 @@ public static class Seed
         if (version is not (SchemaInfo.LegacyVersion or SchemaInfo.CurrentVersion))
             throw new InvalidOperationException("Unsupported SQLite schema. Stop writers and apply the offline upgrades for the applicable source schema.");
         var features = scope.ServiceProvider.GetRequiredService<V3Features>();
+        // Additive companion storage; this does not change the existing V3 schema or its verification stamp.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "EnrollmentServiceAddons" (
+                "EnrollmentId" INTEGER NOT NULL,
+                "Service" TEXT NOT NULL,
+                CONSTRAINT "PK_EnrollmentServiceAddons" PRIMARY KEY ("EnrollmentId", "Service"),
+                CONSTRAINT "FK_EnrollmentServiceAddons_Enrollments_EnrollmentId" FOREIGN KEY ("EnrollmentId") REFERENCES "Enrollments" ("Id") ON DELETE CASCADE
+            );
+            """);
         features.StudentFinance = StudentFinanceSchema.Available(file);
         var bugReports = scope.ServiceProvider.GetRequiredService<BugReportFeatures>();
         try { bugReports.Available = BugReportSchema.Available(file); }
@@ -51,16 +60,18 @@ public static class Seed
             Check(await um.CreateAsync(u, password)); Check(await um.AddToRoleAsync(u, Roles.Admin));
         }
         var configuredTemplates = (await db.Templates.Select(t => t.Service).ToListAsync()).ToHashSet();
-        var newServices = new[] { Rules.ReplacementService, Rules.LicenseLookupService };
+        var newServices = new[] { Rules.ReplacementService, Rules.LicenseLookupService, Rules.LicenseCorrectionService, Rules.LicenseRenewalService };
         {
             foreach (var service in configuredTemplates.Count == 0 ? Rules.ServiceCodes : newServices.Where(s => !configuredTemplates.Contains(s)))
             {
                 string[] labels = service switch
                 {
-                    "A1" or "A" => ["Ghi danh", "Kiểm tra hồ sơ", "Xếp lịch", "Ôn lý thuyết", "Luyện thực hành", "Sát hạch", "Theo dõi nhận GPLX"],
-                    "Cấp đổi GPLX" => ["Tiếp nhận", "Kiểm tra hồ sơ", "Theo dõi nộp hồ sơ", "Theo dõi kết quả"],
-                    Rules.ReplacementService => ["Tiếp nhận yêu cầu", "Kiểm tra thông tin và hồ sơ", "Theo dõi nộp hồ sơ", "Theo dõi kết quả", "Bàn giao kết quả"],
+                    "A1" => ["Kiểm tra hồ sơ", "Ghi danh", "Xếp lớp", "Hoàn thành đào tạo", "Theo dõi sát hạch", "Theo dõi kết quả"],
+                    "A" => ["Ghi danh", "Kiểm tra hồ sơ", "Xếp lịch", "Ôn lý thuyết", "Luyện thực hành", "Sát hạch", "Theo dõi nhận GPLX"],
+                    "Cấp đổi GPLX" or Rules.ReplacementService => ["Kiểm tra hồ sơ", "Ghi danh", "Theo dõi kết quả"],
                     Rules.LicenseLookupService => ["Tiếp nhận yêu cầu", "Xác minh thông tin tra cứu", "Tra cứu hồ sơ", "Đối chiếu và thông báo kết quả"],
+                    Rules.LicenseCorrectionService => ["Tiếp nhận yêu cầu", "Đối chiếu thông tin cần cập nhật", "Theo dõi cập nhật thông tin", "Xác nhận kết quả"],
+                    Rules.LicenseRenewalService => ["Tiếp nhận yêu cầu", "Kiểm tra thông tin và hồ sơ", "Theo dõi nộp hồ sơ", "Theo dõi kết quả", "Bàn giao kết quả"],
                     "Bổ túc tay lái" => ["Xác nhận nhu cầu", "Xếp lịch", "Thực hành", "Hoàn thành"],
                     _ => ["Ghi danh", "Kiểm tra hồ sơ", "Bàn giao", "Xếp lớp", "Theo dõi đào tạo", "Hoàn thành đào tạo", "Theo dõi sát hạch", "Theo dõi kết quả"]
                 };

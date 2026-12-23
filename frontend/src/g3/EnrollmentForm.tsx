@@ -38,7 +38,10 @@ type Matches = { count: number; visible: (Named & { area: string })[] }
 type Tariff = { service: string; defaultQuote: number; baseCost?: number }
 const lost = 'Cấp mất GPLX',
   exchange = 'Cấp đổi GPLX',
-  lookupService = 'Tra cứu GPLX'
+  lookupService = 'Tra cứu GPLX',
+  renewalService = 'Gia hạn GPLX'
+const allowsAddons = (service: string) => [lost, exchange, 'Nâng hạng', renewalService].includes(service)
+const chargesCurrentAddonFee = (service: string) => service === lost || service === exchange
 const defaultBaseCost = (service: string) => service === lost ? 700_000 : service === lookupService ? 70_000 : null
 function priceFor(service: string, prices: Tariff[]) {
   return prices.find((p) => p.service === service)
@@ -212,7 +215,9 @@ function Enrollment({
       </div>
     )
   const lead = leads.data
-  const ts = paths.data.filter((t) => t.active && (!lead || lead.service === t.service))
+  const ts = paths.data.filter((t) => (t.available ?? t.active) && (!lead || lead.service === t.service))
+    .sort((a,b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+  const primary = direct && ts.some((t) => t.isDefault) ? ts.filter((t) => t.isDefault) : ts
   if (!ts.length || (lead && ['Lost', 'Converted'].includes(lead.status)))
     return (
       <div>
@@ -271,13 +276,13 @@ function Enrollment({
           select(
             'templateId',
             direct ? 'Dịch vụ / hạng bằng' : 'Mẫu lộ trình',
-            ts.map((t) => [
+            primary.map((t) => [
               t.id,
               t.service +
                 ' · ' +
                 t.name +
                 ' v' +
-                t.version,
+                t.version + (t.isDefault ? ' · Mặc định' : ''),
             ]),
             '',
             true,
@@ -308,6 +313,10 @@ function Enrollment({
           ...(paper || upgrade
             ? [select('licenseClass', 'Hạng bằng cần cấp', options(host, identity), '', true)]
             : []),
+          ...(allowsAddons(current) ? [
+            check('lookup', 'Tra cứu GPLX' + (adminPrice && paper ? ' · +' + money(extra) : ' · dịch vụ kèm theo')),
+            check('correction', 'Cập nhật thông tin GPLX' + (adminPrice && paper ? ' · +' + money(extra) : ' · dịch vụ kèm theo')),
+          ] : []),
           ...(!adminPrice
             ? []
             : [
@@ -335,12 +344,6 @@ function Enrollment({
                         'Unspecified',
                         true,
                       )]),
-                      ...(paper
-                        ? [
-                            check('lookup', 'Tra cứu · +' + money(extra)),
-                            check('correction', 'Cập nhật thông tin sai · +' + money(extra)),
-                          ]
-                        : []),
                       field('tuitionDueOn', 'Hạn chung nếu chưa chia đợt', '', { type: 'date' }),
                       select(
                         'revenueBasis',
@@ -374,8 +377,8 @@ function Enrollment({
         const total = tariff && v.manualQuote !== 'true' ? tariff.defaultQuote : number(v.quotedPrice)
         const extras = [
           ['medicalCost', current !== lookupService && v.medical === 'Center'],
-          ['lookupCost', v.lookup === 'true'],
-          ['correctionCost', v.correction === 'true'],
+          ['lookupCost', direct && adminPrice && chargesCurrentAddonFee(current) && v.lookup === 'true'],
+          ['correctionCost', direct && adminPrice && chargesCurrentAddonFee(current) && v.correction === 'true'],
         ] as const
         const chargedCosts = extras.filter(([, applies]) => applies)
         const surcharges = chargedCosts.length
@@ -390,6 +393,12 @@ function Enrollment({
               : NaN) - cost
         return (
           <div className="tr-money" aria-live="polite">
+            {(() => {
+              const template = ts.find((t) => t.id === number(v.templateId))
+              return template ? <details><summary>Lộ trình áp dụng khi ghi danh</summary><ol>
+                {template.steps.map((s) => <li key={s.position}>{s.title}</li>)}
+              </ol></details> : null
+            })()}
             {current &&
               (tariff
                 ? 'Giá chung: ' +
@@ -426,6 +435,7 @@ function Enrollment({
         if (!current) throw new InputError('Cần chọn dịch vụ.')
         const common = {
           operationId,
+          addons: allowsAddons(current) ? { lookup: v.lookup === 'true', correction: v.correction === 'true' } : null,
           templateId: Number(v.templateId),
           ownerId: v.ownerId || null,
           partnerId: number(v.partnerId),
@@ -460,8 +470,8 @@ function Enrollment({
           ...(adminPrice
             ? {
                 medical: current === lookupService ? 'Unspecified' : v.medical,
-                lookup: v.lookup === 'true',
-                correction: v.correction === 'true',
+                lookup: chargesCurrentAddonFee(current) && v.lookup === 'true',
+                correction: chargesCurrentAddonFee(current) && v.correction === 'true',
                 quotedPrice: useGeneralPrice ? null : number(v.quotedPrice),
                 serviceCost: tariff ? null : number(v.serviceCost),
                 useCatalogCost: !!tariff,

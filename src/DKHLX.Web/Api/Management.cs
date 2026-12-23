@@ -187,14 +187,15 @@ public static partial class Management
             return Results.Ok(Page(rows.Select(r=>new { r.Id,r.ContactId,r.name,r.phone,r.Service,r.Status,r.HandoverStatus,r.partner,
                 r.course,r.steps,r.done,r.missingDocuments,r.CreatedAt,r.Version,serviceLabel=deals.GetValueOrDefault(r.Id)?.Label(r.Service)??r.Service }).ToList(),total,p,s));
         });
+        e.MapPut("/{id:int}/journey-repair",RepairEnrollmentJourney).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         e.MapGet("/{id:int}",async(int id,AppDb db,ClaimsPrincipal u,V3Features features)=>{
-            var x=await Enrollments(db,u).Include(x=>x.Contact).Include(x=>x.Partner).Include(x=>x.Course).Include(x=>x.Steps).Include(x=>x.JourneyTemplate).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();var docs=await db.Documents.Where(d=>d.EnrollmentId==id).Select(d=>new{d.Id,d.Title,d.Code,d.Required,d.Complete,d.CompletedAt}).ToListAsync();var acts=await Workflows.Visible(db,u).Where(d=>d.EnrollmentId==id).OrderByDescending(d=>d.Id).Select(d=>new{d.Id,d.Title,d.Kind,d.Notes,d.Done,d.DueAt,d.Version,d.State,d.Outcome,d.OwnerId,d.ActualAt,d.CompletedAt,d.NextStep}).ToListAsync();var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync();var deal=features.StudentFinance?await db.EnrollmentDeals.FindAsync(id):null;return Results.Ok(new{x.Id,serviceLabel=deal?.Label(x.Service)??x.Service,serviceHistory=await ServiceHistory(db,features,Enrollments(db,u).Where(e=>e.ContactId==x.ContactId)),contact=new{x.Contact.Id,x.Contact.Name,phone=MaskPhone(x.Contact.Phone,IsAdmin(u) || u.IsInRole(Roles.Advisor))},x.ContactId,x.LeadId,x.Service,x.PartnerId,x.CourseId,x.RequestedCourseId,x.LeaveUntil,x.LeaveReason,x.OwnerId,ownerName,x.Status,x.HandoverStatus,x.HandoverEvidence,x.HandoverAt,x.CreatedAt,x.Version,canArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Enrollment",id,u),partner=x.Partner?.Name,course=x.Course?.Name,template=x.JourneyTemplate.Name,templateVersion=x.JourneyTemplate.Version,progress=Progress(x.Steps),steps=x.Steps.OrderBy(s=>s.Position).Select(s=>new{s.Id,s.Title,s.Position,s.Status,s.DueAt,s.CompletedAt,s.Notes,s.Version}),documents=docs,activities=acts});
+            var x=await Enrollments(db,u).Include(x=>x.Contact).Include(x=>x.Partner).Include(x=>x.Course).Include(x=>x.Steps).Include(x=>x.JourneyTemplate).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();var docs=await db.Documents.Where(d=>d.EnrollmentId==id).Select(d=>new{d.Id,d.Title,d.Code,d.Required,d.Complete,d.CompletedAt}).ToListAsync();var acts=await Workflows.Visible(db,u).Where(d=>d.EnrollmentId==id).OrderByDescending(d=>d.Id).Select(d=>new{d.Id,d.Title,d.Kind,d.Notes,d.Done,d.DueAt,d.Version,d.State,d.Outcome,d.OwnerId,d.ActualAt,d.CompletedAt,d.NextStep}).ToListAsync();var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync();var deal=features.StudentFinance?await db.EnrollmentDeals.FindAsync(id):null;return Results.Ok(new{x.Id,serviceLabel=deal?.Label(x.Service)??x.Service,serviceHistory=await ServiceHistory(db,features,Enrollments(db,u).Where(e=>e.ContactId==x.ContactId)),contact=new{x.Contact.Id,x.Contact.Name,phone=MaskPhone(x.Contact.Phone,IsAdmin(u) || u.IsInRole(Roles.Advisor))},x.ContactId,x.LeadId,x.Service,x.PartnerId,x.CourseId,x.RequestedCourseId,x.LeaveUntil,x.LeaveReason,x.OwnerId,ownerName,x.Status,x.HandoverStatus,x.HandoverEvidence,x.HandoverAt,x.CreatedAt,x.Version,canArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Enrollment",id,u),partner=x.Partner?.Name,course=x.Course?.Name,template=x.JourneyTemplate.Name,templateService=x.JourneyTemplate.Service,templateVersion=x.JourneyTemplate.Version,progress=Progress(x.Steps),steps=x.Steps.OrderBy(s=>s.Position).Select(s=>new{s.Id,s.Title,s.Position,s.Status,s.DueAt,s.CompletedAt,s.Notes,s.Version}),documents=docs,activities=acts});
         });
         e.MapPost("",async(EnrollmentInput i,AppDb db,ClaimsPrincipal u,V3Features features,IConfiguration cfg)=>{
             await using var tx=await db.Database.BeginTransactionAsync();Lead? lead=null;int cid;string service;string owner;
             Need((i.LeadId.HasValue?1:0)+(i.ContactId.HasValue?1:0)+(i.NewContact!=null?1:0)==1,
                 "Chọn duy nhất một nguồn ghi danh: Lead, hồ sơ cũ hoặc người mới.");
-            if (i.NewContact != null || i.Deal != null) Need(i.OperationId.HasValue && i.OperationId != Guid.Empty, "Thiếu mã thao tác.");
+            if (i.NewContact != null || i.Deal != null || i.Addons is { Lookup: true } or { Correction: true }) Need(i.OperationId.HasValue && i.OperationId != Guid.Empty, "Thiếu mã thao tác.");
             if (i.OperationId is Guid operation)
             {
                 var key = operation.ToString();
@@ -215,6 +216,10 @@ public static partial class Management
             CheckDays(null,i.TuitionDueOn);
             Need(!i.UseGeneralPrice || i.Deal == null && i.PriceVersionId == null && i.TuitionAgreed == 0,
                 "Không kết hợp giá chung và giá khác trên cùng hồ sơ.");
+            var lookupAddon = i.Addons?.Lookup == true || i.Deal?.Lookup == true;
+            var correctionAddon = i.Addons?.Correction == true || i.Deal?.Correction == true;
+            Need(!(lookupAddon || correctionAddon) || AllowsServiceAddons(service),
+                "Chỉ hồ sơ cấp đổi, cấp mất, nâng hạng hoặc gia hạn mới có dịch vụ kèm theo.");
             var tariffKey = TariffKey(service, i.Deal?.Procedure);
             var tariff = await db.ServicePrices.AsNoTracking().SingleOrDefaultAsync(p => p.Service == tariffKey);
             if (i.UseGeneralPrice) CheckGeneralPrice(tariff, i.ExpectedGeneralQuote);
@@ -240,11 +245,17 @@ public static partial class Management
                 db.EnrollmentDeals.Add(deal);
                 x.BaseCostAgreed=deal.ServiceCost;
             }
+            if (lookupAddon) db.EnrollmentServiceAddons.Add(new() { EnrollmentId = x.Id, Service = LicenseLookupService });
+            if (correctionAddon) db.EnrollmentServiceAddons.Add(new() { EnrollmentId = x.Id, Service = LicenseCorrectionService });
             if (i.OperationId.HasValue) Audit(db,Actor(u),"Create","EnrollmentRequest",i.OperationId.Value);
             if (i.UseGeneralPrice || i.Deal?.UseGeneralPrice == true)
                 AuditChange(db,u,"EnrollmentDefaultPrice",x.Id,new { },new { Tariff = tariffKey, DefaultQuote = tariff!.DefaultQuote });
             if (deal?.Medical != "Pending") await V3.SnapshotTerms(db,x,i,features,u);
             else Need(i.PricingReasonRef == null,"Chưa xác nhận giá.");
+            // Intake's default zero is not evidence of an approved free service.
+            if (ServicePaymentPolicy.RequiresFullPayment(x.Service) && x.TuitionAgreed == 0 && deal == null
+                && !i.UseGeneralPrice && i.PriceVersionId == null && i.PricingReasonRef == null)
+                ServicePaymentPolicy.RecordUnpricedEnrollment(db, x, Actor(u));
             if (!await V3.SnapshotDocuments(db,x,features)) await AddStandardDocuments(db,x);
             await db.SaveChangesAsync();
             await SyncDocuments(db,x,Actor(u));
@@ -254,6 +265,8 @@ public static partial class Management
         });
         e.MapPut("/{id:int}",async(int id,EnrollmentEdit i,AppDb db,ClaimsPrincipal u,V3Features features)=>{
             await using var tx=await db.Database.BeginTransactionAsync();var x=await Enrollments(db,u).Include(x=>x.Contact).Include(x=>x.Steps).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();Version(x.Version,i.Version);var status=Choice(i.Status,EnrollmentStates);Need(x.ReferralAgreed==0||i.PartnerId.HasValue,"Cần giữ đối tác khi có thỏa thuận phí giới thiệu.");var hand=Choice(i.HandoverStatus,HandoverStates);Need(x.Status!="Cancelled"&&x.Status!="Completed"||IsAdmin(u),"Hồ sơ đã đóng.");if(status=="Completed")Need(x.Steps.All(s=>s.Status is "Done" or "Skipped"),"Cần xử lý toàn bộ công đoạn trước khi hoàn thành.");if(x.PartnerId!=i.PartnerId){Need(!await db.Payments.AnyAsync(p=>p.EnrollmentId==id),"Không đổi đối tác khi đã phát sinh giao dịch; cần xử lý đối soát trước.");Need(x.HandoverStatus=="NotSent"||IsAdmin(u),"Chỉ admin được đổi đối tác đã bàn giao.");Need(hand=="NotSent","Đổi đối tác phải đặt lại trạng thái chưa bàn giao.");}
+            if (x.Status!=status && status is ("Active" or "Completed"))
+                await ServicePaymentPolicy.RequireFullPaymentForProcessing(db,x,features:features);
             if(x.PartnerId!=i.PartnerId||x.CourseId!=i.CourseId||(x.Status=="Cancelled"&&status!="Cancelled"))await ValidateCourse(db,i.PartnerId,i.CourseId,x.Service,id);
             if(i.CourseId.HasValue && (x.CourseId!=i.CourseId || x.Status=="Cancelled" && status!="Cancelled"))
             {
@@ -298,8 +311,8 @@ public static partial class Management
             await tx.CommitAsync();
             return Results.Ok();
         });
-        e.MapPut("/{id:int}/steps/{stepId:int}",async(int id,int stepId,StepInput i,AppDb db,ClaimsPrincipal u)=>{
-            await using var tx=await db.Database.BeginTransactionAsync();var x=await Enrollments(db,u).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();Need(x.Status is "Pending" or "Active","Hồ sơ đã đóng.");var s=await db.StudentSteps.SingleOrDefaultAsync(s=>s.Id==stepId&&s.EnrollmentId==id);if(s==null)return Results.NotFound();if(await V3.ManagedWorkflow(db,x.JourneyTemplateId))return Results.Conflict(new{error="Cập nhật bước theo lộ trình V3."});Version(s.Version,i.Version);s.Status=Choice(i.Status,StepStates);s.DueAt=Utc(i.DueAt);s.Notes=Text(i.Notes,1000);s.CompletedAt=s.Status is "Done" or "Skipped"?s.CompletedAt??Now:null;s.Version=Guid.NewGuid();Audit(db,Actor(u),"Update","StudentStep",s.Id);await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
+        e.MapPut("/{id:int}/steps/{stepId:int}",async(int id,int stepId,StepInput i,AppDb db,ClaimsPrincipal u,V3Features features)=>{
+            await using var tx=await db.Database.BeginTransactionAsync();var x=await Enrollments(db,u).SingleOrDefaultAsync(x=>x.Id==id);if(x==null)return Results.NotFound();Need(x.Status is "Pending" or "Active","Hồ sơ đã đóng.");var s=await db.StudentSteps.SingleOrDefaultAsync(s=>s.Id==stepId&&s.EnrollmentId==id);if(s==null)return Results.NotFound();if(await V3.ManagedWorkflow(db,x.JourneyTemplateId))return Results.Conflict(new{error="Cập nhật bước theo lộ trình V3."});Version(s.Version,i.Version);var next=Choice(i.Status,StepStates);if(next!=s.Status && next is ("InProgress" or "Done") && JourneyFulfillment(s.Title))await ServicePaymentPolicy.RequireFullPaymentForProcessing(db,x,features:features);s.Status=next;s.DueAt=Utc(i.DueAt);s.Notes=Text(i.Notes,1000);s.CompletedAt=s.Status is "Done" or "Skipped"?s.CompletedAt??Now:null;s.Version=Guid.NewGuid();Audit(db,Actor(u),"Update","StudentStep",s.Id);await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok();
         });
         e.MapPost("/{id:int}/documents",async(int id,DocInput i,AppDb db,ClaimsPrincipal u)=>{
             if(!await Enrollments(db,u).AnyAsync(x=>x.Id==id&&x.Status!="Cancelled"&&x.Status!="Completed"))return Results.NotFound();var d=new DocumentCheck{EnrollmentId=id,Title=Required(i.Title),Complete=i.Complete,CompletedAt=i.Complete?Now:null};db.Documents.Add(d);await db.SaveChangesAsync();Audit(db,Actor(u),"Create","DocumentCheck",d.Id);await db.SaveChangesAsync();return Results.Ok(new{d.Id});

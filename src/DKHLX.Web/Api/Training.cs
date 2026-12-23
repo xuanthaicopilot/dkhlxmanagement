@@ -21,6 +21,9 @@ public static partial class Management
     {
         if (await V3.SchemaAvailable(db) && await db.V3DocumentStates.AnyAsync(s => s.TemplateId != null
             && db.Documents.Any(d => d.Id == s.DocumentId && d.EnrollmentId == enrollment.Id))) return;
+        var recordId = enrollment.Id.ToString();
+        if (await db.AuditLogs.AnyAsync(x=>x.Entity=="ServiceDocumentChecklist" && x.Action=="Snapshot" && x.RecordId==recordId)
+            && await db.Documents.AnyAsync(d=>d.EnrollmentId==enrollment.Id)) return;
         var codes = await db.Documents.Where(x => x.EnrollmentId == enrollment.Id).Select(x => x.Code).ToListAsync();
         var checklist = InitialServiceDocuments(enrollment.Service)?.Select(d => (d.Code, d.Title, d.Required)) ?? StandardDocuments;
         foreach (var (code, title, required) in checklist.Where(x => !codes.Contains(x.Code)))

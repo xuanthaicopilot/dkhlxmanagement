@@ -98,6 +98,8 @@ public static partial class Management
         Version(row.Version,input.Version);
         Need(row.Status!="Cancelled","Hồ sơ đã hủy.");
         Need(input.Lines is {Count:<=24},"Tối đa 24 đợt thanh toán.");
+        // Existing schedules are retained verbatim for disallowed services, including an attempted clear.
+        Need(ServicePaymentPolicy.AllowsInstallments(row.Service), ServicePaymentPolicy.InstallmentMessage);
         var lines=input.Lines!;
         Need(lines.All(x=>x!=null&&x.Amount>0&&x.DueOn.Year is >=2000 and <9999&&Money(x.Amount)==x.Amount),"Kiểm tra số tiền và ngày hạn mỗi đợt.");
         Need(lines.Select(x=>x.DueOn).SequenceEqual(lines.Select(x=>x.DueOn).Distinct().Order()),"Các đợt phải có ngày hạn tăng dần.");

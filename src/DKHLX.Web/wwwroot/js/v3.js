@@ -65,10 +65,10 @@ async function v3StudentDetail(id) {
         await render();
     };
     const services = data.serviceHistory ?? [];
-    const current = [...new Set(services.filter(x=>['Pending','Active'].includes(x.status)).map(x=>x.serviceLabel))];
+    const current = services.filter(x=>['Pending','Active'].includes(x.status)).length;
     const list = () => detail.replaceChildren(...[
-        panel('Dịch vụ của học viên', el('p','','Đang sử dụng: '+(current.join(' · ')||'Không có ghi danh đang mở')),
-            serviceHistoryPanel(services)),
+        panel('Dịch vụ của học viên', el('p','','Dịch vụ trong hồ sơ đang mở: '+current),
+            serviceHistoryPanel(services,null,data)),
         panel('Ghi danh', table([
             ['Mã', r => r.id], ['Dịch vụ', r => r.service], ['Trạng thái', r => v3Label(r.status)],
             ['Thao tác', r => el('div','row',btn('Xem hồ sơ', () => refresh(() => v3EnrollmentDetail(r, detail, list))),finance()?btn('Tài chính',()=>financeDetail(r.id)):null)]

@@ -59,6 +59,12 @@ public static partial class Management
                 Referral=g.Sum(x=>x.Kind=="ReferralReceipt"?x.Amount:x.Kind=="ReferralRefund"?-x.Amount:0),
                 Dkhlx=g.Sum(x=>x.Recipient!="DKHLX"?0:x.Kind=="TuitionReceipt"?x.Amount:x.Kind=="TuitionRefund"?-x.Amount:0)
             }).ToDictionaryAsync(x=>x.Id);
+        var candidateIds = accounts.Where(x => ServicePaymentPolicy.NeedsQuoteMarker(x.Service, x.TuitionAgreed,
+            checked(x.TuitionAgreed + adjustments.GetValueOrDefault(x.Id)), deals.GetValueOrDefault(x.Id)?.Medical))
+            .Select(x => x.Id.ToString()).ToArray();
+        var unpriced = candidateIds.Length == 0 ? new HashSet<string>() :
+            (await ServicePaymentPolicy.UnpricedQuoteMarkers(db).Where(x => candidateIds.Contains(x.RecordId))
+                .Select(x => x.RecordId).ToListAsync()).ToHashSet();
         var balances=accounts.Select(x=>
         {
             var payments=ledger.GetValueOrDefault(x.Id);
@@ -98,7 +104,7 @@ public static partial class Management
             return new
             {
                 x.Id,x.Name,x.Service,x.Status,x.Partner,x.TuitionAgreed,x.ReferralAgreed,x.TuitionDueOn,x.Version,NextDue=nextDue,
-                PendingQuote=deal?.Medical=="Pending",AdjustedTotal=adjusted, ServiceLabel=deal?.Label(x.Service)??x.Service, Margin=margin, EmployeeId=owner,
+                PendingQuote=deal?.Medical=="Pending"||unpriced.Contains(x.Id.ToString()),AdjustedTotal=adjusted, ServiceLabel=deal?.Label(x.Service)??x.Service, Margin=margin, EmployeeId=owner,
                 Employee=owners.GetValueOrDefault(owner,"Chưa xác định"), Cost=deal?.Cost, ScheduleNeedsReview=review,
                 InstallmentsRemaining=remaining, FinalDue=review || cancelled ? null : slices.LastOrDefault()?.DueOn ?? x.TuitionDueOn,
                 TuitionPaid=tuition,ReferralPaid=referral,TuitionDkhlx=dkhlx,TuitionPartner=tuition-dkhlx,

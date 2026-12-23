@@ -32,10 +32,10 @@ def exercise(folder):
     with closing(sqlite3.connect(folder / "data" / "dkhlx.db")) as sql:
         owner = sql.execute("SELECT Id FROM AspNetUsers WHERE UserName='qa_owner'").fetchone()[0]
     partner = a.post("/partners", {"name": "QA Partner", "active": True})["id"]
-    template = next(t["id"] for t in a.get("/templates") if t["service"] == "A1" and t["active"])
+    template = next(t["id"] for t in a.get("/templates") if t["service"] == "B tự động" and t["active"])
 
     def create(n, source, expanded=True):
-        lead = a.post("/leads", {"name": f"Synthetic QA {n}", "phone": f"090000010{n}", "service": "A1", "source": source})
+        lead = a.post("/leads", {"name": f"Synthetic QA {n}", "phone": f"090000010{n}", "service": "B tự động", "source": source})
         return a.post("/enrollments", {"leadId": lead["id"], "templateId": template,
             "ownerId": owner if expanded else None, "partnerId": partner, "tuitionAgreed": 1000, "referralAgreed": 0})["id"]
 
@@ -95,7 +95,7 @@ def exercise(folder):
     assert only_current["byOwner"][0]["label"] == "=CTV QA"
     assert report(fin, owner="unassigned")["totals"]["missingCost"] == 1
     assert report(fin, source="Phone")["totals"]["profit"] == 70
-    assert report(fin, service="A1", owner=owner)["cash"]["net"] == 250
+    assert report(fin, service="B tự động", owner=owner)["cash"]["net"] == 250
     assert report(fin, source="Zalo")["totals"]["profit"] is None
     assert report(fin, source="nonexistent")["totals"]["enrolled"] == 0
     api.check("filters combine, owner and recorder never conflated, no learner identity")

@@ -18,7 +18,7 @@ flags = {"V3__Enabled": "true", "V3__Modules__Finance": "true",
          "EulerAlerts__Manage": "false", "EulerWebhook__AutoConnect": "false",
          "OfficeAutomation__Enabled": "false"}
 with patch.dict(os.environ, flags), TemporaryDirectory() as root, server(Path(root)), sync_playwright() as pw:
-    a, eid, _ = seed()
+    a, eid, _ = seed("B tự động", include_exam=False)
     path = f"/finance/{eid}"
     def deal_payload(price, ref=None):
         x = a.get(path)
