@@ -46,6 +46,37 @@ export function combineQrResults(entries:QrIdentity[]):{rows:QrIdentity[];confli
   return {rows:[...rows.values()],conflict}
 }
 
+// Explicit separable bicubic interpolation avoids browser/GPU-specific
+// smoothing differences on densely printed, compressed QR modules.
+function cubicWeight(x:number){
+  x=Math.abs(x)
+  return x<1?1.5*x*x*x-2.5*x*x+1:x<2?-.5*x*x*x+2.5*x*x-4*x+2:0
+}
+export function enlargeQr2x(src:Uint8ClampedArray,sw:number,sh:number):ImageData{
+  const dw=sw*2,dh=sh*2,tmp=new Uint8ClampedArray(dw*sh*4),out=new Uint8ClampedArray(dw*dh*4)
+  for(let x=0;x<dw;x++){
+    const px=(x+.5)/2-.5,start=Math.floor(px)-1
+    const taps=[] as {index:number;weight:number}[]
+    for(let i=start;i<start+4;i++)if(i>=0&&i<sw)taps.push({index:i,weight:cubicWeight(px-i)})
+    const z=taps.reduce((a,t)=>a+t.weight,0)
+    for(let y=0;y<sh;y++)for(let c=0;c<4;c++){
+      let a=0;for(const t of taps)a+=src[(y*sw+t.index)*4+c]!*t.weight
+      tmp[(y*dw+x)*4+c]=a/z
+    }
+  }
+  for(let y=0;y<dh;y++){
+    const py=(y+.5)/2-.5,start=Math.floor(py)-1
+    const taps=[] as {index:number;weight:number}[]
+    for(let i=start;i<start+4;i++)if(i>=0&&i<sh)taps.push({index:i,weight:cubicWeight(py-i)})
+    const z=taps.reduce((a,t)=>a+t.weight,0)
+    for(let x=0;x<dw;x++)for(let c=0;c<4;c++){
+      let a=0;for(const t of taps)a+=tmp[(t.index*dw+x)*4+c]!*t.weight
+      out[(y*dw+x)*4+c]=a/z
+    }
+  }
+  return new ImageData(out,dw,dh)
+}
+
 export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
   if(file.size>20*1024*1024||!file.type.startsWith('image/'))return []
   // Dynamic import keeps the decoder out of the regular Khách landing flow.
@@ -72,6 +103,31 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
     // Retry overlapping crops when the code occupies only a small corner of the card photo.
     const cw=Math.ceil(w*.68),ch=Math.ceil(h*.68)
     for(const [x,y] of [[0,0],[w-cw,0],[0,h-ch],[w-cw,h-ch]])read(x!,y!,cw,ch)
+    if(matches.size)return [...matches.values()].slice(0,5)
+    // Real photographed cards can have small, noisy QR modules even at 2K.
+    // Crop directly from the original image, then enlarge only that region.
+    // The 22% x 32% corner search is bounded; no full-image upscaling.
+    const bw=bitmap.width,bh=bitmap.height
+    const regions=[[.77,.01,.99,.33],[.01,.01,.23,.33],[.77,.67,.99,.99],[.01,.67,.23,.99]]
+    const focused=document.createElement('canvas')
+    const fctx=focused.getContext('2d',{willReadFrequently:true})
+    if(!fctx)return []
+    for(const [left,top,right,bottom] of regions){
+      const sx=Math.floor(bw*left!),sy=Math.floor(bh*top!)
+      const sw=Math.max(1,Math.floor(bw*right!)-sx),sh=Math.max(1,Math.floor(bh*bottom!)-sy)
+      if(sw<24||sh<24)continue
+      const scale=Math.min(1,Math.sqrt(450000/(sw*sh)),900/Math.max(sw,sh))
+      focused.width=Math.max(1,Math.round(sw*scale));focused.height=Math.max(1,Math.round(sh*scale))
+      fctx.imageSmoothingEnabled=true;fctx.imageSmoothingQuality='high'
+      fctx.fillStyle='#fff';fctx.fillRect(0,0,focused.width,focused.height)
+      fctx.drawImage(bitmap,sx,sy,sw,sh,0,0,focused.width,focused.height)
+      const raw=fctx.getImageData(0,0,focused.width,focused.height)
+      const pixels=enlargeQr2x(raw.data,raw.width,raw.height)
+      const result=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})
+      if(result){const identity=parseCccdQr(result.data);if(identity)matches.set(JSON.stringify(identity),identity)}
+      // Yield between expensive corner passes to keep UI responsive.
+      await new Promise<void>(resolve=>setTimeout(resolve,0))
+    }
     return [...matches.values()].slice(0,5)
   }finally{bitmap.close()}
 }

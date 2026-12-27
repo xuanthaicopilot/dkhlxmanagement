@@ -21,3 +21,5 @@ Run `tests/license_lookup_register.py` only on a fresh isolated loopback QA depl
 
 ### QR preview
 Intake shows seven candidate fields: current ID, old ID, name, sex, birth date, permanent address and issue date. Missing or invalid optional fields are marked unknown. Conflicting same-ID fields between scans block intake. Extra fields are ephemeral UI state only, never included in API submission or logs; no new schema or automatic contact updates.
+
+For small/blurred QR symbols, the browser tries bounded tight corner crops directly from the original image, with deterministic 2× bicubic interpolation before OCR fallback. No raw customer example is retained in the repository or sent to an external decoder. Synthetic fixtures must not contain real identity data.
