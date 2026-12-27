@@ -38,7 +38,8 @@ public static partial class Management
             var rows = await ordered.Skip((p-1)*s).Take(s).Select(x => new { x.Id, x.ContactId, name=x.Contact.Name,
                 phone=MaskPhone(x.Contact.Phone,IsAdmin(u)), x.Service, x.Source, x.Status, x.OwnerId, x.FollowUpAt,
                 x.CreatedAt, x.LastInteractionAt, x.Grade, x.Score, x.Version }).ToListAsync();
-            return Results.Ok(Page(rows,total,p,s));
+            var stageTotals=await query.GroupBy(x=>x.Status).Select(g=>new{status=g.Key,count=g.Count()}).ToListAsync();
+            return Results.Ok(new{rows,total,page=p,size=s,stageTotals});
         });
         leads.MapGet("/{id:int}", async (int id, AppDb db, ClaimsPrincipal u) => {
             var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var nextLinkedFollowUpAt=await Workflows.Visible(db,u).Where(a=>a.LeadId==id && !a.Done && a.DueAt!=null && (a.Kind=="Call" || a.Kind=="Appointment" || a.Kind=="FollowUp")).MinAsync(a=>a.DueAt); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); var canTryArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Lead",id,u); var archive=ArchivePolicy(canTryArchive,IsAdmin(u),canTryArchive?await LeadArchiveBlock(db,x):null); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,nextLinkedFollowUpAt,x.Version,canArchive=archive.CanArchive,archiveBlock=archive.Block,activities });
@@ -104,9 +105,11 @@ public static partial class Management
         contacts.MapPost("", CreateDirectContact).RequireAuthorization(p => p.RequireRole(Roles.Admin));
         contacts.MapPost("/check-identity",FindIdentity).RequireAuthorization(policy=>policy.RequireRole(Roles.Admin));
         contacts.MapGet("", async (AppDb db, ClaimsPrincipal u, string? q, int? page, int? size) => {
-            var (p,s)=Paging(page,size); var query=VisibleContacts(db,u);var handle=q?.Trim().TrimStart('@').ToLowerInvariant() ?? "";if(!string.IsNullOrWhiteSpace(q))query=query.Where(x=>x.Phone.Contains(q)||x.Name.Contains(q) ||
-            db.SocialIdentities.Any(i=>i.ContactId==x.Id && (i.Username.ToLower()==handle || i.ExternalUserId==q)) ||
-            db.LiveInteractions.Any(e=>e.ContactId==x.Id && e.Username.ToLower()==handle)); var total=await query.CountAsync();var rows=await query.OrderByDescending(x=>x.Id).Skip((p-1)*s).Take(s).Select(x=>new{x.Id,x.Name,phone=MaskPhone(x.Phone,IsAdmin(u)),email=IsAdmin(u)?x.Email:null,x.Area,x.ConsentAt}).ToListAsync();return Results.Ok(Page(rows,total,p,s));
+            var (p,s)=Paging(page,size);
+            var query=PersonMatches(db,u,q);
+            var total=await query.CountAsync();
+            var rows=await PersonRows(db,u,query.OrderByDescending(x=>x.Id).Skip((p-1)*s).Take(s)).ToListAsync();
+            return Results.Ok(Page(rows,total,p,s));
         });
         contacts.MapGet("/duplicates", async (string phone, AppDb db, ClaimsPrincipal u) => {
             var n=Phone(phone);

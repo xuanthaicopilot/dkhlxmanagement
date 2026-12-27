@@ -50,6 +50,23 @@ public static class Seed
             }
             await transaction.CommitAsync();
         } finally { await db.Database.CloseConnectionAsync(); }
+        // Additive quarantine companion storage; existing Lead rows are untouched.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "LiveQuarantineCandidates" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_LiveQuarantineCandidates" PRIMARY KEY AUTOINCREMENT,
+                "ContactId" INTEGER NOT NULL,
+                "ExternalUserId" TEXT NOT NULL,
+                "FirstInteractionId" INTEGER NOT NULL,
+                "CreatedAt" TEXT NOT NULL,
+                "Service" TEXT NOT NULL,
+                "Score" INTEGER NOT NULL,
+                CONSTRAINT "FK_LiveQuarantineCandidates_Contacts_ContactId" FOREIGN KEY ("ContactId") REFERENCES "Contacts" ("Id") ON DELETE RESTRICT,
+                CONSTRAINT "FK_LiveQuarantineCandidates_LiveInteractions_FirstInteractionId" FOREIGN KEY ("FirstInteractionId") REFERENCES "LiveInteractions" ("Id") ON DELETE RESTRICT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_LiveQuarantineCandidates_ExternalUserId" ON "LiveQuarantineCandidates" ("ExternalUserId");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_LiveQuarantineCandidates_ContactId" ON "LiveQuarantineCandidates" ("ContactId");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_LiveQuarantineCandidates_FirstInteractionId" ON "LiveQuarantineCandidates" ("FirstInteractionId");
+            """);
         features.StudentFinance = StudentFinanceSchema.Available(file);
         var bugReports = scope.ServiceProvider.GetRequiredService<BugReportFeatures>();
         try { bugReports.Available = BugReportSchema.Available(file); }

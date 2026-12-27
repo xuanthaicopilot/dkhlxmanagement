@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { client, failure, noteBody, type Host, type Lead, type RequestError } from './contract.ts'
 import { RecordActions } from './g2/LeadTools.tsx'
 
-export function Detail({ host, id }: { host: Host; id: number }) {
+export function Detail({ host, id, embedded = false }: { host: Host; id: number; embedded?: boolean }) {
   const [lead, setLead] = useState<Lead | null>(null)
   const [error, setError] = useState<RequestError | null>(null)
   const [draft, setDraft] = useState('')
@@ -114,11 +114,11 @@ export function Detail({ host, id }: { host: Host; id: number }) {
   const max = Math.max(0, 3000 - (lead?.notes.length ?? 0) - (lead?.notes ? 1 : 0))
   return (
     <>
-      <header className="dk-head">
+      {!embedded && <header className="dk-head">
         <button type="button" disabled={busy && !!lead} onClick={host.list}>
           ← Danh sách
         </button>
-      </header>
+      </header>}
       {error && <p role="alert">{error.message}</p>}
       {needsReview && (
         <button type="button" className="dk-review" disabled={busy} onClick={() => reload((n) => n + 1)}>

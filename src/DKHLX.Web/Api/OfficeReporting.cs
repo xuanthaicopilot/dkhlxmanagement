@@ -31,10 +31,10 @@ public static partial class Management
         staff.MapGet("/contacts/{id:int}/overview",async(int id,AppDb db,ClaimsPrincipal u,V3Features features)=>
         {
             var contact=await VisibleContacts(db,u).Where(x=>x.Id==id).Select(x=>new
-                {x.Id,x.Name,x.Area,Phone=MaskPhone(x.Phone,IsAdmin(u))}).SingleOrDefaultAsync();
+                {x.Id,x.Name,x.Area,Phone=MaskPhone(x.Phone,IsAdmin(u)),Email=IsAdmin(u)?x.Email:null,x.ConsentAt}).SingleOrDefaultAsync();
             if(contact==null)return Results.NotFound();
             var leads=u.IsInRole(Roles.Coordinator)?[]:await Leads(db,u).Where(x=>x.ContactId==id)
-                .Select(x=>new{x.Id,x.Service,x.Source,x.Status}).ToListAsync();
+                .Select(x=>new{x.Id,x.Service,x.Source,x.Status,x.FollowUpAt}).ToListAsync();
             var enrollments=await Enrollments(db,u).Where(x=>x.ContactId==id)
                 .Select(x=>new{x.Id,x.Service,x.Status,x.CreatedAt}).ToListAsync();
             var labels=await ServiceLabels(db,features,enrollments.Select(x=>x.Id));
@@ -43,7 +43,8 @@ public static partial class Management
                     .OrderByDescending(s=>s.IdScope=="global/user-id").ThenByDescending(s=>s.LastSeenAt)
                     .Select(s=>new{s.Username,s.DisplayName,s.AvatarUrl,s.ExternalUserId,s.LastSeenAt}).FirstOrDefaultAsync()
                 : null;
-            return Results.Ok(new{contact,tiktok,leads,enrollments=enrollments.Select(x=>new{x.Id,
+            var quarantined=IsAdmin(u) && await db.LiveQuarantineCandidates.AnyAsync(c=>c.ContactId==id);
+            return Results.Ok(new{contact,tiktok,leads,quarantined,enrollments=enrollments.Select(x=>new{x.Id,
                 service=labels.GetValueOrDefault(x.Id)?.Label(x.Service)??x.Service,x.Status,x.CreatedAt})});
         });
     }
@@ -65,7 +66,9 @@ public static partial class Management
         var classes=await db.Courses.Where(x=>(key!=""&&SqliteSearch.Fold(x.Name).Contains(key))||x.Id==code)
             .OrderByDescending(x=>x.StartAt).Take(12).Select(x=>new{x.Id,x.Name,x.Service}).ToListAsync();
         var labels=await ServiceLabels(db,features,learners.Select(x=>x.Id));
-        return Results.Ok(new{leads,learners=learners.Select(x=>new{x.Id,x.Name,
+        // Keep legacy payload unchanged; add a distinct-person result with identical row scope.
+        var people=await PersonRows(db,u,PersonMatches(db,u,term).OrderByDescending(x=>x.Id).Take(12)).ToListAsync();
+        return Results.Ok(new{people,leads,learners=learners.Select(x=>new{x.Id,x.Name,
             service=labels.GetValueOrDefault(x.Id)?.Label(x.Service)??x.Service,x.Status}),classes});
     }
 

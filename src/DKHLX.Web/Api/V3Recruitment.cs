@@ -30,6 +30,7 @@ internal static partial class V3
 
     private static void MapRecruitment(RouteGroupBuilder api)
     {
+        MapStudentWorkspace(api);
         api.MapGet("/students", async (V3Features features, AppDb db, ClaimsPrincipal user, string? q, string? service,
             int? page, int? size, string? sort) =>
         {

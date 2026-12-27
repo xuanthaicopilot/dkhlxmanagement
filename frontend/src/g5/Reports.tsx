@@ -327,9 +327,9 @@ export function Cohort({ notify }: { notify: Finish }) {
           </p>
           <Numbers
             items={[
-              ['Lead trong kỳ', value.leads],
-              ['Chuyển đổi từ Lead trong kỳ', value.converted],
-              ['Ghi danh trong kỳ', value.enrolled],
+              ['Nhu cầu trong kỳ (Lead)', value.leads],
+              ['Nhu cầu chuyển đổi trong kỳ', value.converted],
+              ['Lượt ghi danh trong kỳ', value.enrolled],
               ['Hồ sơ trong kỳ đã hủy', value.cancelled],
               ['Thi đạt / đã dự thi xác minh', value.verifiedPassed + '/' + value.verifiedAttended],
             ]}
@@ -471,15 +471,16 @@ export function Funnel() {
         <>
           <Numbers
             items={[
-              ['Lead', sum('leads')],
-              ['Hồ sơ cá nhân', value.uniqueContacts],
-              ['Ghi danh', sum('enrolled')],
+              ['Nhu cầu (Lead)', sum('leads')],
+              ['Người duy nhất', value.uniqueContacts],
+              ['Lượt ghi danh', sum('enrolled')],
               ['Đã đóng', sum('paying')],
               ['Hoàn thành', sum('completed')],
             ]}
           />
+          <p>Đếm nhu cầu theo mã Lead, lượt ghi danh theo mã hồ sơ và người duy nhất theo mã Contact. Một người có thể có nhiều nhu cầu và ghi danh; ghi danh trực tiếp cũng được tính.</p>
           <Table
-            title="Báo cáo ghi danh"
+            title="Báo cáo lượt ghi danh"
             rows={value.rows}
             columns={[
               ['Nguồn', (r) => r.source, (r) => r.source],

@@ -374,7 +374,7 @@ export function ProfileView({ host, id }: { host: Host; id: string }) {
     </>
   )
 }
-function Timeline({ host, id }: { host: Host; id: string }) {
+export function Timeline({ host, id }: { host: Host; id: string }) {
   const [query, apply] = useState({ source: '', sessionId: '', cursor: '' })
   const [previous, set] = useState<Interaction[]>([])
   const { data, error, reload } = useData<{ next: string | null; rows: Interaction[] }>(
@@ -587,7 +587,7 @@ export function Documents({
     </Section>
   )
 }
-function ProgressView({ host, id }: Line) {
+export function ProgressView({ host, id }: Line) {
   const [page, move] = useState(1)
   const { data, error, reload } = useData<Progress>(host, '/v3/enrollments/' + id + '/progress?page=' + page)
   if (!data) return <State error={error} reload={reload} />
@@ -614,7 +614,7 @@ function ProgressView({ host, id }: Line) {
     </Section>
   )
 }
-function ExamView({ host, id }: Line) {
+export function ExamView({ host, id }: Line) {
   const [page, move] = useState(1)
   const { data, error, reload } = useData<Exams>(host, '/v3/enrollments/' + id + '/exams?page=' + page)
   if (!data) return <State error={error} reload={reload} />
@@ -636,7 +636,7 @@ function ExamView({ host, id }: Line) {
     </Section>
   )
 }
-function Ledger({ host, id }: Line) {
+export function Ledger({ host, id }: Line) {
   const { data, error, reload } = useData<Account>(host, '/v3/enrollments/' + id + '/receivable')
   if (!data) return <State error={error} reload={reload} />
   return (

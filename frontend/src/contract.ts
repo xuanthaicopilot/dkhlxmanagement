@@ -33,6 +33,7 @@ export interface Lead extends Omit<LeadSummary, 'name' | 'phone'> {
 }
 export interface Page {
   rows: LeadSummary[]
+  stageTotals?: {status:string;count:number}[]
   page: number
   size: number
   total: number
@@ -44,6 +45,7 @@ export interface Query {
   filters: Record<string, string>
 }
 export interface Host {
+  unified?: boolean
   role: string
   userId: string
   me: Record<string, unknown>

@@ -584,6 +584,7 @@ function Center({ open, config }: { open: (id: number) => void; config: () => vo
       {status}
       {d && (
         <>
+          {d.length===0 && <p role="status">Chưa có hồ sơ đã chấm điểm phù hợp. Màn hình này không tự chấm Lead mới; mở nhu cầu để xem dẫn chứng và chấm lần đầu nếu đủ điều kiện. <button onClick={()=>host.go('leads')}>Về bảng chăm sóc</button></p>}
           <Grid
             rows={d}
             rowKey={(r) => r.leadId}

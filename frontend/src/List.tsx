@@ -67,7 +67,7 @@ export function List({ host }: { host: Host }) {
     <>
       <header className="dk-head">
         <div>
-          <h2>Khách hàng tiềm năng {current && <small>{current.total.toLocaleString('vi-VN')}</small>}</h2>
+          <h2>{host.unified === false ? 'Khách hàng tiềm năng' : 'Bảng chăm sóc'} {current && <small>{current.total.toLocaleString('vi-VN')} {host.unified !== false && 'nhu cầu'}</small>}</h2>
           <p>Chọn tên để xem hồ sơ và ghi chú.</p>
         </div>
         <LeadButtons />
@@ -99,6 +99,7 @@ export function List({ host }: { host: Host }) {
           Trạng thái
           <select value={query.status} onChange={(e) => apply({ ...query, status: e.target.value, page: 1 })}>
             <option value="">Tất cả</option>
+            {host.unified !== false && <option value="Caring">Đang chăm</option>}
             {host.states.map((s) => (
               <option key={s} value={s}>
                 {host.label(s)}
@@ -176,7 +177,7 @@ export function List({ host }: { host: Host }) {
       {current && current.rows.length > 0 && (
         <>
           {board ? (
-            <Board data={current} status={query.status} />
+            <><p className="dk-hint">Kanban: số thẻ trang hiện tại / tổng nhu cầu theo trạng thái trên toàn bộ bộ lọc. Dùng phân trang để xem các thẻ còn lại.</p><Board data={current} status={query.status} /></>
           ) : (
             <Grid
               rows={current.rows}

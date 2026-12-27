@@ -90,20 +90,21 @@ def check_sandbox_flow(folder):
         poll(lambda: admin.get("/live/direct-status").get("active", {}).get("status") == "connected")
         poll(lambda: (
             admin.get("/integrations/status")["pending"] == 0
-            and any(s["comments"] == 1 and s["newLeads"] == 1 for s in admin.get("/live/sessions"))
+            and any(s["comments"] == 1 and s["newLeads"] == 0 for s in admin.get("/live/sessions"))
+            and admin.get("/live/quarantine")["count"] == 1
         ))
 
         sessions = admin.get("/live/sessions")
         assert sessions[0]["externalRoomId"] == "7999000111222"
         assert sessions[0]["comments"] == 1
-        assert sessions[0]["newLeads"] == 1
-
-        lead = admin.get("/leads")["rows"][0]
-        assert lead["service"] == "B tự động"
-        assert lead["source"] == "TikTok LIVE"
+        assert sessions[0]["newLeads"] == 0
+        assert admin.get("/leads")["total"] == 0
+        candidate = admin.get("/live/quarantine")["rows"][0]
+        assert candidate["service"] == "B tự động"
+        assert candidate["externalUserId"] == "8888777766665555"
 
         with closing(sqlite3.connect(folder / "data" / "dkhlx.db")) as db:
-            assert db.execute("SELECT Kind FROM LiveInteractions").fetchall() == [("Comment",)]
+            assert db.execute("SELECT Kind FROM LiveInteractions ORDER BY Kind").fetchall() == [("Comment",),("Gift",),("Join",)]
             db.execute("""INSERT INTO LiveInteractions
                 (LiveSessionId,ClientId,SourceEventId,ExternalUserId,Username,DisplayName,Kind,Content,OccurredAt,
                  ReceivedAt,State,Attempts,NextAttemptAt,ErrorCode,Reason,CreatedContact,CreatedLead,Answered)
@@ -112,7 +113,7 @@ def check_sandbox_flow(folder):
             db.commit()
         session_id=sessions[0]["id"]
         history=admin.get(f"/live/sessions/{session_id}")
-        assert [x["kind"] for x in history["rows"]]==["Comment"] and history["failed"]==0
+        assert sorted(x["kind"] for x in history["rows"])==["Comment","Gift","Gift","Join"] and history["failed"]==1
         channel_id=res["channelId"]
         credential=admin.post("/integrations/clients",{"channelId":channel_id,"name":"QA","scopes":["live.events.write"],"days":1})
         route=f"/api/live/channels/{channel_id}"
@@ -123,7 +124,7 @@ def check_sandbox_flow(folder):
         assert not admin.get("/live/channels") and not admin.get("/live/direct-status")["channels"]
         assert admin.get("/live/sessions")[0]["channelName"]=="@kenh_thu"
         assert admin.get(f"/live/sessions/{session_id}")["rows"]==history["rows"]
-        assert admin.get("/leads")["total"]==1
+        assert admin.get("/leads")["total"]==0 and admin.get("/live/quarantine")["count"]==1
         headers={"Authorization":"Bearer "+credential["token"],"X-Request-Time":str(int(time.time()))}
         intake=qa.api.Client()
         intake.get("/intake/live/channel",headers=headers,expected=401)
@@ -134,9 +135,9 @@ def check_sandbox_flow(folder):
         with closing(sqlite3.connect(folder / "data" / "dkhlx.db")) as db:
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("SELECT Enabled FROM IntegrationClients WHERE Id=?", (credential["id"],)).fetchone()==(0,)
-            assert db.execute("SELECT COUNT(*) FROM LiveInteractions WHERE Kind='Gift'").fetchone()==(1,)
+            assert db.execute("SELECT COUNT(*) FROM LiveInteractions WHERE Kind='Gift'").fetchone()==(2,)
 
-        qa.api.check("LIVE lists only comments; deleting the connection revokes credentials and preserves session and lead history")
+        qa.api.check("LIVE lists supported interactions; deleting the connection revokes credentials and preserves session and quarantine history")
 
 
 def check_browser_connect(folder):
@@ -175,9 +176,9 @@ def check_browser_connect(folder):
         room=page.get_by_role("button", name="7999000111222", exact=True)
         expect(room).to_be_visible()
         room.click()
-        expect(page.get_by_role("columnheader", name="Bình luận", exact=True)).to_be_visible()
+        expect(page.get_by_role("columnheader", name="Nội dung", exact=True)).to_be_visible()
         expect(page.get_by_text("Học bằng B tự động học phí bao nhiêu?", exact=True)).to_be_visible()
-        expect(page.get_by_text("Tặng quà", exact=True)).to_have_count(0)
+        expect(page.get_by_text("Tặng quà", exact=True)).to_be_visible()
         assert not errors, errors
         browser.close()
         qa.api.check("Live Edge: connect, disconnect, remove the channel and reopen its comment history")

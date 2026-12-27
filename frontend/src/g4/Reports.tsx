@@ -271,8 +271,8 @@ const labels = {
   comments: 'Bình luận',
   uniqueContacts: 'Khách duy nhất',
   returning: 'Khách quay lại',
-  leads: 'Tổng Lead',
-  newLeads: 'Lead mới',
+  leads: 'Tổng nhu cầu (Lead)',
+  newLeads: 'Nhu cầu mới (Lead)',
   hot: 'Lead nóng',
   withPhone: 'Lead có SĐT',
   withoutPhone: 'Lead thiếu SĐT',
@@ -281,7 +281,7 @@ const labels = {
   replies: 'Khách phản hồi',
   phonesCaptured: 'SĐT thu được',
   appointments: 'Lịch tư vấn',
-  converted: 'Ghi danh',
+  converted: 'Lượt ghi danh',
 }
 export function CareReport() {
   const host = useHost()

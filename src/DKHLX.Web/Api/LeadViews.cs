@@ -26,7 +26,8 @@ internal static class LeadViews
                 db.SocialIdentities.Any(i=>i.ContactId==x.ContactId && (i.Username.ToLower()==handle || i.ExternalUserId==query)) ||
                 db.LiveInteractions.Any(e=>e.ContactId==x.ContactId && e.Username.ToLower()==handle));
         }
-        if(status!="")q=q.Where(x=>x.Status==status);
+        if(status=="Caring")q=q.Where(x=>x.Status!="Converted" && x.Status!="Lost");
+        else if(status!="")q=q.Where(x=>x.Status==status);
         var phone=Value("phone");var permission=Value("permission");var channel=Value("provider");var source=Value("source");
         var area=Value("area");var grade=Value("grade");var service=Value("service");var owner=Value("owner");
         if(phone=="yes")q=q.Where(x=>x.Contact.Phone!="");

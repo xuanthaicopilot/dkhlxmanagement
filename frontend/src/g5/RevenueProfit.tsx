@@ -115,7 +115,7 @@ export function RevenueProfit({ notify }: { notify: Finish }) {
             không cộng vào thu ròng DKHLX.
           </p>
           <Numbers items={[
-            ['Số ghi danh', value.totals.enrolled],
+            ['Số lượt ghi danh', value.totals.enrolled],
             ['Hồ sơ đã hủy', value.totals.cancelled],
             ['Phải thu học phí', asMoney(value.totals.due)],
             ['Đã thu DKHLX', asMoney(value.totals.receipts)],

@@ -7,6 +7,7 @@ import { Detail } from '../Detail.tsx'
 import { Workspace } from './Ui.tsx'
 import { Tasks } from './Work.tsx'
 import { Dashboard, Search, Contacts, resetSearch } from './Daily.tsx'
+import { CustomerHome, CustomerDemand, CustomerPerson } from './Customers.tsx'
 import { PaneContext, Panel, type Pane } from './panes.tsx'
 import './work.css'
 export default function G2({ host, route, id }: { host: Host; route: string; id: string }) {
@@ -26,6 +27,10 @@ export default function G2({ host, route, id }: { host: Host; route: string; id:
   resetSearch(host.userId + ':' + host.role)
   const body = pane ? (
     <Panel host={host} pane={pane} />
+  ) : host.unified !== false && route === 'leads' ? (
+    id ? <CustomerDemand host={host} id={Number(id)} /> : <CustomerHome route="leads" host={host} />
+  ) : host.unified !== false && route === 'contacts' ? (
+    id ? <CustomerPerson host={host} contactId={Number(id)} /> : <CustomerHome route="contacts" host={host} />
   ) : route === 'leads' ? (
     id ? (
       <Detail host={host} id={Number(id)} />

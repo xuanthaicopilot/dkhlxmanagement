@@ -28,6 +28,7 @@ internal static class LiveCenter
     {
         app.MapPostLiveAssessmentViews();
         var admin=app.MapGroup("/api").RequireAuthorization(p=>p.RequireRole(Roles.Admin));
+        admin.MapLiveQuarantine();
         admin.MapGet("/integrations/connector-kit", ConnectorKit.Download);
         admin.MapGet("/integrations/status",async (AppDb db)=>Results.Ok(new {
             mode=LiveIntake.Sandbox(app.Configuration,app.Environment)?"Sandbox":LiveIntake.Open(app.Configuration,app.Environment)?"ApprovedImport":"Disabled",

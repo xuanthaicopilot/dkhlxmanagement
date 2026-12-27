@@ -11,6 +11,7 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     public DbSet<EnrollmentDeal> EnrollmentDeals => Set<EnrollmentDeal>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
+    public DbSet<LiveQuarantineCandidate> LiveQuarantineCandidates => Set<LiveQuarantineCandidate>();
     public DbSet<Partner> Partners => Set<Partner>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseSession> Sessions => Set<CourseSession>();
@@ -91,6 +92,11 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
         b.Entity<FollowUpExecution>().HasOne<Lead>().WithMany().HasForeignKey(x => x.LeadId);
         b.Entity<Contact>().HasIndex(x => x.Phone);
         b.Entity<Contact>().HasIndex(x => x.IdentityFingerprint).IsUnique();
+        b.Entity<LiveQuarantineCandidate>().HasIndex(x=>x.ExternalUserId).IsUnique();
+        b.Entity<LiveQuarantineCandidate>().HasIndex(x=>x.ContactId).IsUnique();
+        b.Entity<LiveQuarantineCandidate>().HasIndex(x=>x.FirstInteractionId).IsUnique();
+        b.Entity<LiveQuarantineCandidate>().HasOne<Contact>().WithMany().HasForeignKey(x=>x.ContactId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LiveQuarantineCandidate>().HasOne<LiveInteraction>().WithMany().HasForeignKey(x=>x.FirstInteractionId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Lead>().HasIndex(x => x.ExternalId).IsUnique();
         b.Entity<Lead>().HasIndex(x => new { x.OwnerId, x.Status });
         b.Entity<Lead>().Property(x => x.Version).IsConcurrencyToken();

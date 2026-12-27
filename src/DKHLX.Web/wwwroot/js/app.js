@@ -195,13 +195,29 @@ const partnerField=(id='')=>select('partnerId','Đối tác',partnerCache.filter
 const courseField=(id='',service='',partner=null)=>select('courseId','Lớp học',courseCache.filter(x=>(x.active||x.id===id)&&(!service||x.service===service)&&(partner==null||x.partnerId===Number(partner))).map(x=>[x.id,`${x.name} · ${x.partner} (${x.enrolled}/${x.capacity})`]),id,true,true);
 const serviceField=(v='A1')=>select('service','Hạng bằng / dịch vụ',meta.services.includes(v)?meta.services:[[v,v||'Chưa xác định'],...meta.services],v);
 const menu=[['dashboard','Tổng quan','◫',['Admin','Advisor','Coordinator']],['leads','Lead','◎',['Admin','Advisor']],['contacts','Hồ sơ cá nhân','♙',['Admin','Advisor','Coordinator']],['students','Học viên','▣',['Admin','Advisor','Coordinator']],['tasks','Công việc','✓',['Admin','Advisor','Coordinator','Finance']],['courses','Lớp & lịch học','▦',['Admin','Advisor','Coordinator']],['partners','Đối tác','◇',['Admin','Advisor','Coordinator']],['templates','Mẫu lộ trình','⇢',['Admin','Advisor','Coordinator']],['finance','Tài chính','₫',['Admin','Finance']],['attribution','Đối soát CTV','≡',['Admin','Finance']],['calendar','Lịch & tích hợp','◷',['Admin','Advisor','Coordinator']],['import','Import / Export','⇅',['Admin']],['users','Tài khoản','⚙',['Admin']],['audit','Nhật ký','≡',['Admin']],['portal','Hồ sơ của tôi','▣',['Student','Partner']]];
+function unifiedWorkspace() {
+    const params = new URLSearchParams(location.search);
+    return params.get('workspace') !== 'legacy' && params.get('ui') !== 'razor';
+}
+function unifiedMenuKey(key) {
+    if (!unifiedWorkspace()) return key;
+    if (key === 'contacts' && menu.some(item => item[0] === 'leads' && item[3].includes(me.role))) return 'leads';
+    if (key === 'hoc-vien' && menu.some(item => item[0] === 'students' && item[3].includes(me.role))) return 'students';
+    return key;
+}
 function setActiveNavigation(key) {
+    key = unifiedMenuKey(key);
     const item = menu.find(entry => entry[0] === key);
-    $('#page-title').textContent = item?.[1] || 'Quản lý';
+    $('#page-title').textContent = unifiedWorkspace() && ['leads','contacts'].includes(key) ? 'Khách'
+        : unifiedWorkspace() && ['students','hoc-vien'].includes(key) ? 'Học viên' : item?.[1] || 'Quản lý';
     for (const button of $('#navigation').querySelectorAll('button')) {
         const active = button.dataset.view === key;
         button.classList.toggle('active', active);
-        if (active) button.setAttribute('aria-current', 'page');
+        if (active) {
+            button.setAttribute('aria-current', 'page');
+            const section=button.closest('details.nav-extra');
+            if (section) section.open=true;
+        }
         else button.removeAttribute('aria-current');
     }
     $('#sidebar').classList.remove('open');
@@ -278,7 +294,7 @@ screens.dashboard=async id=>{
             el('p','muted small','Thống kê dựa trên phạm vi dữ liệu mà tài khoản được quyền truy cập.'))
     );
 };
-let leadQuery='',leadState='',leadPage=1,board=false,leadFilters={};
+let leadQuery='',leadState=unifiedWorkspace()?'Caring':'',leadPage=1,board=false,leadFilters={};
 screens.leads=async id=>{const d=await api(`/leads?q=${encodeURIComponent(leadQuery)}&status=${encodeURIComponent(leadState)}&page=${leadPage}&size=${board?100:30}&${new URLSearchParams(leadFilters)}`);if(id!==loadId)return;const toolbar=el('div','toolbar',searchBox(leadQuery,q=>{leadQuery=q;leadPage=1;navigate('leads');}),filterSelect(meta.leadStates,leadState,s=>{leadState=s;leadPage=1;navigate('leads');}),btn(board?'Danh sách':'Kanban',()=>{board=!board;leadPage=1;navigate('leads');}),el('span','spacer'),btn('Nhập Lead nhanh',quickLeadForm),btn('+ Thêm Lead',()=>leadForm(),'primary'));let data;
 if(board){data=el('div','kanban',meta.leadStates.filter(s=>!leadState||leadState===s).map(s=>{const rows=d.rows.filter(r=>r.status===s);const col=el('div','kanban-col',el('div','kanban-title',el('span','',label(s)),el('span','kanban-count',rows.length)));if(!['Converted'].includes(s)){col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('over');});col.addEventListener('dragleave',()=>col.classList.remove('over'));col.addEventListener('drop',async e=>{e.preventDefault();col.classList.remove('over');try{const lid=Number(e.dataTransfer.getData('text/plain'));const row=d.rows.find(r=>r.id===lid);if(!row||row.status==='Converted'||row.status===s)return;const x=await api('/leads/'+lid);if(s==='Lost'){await editLead({...x,status:'Lost'});return;}await api('/leads/'+lid,'PUT',{status:s,service:x.service,source:x.source,notes:x.notes,ownerId:x.ownerId,followUpAt:x.followUpAt,version:x.version});await navigate('leads');notice('Đã cập nhật trạng thái.');}catch(e){notice(e.message,true);}});}for(const r of rows){const card=el('div','lead-card',btn(r.name,()=>leadDetail(r.id)),el('span','muted small',r.service+' · '+r.source),el('span','small',r.phone),el('span','muted small',date(r.followUpAt)));card.draggable=r.status!=='Converted';card.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',String(r.id)));col.append(card);}return col;}));}else data=leadDisplayTable(d.rows);show(panel('Khách hàng tiềm năng',toolbar,typeof leadViewTools==='function'?leadViewTools(d.rows):null,board?el('p','muted small','Kanban hiển thị tối đa 100 Lead trên trang hiện tại. Kéo thả để cập nhật, mở hồ sơ để ghi danh.'):null,data,pager(d,p=>{leadPage=p;navigate('leads');})));};
 async function leadForm(contact=null,draft={}) {
@@ -846,6 +862,12 @@ const navigationGroups = [
 ];
 
 function renderNavigation(visible) {
+    const available = visible;
+    if (unifiedWorkspace()) {
+        visible = visible.filter(item => unifiedMenuKey(item[0]) === item[0]).map(item =>
+            ['leads','contacts'].includes(item[0]) ? [item[0],'Khách',item[2],item[3]]
+            : ['students','hoc-vien'].includes(item[0]) ? [item[0],'Học viên',item[2],item[3]] : item);
+    }
     const remaining = new Map(visible.map(item => [item[0], item]));
     const renderGroup = (title, items) => items.length ? [
         el('span', 'nav-group', title),
@@ -859,12 +881,53 @@ function renderNavigation(visible) {
             return button;
         })
     ] : [];
-    const nodes = navigationGroups.flatMap(([title, ids]) => {
-        const items = ids.map(id => remaining.get(id)).filter(Boolean);
-        ids.forEach(id => remaining.delete(id));
-        return renderGroup(title, items);
-    });
-    $('#navigation').replaceChildren(...nodes, ...renderGroup('Chức năng khác', [...remaining.values()]));
+    let nodes;
+    if (unifiedWorkspace()) {
+        const daily = ['dashboard','tasks','search','leads','contacts','live','students','hoc-vien','finance'];
+        const adminTools = ['automation','mau-ho-so','templates','pricing','reconciliation','bao-cao','users','import','integrations','audit','backups','guide'];
+        const hidden = ['calendar','inbox','courses','instructors','exams','sat-hach','partners','lo-trinh','gia-doi-soat','attribution','funnel','live-performance','conversion','live-finance','office-automation','bug-reports'];
+        const take = ids => {
+            const rows = ids.map(id => remaining.get(id)).filter(Boolean);
+            ids.forEach(id => remaining.delete(id));
+            return rows;
+        };
+        const everyday = take(daily), less = take(adminTools), dormant = take(hidden);
+        nodes = renderGroup('Hằng ngày', everyday);
+        if (less.length) {
+            const section = el('details','nav-extra');
+            section.append(el('summary','nav-group','Ít dùng / Quản trị (' + less.length + ')'), ...renderGroup('',less).slice(1));
+            nodes.push(section);
+        }
+        if (dormant.length) {
+            const section=el('details','nav-extra');
+            section.open=new URLSearchParams(location.search).get('modules')==='all';
+            // The native disclosure hides buttons visually; old direct URLs remain valid.
+            // Opening a module by an exact link also opens this section in setActiveNavigation.
+            section.append(el('summary','nav-group','Module tạm ẩn (' + dormant.length + ')'), ...renderGroup('',dormant).slice(1));
+            nodes.push(section);
+        }
+        nodes.push(...renderGroup('Chức năng khác',[...remaining.values()]));
+    } else {
+        nodes = navigationGroups.flatMap(([title, ids]) => {
+            const items = ids.map(id => remaining.get(id)).filter(Boolean);
+            ids.forEach(id => remaining.delete(id));
+            return renderGroup(title, items);
+        });
+        nodes.push(...renderGroup('Chức năng khác', [...remaining.values()]));
+    }
+    $('#navigation').replaceChildren(...nodes);
+    if (available.some(item => ['leads','contacts','students','hoc-vien'].includes(item[0]))) {
+        const toggle = btn(unifiedWorkspace() ? 'Menu cũ (dự phòng)' : 'Menu Khách & Học viên', async () => {
+            if (modal.open && !await dismissBusinessModal()) return;
+            if (leadPilot && !await leadPilot.leave()) return;
+            const url = new URL(location.href);
+            if (unifiedWorkspace()) url.searchParams.set('workspace','legacy');
+            else { url.searchParams.delete('workspace'); url.searchParams.delete('ui'); }
+            location.assign(url.href);
+        });
+        toggle.setAttribute('aria-label', unifiedWorkspace() ? 'Bật lại menu cũ' : 'Bật menu Khách và Học viên');
+        $('#navigation').append(toggle);
+    }
 }
 
 (async function init() {

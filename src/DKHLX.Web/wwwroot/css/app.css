@@ -138,3 +138,9 @@ th[aria-sort=descending] .sort-header::after{content:' ↓'}
 .business-confirmation-body{padding:16px 20px;overflow-wrap:anywhere}
 .business-confirmation-body p{margin:0;white-space:pre-line}
 #business-confirmation .form-actions{flex-wrap:wrap}
+
+/* Compact workspace: less-used and temporarily hidden modules are disclosed on demand. */
+#navigation .nav-extra{margin:4px 0;min-width:0}
+#navigation .nav-extra summary{cursor:pointer;list-style:revert;display:list-item;padding:8px 10px;white-space:normal}
+#navigation .nav-extra button{width:100%;text-align:left}
+#navigation .nav-extra:not([open]) button{display:none}

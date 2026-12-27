@@ -490,7 +490,7 @@ internal sealed class DirectLiveService(
             case "event":
             {
                 if (_states.TryGetValue(uniqueId, out var state) && state.Status != "idle" && state.ConnectionId==connectionId &&
-                    root.TryGetProperty("kind", out var kind) && kind.GetString() == "Comment")
+                    root.TryGetProperty("kind", out var kind) && kind.GetString() is ("Comment" or "Join" or "Gift" or "Follow" or "Share"))
                     await IngestEventAsync(root, uniqueId, ct, connectionId);
                 break;
             }

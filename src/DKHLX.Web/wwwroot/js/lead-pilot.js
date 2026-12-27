@@ -109,7 +109,7 @@ function createLeadPilot() {
             const mount = await module.prepare(group(route));
             if (!current()) return;
             const host = {
-                id, csrf: app.dataset.csrf, states:meta.leadStates ?? [], services:meta.services ?? [], label, date,
+                unified: unifiedWorkspace(), id, csrf: app.dataset.csrf, states:meta.leadStates ?? [], services:meta.services ?? [], label, date,
                 menu:visible(), modules:typeof v3Modules === 'undefined' ? [] : Array.from(v3Modules),
                 role:me.role, userId:me.id, me:{...me}, meta:{...meta}, go,
                 guide:route === 'guide' ? {initial:guideTopic,groups:navigationGroups,topics:topics.filter(canOpenGuide)} : undefined,

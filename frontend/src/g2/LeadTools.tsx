@@ -203,9 +203,10 @@ export function Board({ data, status }: { data: Page; status: string }) {
   return (
     <div className="g2-board">
       {host.states
-        .filter((s) => !status || s === status)
+        .filter((s) => !status || s === status || (status === 'Caring' && !['Converted','Lost'].includes(s)))
         .map((s) => {
           const rows = data.rows.filter((r) => r.status === s)
+          const all = data.stageTotals?.find(r=>r.status===s)?.count ?? rows.length
           return (
             <section
               key={s}
@@ -222,7 +223,7 @@ export function Board({ data, status }: { data: Page; status: string }) {
             >
               <header className="dk-head">
                 <h3>{host.label(s)}</h3>
-                <strong className="dk-status">{rows.length}</strong>
+                <strong className="dk-status" title="Thẻ trên trang / tổng nhu cầu theo trạng thái">{rows.length} / {all}</strong>
               </header>
               {rows.map((r) => (
                 <article

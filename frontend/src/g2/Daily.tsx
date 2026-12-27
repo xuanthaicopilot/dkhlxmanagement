@@ -20,6 +20,7 @@ type Summary = {
   stages: Count[]
   sources: Count[]
 }
+type SearchPerson = { id: number; name: string; phone: string; demandCount: number; enrollmentCount: number; caringCount: number }
 type Result = {
   id: number
   name: string
@@ -29,7 +30,8 @@ type Result = {
   source: string
 }
 type Overview = { contact: Person; leads: Result[]; enrollments: Result[]; tiktok?: { username:string; displayName:string; externalUserId:string; lastSeenAt:string } | null }
-type ContactPage = { total: number; page: number; size: number; rows: Person[] }
+type ContactRow = Person & { demandCount?: number; enrollmentCount?: number; caringCount?: number }
+type ContactPage = { total: number; page: number; size: number; rows: ContactRow[] }
 
 let period = 'all'
 export function Dashboard() {
@@ -79,20 +81,20 @@ export function Dashboard() {
         {(d) => (
           <>
             <section className="g2-kpis">
-              {metric('Lead tháng này', d.leads, 'Từ đầu tháng, mọi trạng thái', () =>
+              {metric('Nhu cầu tháng này', d.leads, 'Từ đầu tháng, mọi trạng thái', () =>
                 leads('', d.leadMonthFrom),
               )}
-              {metric('Lead mới toàn kỳ', d.newLeads, 'Đang ở trạng thái Lead mới', () => leads('New'))}
+              {metric('Nhu cầu mới toàn kỳ', d.newLeads, 'Đang ở trạng thái Lead mới', () => leads('New'))}
               {metric(
-                'Đã ghi danh từ Lead tháng',
+                'Nhu cầu đã ghi danh trong kỳ',
                 d.converted,
                 d.conversion.toLocaleString('vi-VN') + '% Lead tạo tháng này',
                 () => leads('Converted', d.leadMonthFrom),
               )}
               {metric(
-                'Học viên đang học',
+                'Ghi danh đang học',
                 d.students,
-                'Không tính hồ sơ chờ',
+                'Đếm lượt ghi danh Active, không tính hồ sơ chờ',
                 () => selectStudents(host, 'Active'),
                 false,
               )}
@@ -253,15 +255,23 @@ export function Search() {
           Nhập ít nhất hai ký tự. Có thể tìm tên không dấu hoặc số điện thoại trong phạm vi được phép.
         </p>
       ) : (
-        <Read<{ leads: Result[]; learners: Result[]; classes: Result[] }> path={'/search?q=' + encoded(q)}>
+        <Read<{ leads: Result[]; learners: Result[]; classes: Result[]; people?: SearchPerson[] }> path={'/search?q=' + encoded(q)}>
           {(d) =>
-            !d.classes.length && !d.learners.length && !d.leads.length ? (
+            !d.classes.length && (host.unified !== false ? !d.people?.length : !d.learners.length && !d.leads.length) ? (
               <p className="dk-empty">Không tìm thấy hồ sơ phù hợp.</p>
             ) : (
               <>
                 <p className="dk-hint">Hiển thị tối đa 12 kết quả trong mỗi nhóm.</p>
-                {host.menu.includes('leads') && group('Lead', d.leads, (r) => host.open(r.id))}
-                {group('Học viên', d.learners, (r) => host.go('students/' + r.id))}
+                {host.unified !== false ? (
+                  <section className="dk-box"><h3>Người trong phạm vi ({d.people?.length ?? 0})</h3>
+                  <Rows rows={d.people ?? []} open={(r) => host.go('contacts/' + r.id)} cols={{
+                    'Mã người': (r) => r.id, 'Họ tên': (r) => <button onClick={() => host.go('contacts/' + r.id)}>{r.name}</button>,
+                    'Điện thoại': (r) => r.phone, 'Giai đoạn': (r) => r.enrollmentCount ? 'Đã ghi danh' : r.caringCount ? 'Đang chăm' : r.demandCount ? 'Có lịch sử nhu cầu' : 'Chưa nối nhu cầu',
+                    'Nhu cầu': (r) => r.demandCount, 'Ghi danh': (r) => r.enrollmentCount,
+                    'Học viên': (r) => r.enrollmentCount && host.menu.includes('hoc-vien') ? <button onClick={() => host.go('hoc-vien/' + r.id)}>Mở Học viên</button> : '—'
+                  }} /></section>
+                ) : <>{host.menu.includes('leads') && group('Lead', d.leads, (r) => host.open(r.id))}
+                {group('Học viên', d.learners, (r) => host.go('students/' + r.id))}</>}
                 {group('Lớp', d.classes, (r) => selectCourse(host, r.name))}
               </>
             )
@@ -271,7 +281,7 @@ export function Search() {
     </>
   )
 }
-function PersonActions({ person: r }: { person: Person }) {
+export function PersonActions({ person: r }: { person: Person }) {
   const { host, open } = useWork()
   const show = usePane()
   return (
@@ -351,7 +361,7 @@ export function Contacts({ id }: { id: number }) {
   return (
     <>
       <header className="dk-head">
-        <h2>Hồ sơ cá nhân</h2>
+        <h2>{host.unified === false ? 'Hồ sơ cá nhân' : 'Danh sách người'}</h2>
         {host.role === 'Admin' && (
           <button className="primary" onClick={() => open(<Intake kind="create" />)}>
             + Thêm hồ sơ cá nhân
@@ -362,7 +372,7 @@ export function Contacts({ id }: { id: number }) {
       <Read<ContactPage> path={'/contacts?page=' + query.page + '&q=' + encoded(query.q)}>
         {(d) => (
           <>
-            <p className="dk-hint">{d.total} hồ sơ · Để tìm không dấu, dùng Tìm kiếm toàn hệ thống.</p>
+            <p className="dk-hint">{d.total} người{host.unified === false ? ' · Để tìm không dấu, dùng Tìm kiếm toàn hệ thống.' : ' · Mỗi mã người là một dòng, không gộp theo tên hay số điện thoại.'}</p>
             <Rows
               rows={d.rows}
               open={view}
@@ -370,6 +380,7 @@ export function Contacts({ id }: { id: number }) {
                 Mã: (r) => r.id,
                 'Họ tên': (r) => <button onClick={() => view(r)}>{r.name}</button>,
                 'Số điện thoại': (r) => r.phone,
+                ...(host.unified !== false ? {'Giai đoạn': (r: ContactRow) => r.enrollmentCount ? 'Đã ghi danh' : r.caringCount ? 'Đang chăm' : r.demandCount ? 'Có lịch sử nhu cầu' : 'Chưa có nhu cầu được nối', 'Nhu cầu': (r: ContactRow) => r.demandCount ?? 0, 'Ghi danh': (r: ContactRow) => r.enrollmentCount ?? 0} : {}),
                 ...(host.role === 'Admin' ? { Email: (r: Person) => r.email } : {}),
                 'Khu vực': (r) => r.area,
                 'Đồng ý': (r) => (r.consentAt ? host.date(r.consentAt) : 'Chưa'),

@@ -48,29 +48,48 @@ assert a.get(f"/contacts/{cid}")["tiktok"]["avatarUrl"]=="https://example.invali
 api.check("same user across two channels, 5 events, aliases and latest avatar, no lead")
 intent=ev("ask1","Comment",6,name="new_name",content="học bằng A1 học phí bao nhiêu?")
 assert batch(t2,s2,[intent])["accepted"]==1;settle(s2)
-assert a.get("/leads")["total"]==1
-lead=a.get("/leads")["rows"][0];lid=lead["id"]
-assert lead["contactId"]==cid
+assert a.get("/leads")["total"]==0
+candidates=a.get("/live/quarantine")
+assert candidates["count"]==1 and candidates["rows"][0]["contactId"]==cid
+candidate=candidates["rows"][0]
 other=ev("ask2","Comment",7,name="new_name",content="học bằng C1 học phí bao nhiêu?")
 assert batch(t1,s3,[other,other])["duplicates"]==1;settle(s3)
-assert a.get("/contacts")["total"]==1 and a.get("/leads")["total"]==1
-assert a.get("/leads?q=old_name")["rows"][0]["id"]==a.get("/leads?q=new_name")["rows"][0]["id"]==lid
+assert a.get("/leads")["total"]==0
+after=a.get("/live/quarantine")
+assert after["count"]==1 and after["rows"][0]["id"]==candidate["id"]
+assert after["rows"][0]["service"]==candidate["service"]=="A1"
 assert len(a.get(f"/contacts/{cid}/interactions"))>=7
-api.check("same lead across service changes and three sessions, prior interactions available")
+api.check("same candidate across service changes and three sessions, prior interactions available; no ordinary leads")
 missing=ev("unknown","Comment",8,uid="",name="new_name",content="học bằng A1")
 assert batch(t2,s2,[missing,missing])["duplicates"]==1;settle(s2)
 row=next(x for x in a.get(f"/live/sessions/{s2}")["rows"] if x["kind"]=="Comment" and not x["identityLinked"])
 assert row["contactId"] is None and "Chưa nối" in row["reason"]
-assert a.get("/contacts")["total"]==1 and a.get("/leads")["total"]==1
+assert a.get("/leads")["total"]==0 and a.get("/live/quarantine")["count"]==1
 api.check("missing UID is retained but unlinked; same username never merges")
 other_uid=ev("different","Join",9,uid="7123456789012345679",name="new_name")
 assert batch(t2,s2,[other_uid])["accepted"]==1;settle(s2)
-assert a.get("/contacts")["total"]==2
+rows=a.get(f"/live/sessions/{s2}")["rows"]
+distinct={x["contactId"] for x in rows if x["identityLinked"]}
+assert len(distinct)==2 and cid in distinct
 batch(t2,s2,[{**intent,"content":"different"}],expected=409)
-assert a.get("/leads")["total"]==1
+assert a.get("/leads")["total"]==0 and a.get("/live/quarantine")["count"]==1
 api.check("same username different IDs remain separate; conflicting event rejected")
+# An explicit manual demand, not automatic quarantine release. Preserve the
+# separately stored candidate and append later manual demand to the ordinary Lead.
+lead=a.post("/leads",{"contactId":cid,"service":"A1","source":"Zalo","notes":"synthetic explicit manual request"})
+lid=lead["id"]
+assert a.get("/leads")["total"]==1 and a.get("/live/quarantine")["count"]==1
 manual=a.post("/leads",{"contactId":cid,"service":"C1","source":"TikTok LIVE","notes":"synthetic manual request"})
 assert manual["id"]==lid and manual["demandAppended"] and a.get("/leads")["total"]==1
 assert any("synthetic manual request" in x.get("detail","") for x in a.get(f"/contacts/{cid}/interactions"))
-api.check("manual demand appends history to canonical lead without a new record")
+assert a.get("/leads?q=old_name")["rows"][0]["id"]==a.get("/leads?q=new_name")["rows"][0]["id"]==lid
+before=a.get(f"/leads/{lid}")
+returning=ev("return-normal","Comment",10,name="new_name",content="học bằng C1 học phí bao nhiêu?")
+assert batch(t2,s2,[returning])["accepted"]==1;settle(s2)
+assert a.get("/leads")["total"]==1 and a.get("/live/quarantine")["count"]==1
+assert a.get(f"/live/sessions/{s2}")["rows"][0]["leadId"]==lid
+after=a.get(f"/leads/{lid}")
+for field in ("contactId","service","status","ownerId","source","notes"):
+    assert before.get(field)==after.get(field),(field,before.get(field),after.get(field))
+api.check("explicit manual demand creates ordinary Lead only by user action; later manual/live history uses existing Lead, candidate remains immutable")
 api.check("synthetic regression complete")

@@ -22,8 +22,19 @@ internal static class LeadClassifier
         else if (text.Contains(" cap doi ")) service = "Cấp đổi GPLX";
         else if (text.Contains(" nang hang ")) service = "Nâng hạng";
         else {
-            var match = Regex.Match(text, @"\b(?:a1|c1e?|d[12]e?|be|ce|de)\b|\b(?:bang|hang|hoc|thi|gplx)\s+([abcd])\b");
+            var match = Regex.Match(text, @"\b(?:a1|c1e?|d[12]e?)\b|\b(?:bang|hang|hoc|thi|gplx)\s+([abcd])\b");
             if (match.Success) service = (match.Groups[1].Success ? match.Groups[1].Value : match.Value).ToUpperInvariant();
+            else {
+                // Vietnamese words such as "bé", "để", "dê" and "đề" fold to a
+                // licence acronym. Inspect the original text, not stripped accents.
+                var raw = content.Normalize(NormalizationForm.FormC);
+                var exact = Regex.Match(raw, @"(?<![\p{L}\d])(?:BE|CE|DE)(?![\p{L}\d])");
+                if (exact.Success) service = exact.Value;
+                else {
+                    var contextual = Regex.Match(raw, @"(?<![\p{L}\d])(?:bằng|bang|hạng|hang|gplx)\s+(be|ce|de)(?![\p{L}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                    if (contextual.Success) service = contextual.Groups[1].Value.ToUpperInvariant();
+                }
+            }
         }
         (string Name,string Pattern,int Weight)[] rules = [
             ("Học phí",@"\b(hoc phi|hoc phi bn|hp|bao nhieu tien|gia bao nhieu|chi phi)\b",25),
@@ -36,6 +47,19 @@ internal static class LeadClassifier
         var matches = rules.Where(r => Regex.IsMatch(text,r.Pattern)).ToArray();
         var score = (service.Length > 0 ? 15 : 0) + matches.Sum(r => Math.Clamp(cfg.GetValue("Live:Weights:" + r.Name,r.Weight),-100,100));
         return (service, Math.Clamp(score,0,100), string.Join(", ", matches.Select(r => r.Name).Prepend(service).Where(x=>x.Length>0)));
+    }
+    // A location, time or price phrase alone can be ordinary chat. Keep the
+    // viewer's interaction without creating a care demand until the comment
+    // also supplies a service/licence or an explicit driving/registration context.
+    internal static bool HasExplicitIntent(string content, string service, string reason)
+    {
+        var folded = Fold(content);
+        var raw = content.Normalize(NormalizationForm.FormC);
+        var context = Regex.IsMatch(folded, @"\b(hoc phi|hoc lai xe|hoc bang|bang lai|giay phep lai xe|gplx|thi lai|sat hach|cap doi|cap lai|cap mat|nang hang|gia han|ho so|dang ky|dang ki|dky|ghi danh)\b")
+            // Do not confuse Vietnamese "thì" with an exam when folding accents.
+            || Regex.IsMatch(raw, @"(?<![\p{L}\d])thi(?![\p{L}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return context || (service.Length>0 && (reason!=service ||
+            Regex.IsMatch(folded, @"\b(hoc|thi|lam|doi|cap|gia han|nang hang|tu van|can|muon)\b")));
     }
     internal static string Grade(int score) => score switch { >=80 => "ReadyToRegister", >=55 => "Hot", >=25 => "Warm", >0 => "Cold", _ => "Unqualified" };
 }
@@ -122,20 +146,14 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
             if (ev.Kind=="Comment") {
                 var rule = LeadClassifier.Analyze(ev.Content,cfg);
                 ev.Reason=rule.Reason;
-                var folded = LeadClassifier.Fold(ev.Content);
-                var explicitIntent = rule.Reason != rule.Service ||
-                    Regex.IsMatch(folded, @"\b(hoc|thi|lam|doi|cap|gia han|nang hang|tu van|can|muon)\b");
+                var explicitIntent = LeadClassifier.HasExplicitIntent(ev.Content,rule.Service,rule.Reason);
+                if (rule.Score>0 && !explicitIntent && !rule.Reason.Contains("Chưa quan tâm",StringComparison.Ordinal))
+                    ev.Reason += " • Chưa đủ ngữ cảnh nhu cầu";
                 if (rule.Score>0 && explicitIntent && !rule.Reason.Contains("Chưa quan tâm",StringComparison.Ordinal)) {
                     if (lead == null) {
-                        var owner = cfg["Live:OwnerUsername"];
-                        var ownerId = await (from u in db.Users join ur in db.UserRoles on u.Id equals ur.UserId join r in db.Roles on ur.RoleId equals r.Id
-                            where u.NormalizedUserName == (owner ?? "").ToUpper() && !u.Disabled && (r.Name==Roles.Admin || r.Name==Roles.Advisor) select u.Id).FirstOrDefaultAsync(stop);
-                        if (ownerId == null) throw new InvalidOperationException("Missing intake owner");
-                        lead = new Lead { ContactId=identity.ContactId, Service=rule.Service, Source="TikTok LIVE", OwnerId=ownerId, CreatedAt=ev.OccurredAt };
-                        db.Leads.Add(lead); await db.SaveChangesAsync(stop);
-                        await Workflows.RecordLead(db,lead,"live-intake","Tiếp nhận nhu cầu từ LIVE");
-                        ev.CreatedLead=true;
-                    }
+                        // All prospective unverified LIVE demands are quarantined, never ordinary Leads.
+                        await LiveQuarantine.ReserveAsync(db,ev,rule.Service,rule.Score,cfg,env,stop);
+                    } else {
                     ev.LeadId=lead.Id;
                     if (lead.Status is not ("Converted" or "Lost")) {
                         if (lead.Service.Length==0 && rule.Service.Length>0) lead.Service=rule.Service;
@@ -143,7 +161,8 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
                         if (lead.LastInteractionAt==null || lead.LastInteractionAt<ev.OccurredAt) lead.LastInteractionAt=ev.OccurredAt;
                         lead.Version=Guid.NewGuid();
                         // No outbound contact; existing rules may create internal tasks only.
-                        await CustomerCare.Trigger(db,lead,ev.CreatedLead ? "LeadCreated" : "LiveCommentReceived","live/"+ev.Id,cfg);
+                        await CustomerCare.Trigger(db,lead,"LiveCommentReceived","live/"+ev.Id,cfg);
+                    }
                     }
                 }
             }

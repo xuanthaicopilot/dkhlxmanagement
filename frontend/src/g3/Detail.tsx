@@ -370,11 +370,19 @@ function AdvisorReceipt({ host, row, back, saved }: Edit) {
     />
   )
 }
-export function StudentDetail({ host, id }: { host: Host; id: string }) {
+export type StudentPanel = 'service' | 'documents' | 'money' | 'history'
+export function StudentDetail({ host, id, panel, embedded, onUpdated, onEditing }: {
+  host: Host; id: string; panel?: StudentPanel; embedded?: boolean;
+  onUpdated?: () => void; onEditing?: (editing: boolean) => void
+}) {
   const { data: row, error, reload } = useData<Enrollment>(host, '/enrollments/' + id)
   const paper = !!row && ['Cấp đổi GPLX','Cấp mất GPLX','Cấp lại GPLX','Tra cứu GPLX','Cập nhật thông tin GPLX','Gia hạn GPLX','Gia hạn'].includes(row.service)
   const training = useData<Training>(host, row && (!paper || row.courseId) ? '/enrollments/' + id + '/training' : null)
-  const [action, open] = useState<Action>()
+  const [action, setAction] = useState<Action>()
+  const open = (next: Action | undefined) => {
+    setAction(next)
+    onEditing?.(next !== undefined)
+  }
   const [receipt, show] = useState(false)
   const [adding, add] = useState<string>()
   const back = () => open(undefined)
@@ -383,6 +391,7 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
     show(true)
     reload()
     training.reload()
+    onUpdated?.()
   }
   if (!row) return <State error={error} reload={reload} />
   if (adding === id) return <EnrollmentForm host={host} contactId={row.contact.id} onCancel={() => add(undefined)} />
@@ -425,11 +434,11 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
   return (
     <>
       <Section
-        title={row.contact.name}
+        title={embedded ? 'Ghi danh #' + row.id : row.contact.name}
         actions={
           <>
-            <button onClick={() => host.go('students')}>Danh sách</button>
-            {host.menu.includes('hoc-vien') && (
+            {!embedded && <button onClick={() => host.go('students')}>Danh sách</button>}
+            {!embedded && host.menu.includes('hoc-vien') && (
               <button onClick={() => host.go('hoc-vien/' + row.contact.id)}>Học viên 360</button>
             )}
             {active && <button onClick={() => open('leave')}>Bảo lưu</button>}
@@ -496,8 +505,8 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
           <LinkedActions host={host} id={row.id} contactId={row.contact.id} onReload={saved} canAdd={active} />
         </Suspense>
       </Section>
-      <StudentServices host={host} history={row.serviceHistory} viewing={row.id} add={() => add(id)} />
-      <Section title="Lộ trình học viên">
+      {!embedded && <StudentServices host={host} history={row.serviceHistory} viewing={row.id} add={() => add(id)} />}
+      {(!panel || panel === 'service') && <Section title="Lộ trình học viên">
         <strong>{row.progress}% công đoạn đã hoàn thành hoặc bỏ qua</strong>
         <progress value={row.progress} max={100} />
         <Table
@@ -524,8 +533,8 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
             ],
           ]}
         />
-      </Section>
-      <Section
+      </Section>}
+      {(!panel || panel === 'documents') && <Section
         title="Checklist hồ sơ"
         actions={
           active && (
@@ -563,8 +572,8 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
             ],
           ]}
         />
-      </Section>
-      {paper && !row.courseId ? null : !training.data ? (
+      </Section>}
+      {(!panel || panel === 'service') && (paper && !row.courseId ? null : !training.data ? (
         <State {...training} />
       ) : (
         <>
@@ -620,8 +629,8 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
               )}
           </Section>
         </>
-      )}
-      <Section
+      ))}
+      {(!panel || panel === 'history') && <Section
         title="Công việc"
         actions={<button onClick={() => host.go('tasks')}>Quản lý công việc</button>}
       >
@@ -635,7 +644,7 @@ export function StudentDetail({ host, id }: { host: Host; id: string }) {
             ['Ghi chú', (r) => r.notes],
           ]}
         />
-      </Section>
+      </Section>}
     </>
   )
 }
