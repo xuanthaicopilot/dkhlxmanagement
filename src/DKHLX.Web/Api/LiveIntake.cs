@@ -12,13 +12,21 @@ internal record RoomInput(string ExternalRoomId, DateTime StartedAt);
 internal record CloseRoom(DateTime EndedAt);
 internal record GapInput(string ExternalId,DateTime StartedAt,DateTime EndedAt);
 internal record EventInput(string SourceEventId, string? ExternalUserId, string? Username, string? DisplayName,
-    string Kind, string? Content, DateTime OccurredAt, string Origin);
+    string Kind, string? Content, DateTime OccurredAt, string Origin, string? AvatarUrl = null, bool SourceTimeKnown = true);
 internal record LiveBatch(int SessionId, EventInput[] Events);
 internal record InboundMessage(string ExternalConversationId, string Provider, string ExternalMessageId,
     string Content, DateTime OccurredAt, string Origin);
 internal static class LiveIntake
 {
     internal const string LiveScope = "live.events.write", MessageScope = "messaging.events.write", StatusScope = "integration.status.read";
+    internal static bool NumericUserId(string? raw) => raw is { Length: > 0 and <= 40 } &&
+        raw.All(c => c is >= '0' and <= '9') && raw.Any(c => c != '0');
+    internal static string ValidUserId(string? raw, string? username) {
+        var id = raw?.Trim() ?? "";
+        return NumericUserId(id) && !string.Equals(id, username?.Trim(), StringComparison.OrdinalIgnoreCase) ? id : "";
+    }
+    internal static string SafeAvatar(string? raw) => raw is { Length: > 0 and <= 2048 } &&
+        Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 ? raw : "";
     internal static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     internal static bool Sandbox(IConfiguration cfg, IHostEnvironment env) =>
         env.IsDevelopment() && cfg["Live:Mode"] == "Sandbox";
@@ -135,21 +143,20 @@ internal static class LiveIntake
         foreach (var e in events) {
             CheckOrigin(e.Origin, cfg, env);
             var kind = Choice(e.Kind, ["Comment","Follow","Share","Like","Gift","Join"]);
-            if (kind != "Comment") {
-                ignored++;
-                continue;
-            }
+            // Like is intentionally not a customer-intake event; preserve historical rows.
+            if (kind == "Like") { ignored++; continue; }
             var when = EventTime(e.OccurredAt);
             Need(when >= session.StartedAt && (session.EndedAt == null || when <= session.EndedAt), "Sự kiện nằm ngoài phiên.");
             Need((e.Content?.Length ?? 0) <= 3000, "Nội dung quá dài.");
             var item = new LiveInteraction { LiveSessionId = session.Id, ClientId = client.Id, SourceEventId = Required(e.SourceEventId,160),
-                ExternalUserId = Required(e.ExternalUserId,160),
-                Username = Text(e.Username,100), DisplayName = Text(e.DisplayName,160), Kind = kind,
+                ExternalUserId = ValidUserId(e.ExternalUserId,e.Username),
+                Username = Text(e.Username,100), DisplayName = Text(e.DisplayName,160), AvatarUrl = SafeAvatar(e.AvatarUrl), Kind = kind,
                 Content = e.Content ?? "", OccurredAt = when };
-            Need(!string.IsNullOrWhiteSpace(item.Content), "Bình luận trống.");
+            if (kind == "Comment") Need(!string.IsNullOrWhiteSpace(item.Content), "Bình luận trống.");
             if (known.TryGetValue(item.SourceEventId, out var old)) {
+                // Provider event ID is immutable; profile fields and arrival-time fallback are not.
                 if (old.Kind != kind || old.ExternalUserId != item.ExternalUserId || old.Content != item.Content ||
-                    old.OccurredAt != when || old.Username != item.Username || old.DisplayName != item.DisplayName)
+                    (e.SourceTimeKnown && old.OccurredAt != when))
                     throw new ConflictException("ID sự kiện đã có nội dung khác.");
                 continue;
             }
@@ -158,7 +165,7 @@ internal static class LiveIntake
             added++;
         }
         if (added > 0) {
-            if (await db.LiveComments.CountAsync(x => x.State == "Pending") + added > 10000)
+            if (await db.LiveInteractions.CountAsync(x => x.State == "Pending") + added > 10000)
                 throw new ConflictException("Hàng đợi đầy. Thử lại với cùng ID sự kiện.");
             await db.LiveChannels.Where(x => x.Id == session.LiveChannelId).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastReceivedAt, DateTime.UtcNow));
             await db.SaveChangesAsync();

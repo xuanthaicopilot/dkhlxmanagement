@@ -27,7 +27,7 @@ function toIsoTime(raw) {
       return new Date(ms).toISOString();
     }
   }
-  return new Date(now).toISOString();
+  return null;
 }
 
 function isSynthetic(d) {
@@ -48,8 +48,7 @@ function userIdOf(d) {
   const user = d?.user ?? {};
   const numeric = safeId(user.idStr) || safeId(user.userId) || safeId(user.id) || safeId(d?.userId);
   if (numeric) return numeric;
-  const fallback = String(user.uniqueId ?? user.displayId ?? d?.uniqueId ?? '').trim();
-  return fallback.slice(0, 160);
+  return ''; // Never infer identity from a mutable username.
 }
 
 function usernameOf(d) {
@@ -74,7 +73,7 @@ function eventIdOf(d, kind, externalUserId, occurredAt, content) {
 }
 
 export function normalizeLiveEvent(kind, d, roomId, uniqueId) {
-  if (kind !== 'Comment' || !d || typeof d !== 'object' || isSynthetic(d)) return null;
+  if (!['Comment','Join','Gift','Follow','Share'].includes(kind) || !d || typeof d !== 'object' || isSynthetic(d)) return null;
   const common = d?.common ?? {};
   const eventRoom = d?.roomId ?? common.roomId;
   if (roomId && eventRoom != null && String(eventRoom) !== '0' && safeId(eventRoom) && safeId(eventRoom) !== roomId) {
@@ -82,13 +81,20 @@ export function normalizeLiveEvent(kind, d, roomId, uniqueId) {
   }
 
   const externalUserId = userIdOf(d);
-  if (!externalUserId) return null;
-
-  const occurredAt = toIsoTime(d.createTime ?? common.createTime ?? d.timestamp);
-  const content = String(d.comment ?? d.content ?? d.text ?? '').trim();
-  if (!content || content.length > 3000) return null;
-
-  const sourceEventId = eventIdOf(d, kind, externalUserId, occurredAt, content);
+  const sourceTime = toIsoTime(d.createTime ?? common.createTime ?? d.timestamp);
+  const explicit = safeId(d?.msgId) || safeId(common.msgId) || safeId(d?.messageId);
+  // No stable provider ID or timestamp: no safe replay boundary. Do not manufacture a new event every retry.
+  if (!explicit && !sourceTime) return null;
+  // Without a user ID, stable source event ID is required to avoid merging unrelated people.
+  if (!externalUserId && !explicit) return null;
+  const occurredAt = sourceTime ?? new Date().toISOString();
+  const content = kind === 'Comment' ? String(d.comment ?? d.content ?? d.text ?? '').trim() :
+    kind === 'Gift' ? String(d.giftName ?? d.giftDetails?.giftName ?? d.giftId ?? 'Gift').slice(0, 300) : kind;
+  if ((kind === 'Comment' && !content) || content.length > 3000) return null;
+  const user = d.user ?? {};
+  const avatar = user.profilePictureUrl ?? user.avatarThumb?.urlList?.[0] ?? user.avatarThumb?.url_list?.[0] ?? '';
+  const avatarUrl = typeof avatar === 'string' && avatar.startsWith('https://') ? avatar.slice(0,2048) : '';
+  const sourceEventId = eventIdOf(d, kind, externalUserId, sourceTime, content);
   return {
     t: 'event',
     uniqueId,
@@ -99,7 +105,9 @@ export function normalizeLiveEvent(kind, d, roomId, uniqueId) {
     username: usernameOf(d),
     displayName: displayNameOf(d),
     content,
-    occurredAt
+    occurredAt,
+    sourceTimeKnown: !!sourceTime,
+    avatarUrl
   };
 }
 
@@ -113,6 +121,10 @@ async function defaultConnectFactory(uniqueId, handlers) {
   });
 
   conn.on(WebcastEvent.CHAT, (d) => handlers.onChat(d));
+  conn.on(WebcastEvent.MEMBER, (d) => handlers.onJoin(d));
+  conn.on(WebcastEvent.GIFT, (d) => handlers.onGift(d));
+  conn.on(WebcastEvent.FOLLOW, (d) => handlers.onFollow(d));
+  conn.on(WebcastEvent.SHARE, (d) => handlers.onShare(d));
 
   conn.on(WebcastEvent.STREAM_END, () => handlers.onStreamEnd());
   conn.on(ControlEvent.DISCONNECTED, () => {
@@ -261,6 +273,10 @@ export function createWorker({
     try {
       const conn = await connectFactory(entry.uniqueId, {
         onChat: (d) => emitNormalized('Comment', d),
+        onJoin: (d) => emitNormalized('Join', d),
+        onGift: (d) => emitNormalized('Gift', d),
+        onFollow: (d) => emitNormalized('Follow', d),
+        onShare: (d) => emitNormalized('Share', d),
         onStreamEnd: () => {
           if (entry.attemptId !== attemptId || endedHandled) return;
           endedHandled = true;

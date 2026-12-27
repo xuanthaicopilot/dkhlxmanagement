@@ -748,8 +748,8 @@ async function sessionDetail(id,page=1) {
         kv([['Bình luận',d.comments],['Đang chờ',d.pending],['Lỗi',d.failed]]),
         d.gaps?.length?panel('Khoảng gián đoạn đã ghi nhận',table([['Từ',r=>date(r.startedAt)],['Đến',r=>date(r.endedAt)]],d.gaps)):null,
         table([['Thời điểm',r=>date(r.occurredAt)],['Khách',r=>r.leadId?btn(r.displayName||'Mở Lead',()=>openLeadCare(r.leadId)):r.displayName],
-            ['Bình luận',r=>r.content],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
-                r.answered?'Đã trả lời':r.state==='Processed'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
+            ['Loại',r=>({Comment:'Bình luận',Join:'Vào live',Gift:'Quà tặng',Follow:'Theo dõi',Share:'Chia sẻ',Like:'Thích'})[r.kind]||r.kind],['Nội dung',r=>r.content],['Nhận diện nhu cầu',r=>r.reason],['Xử lý',r=>r.state==='DeadLetter'?btn('Thử lại',async()=>{await api('/live/interactions/'+r.id+'/retry','POST');await sessionDetail(id,page);}):
+                r.answered?'Đã trả lời':r.state==='Processed'&&r.kind==='Comment'?btn('Đánh dấu đã trả lời',async()=>{await api('/live/interactions/'+r.id+'/answered','POST');await sessionDetail(id,page);}):label(r.state)]],d.rows),
         morePages(page,d.rows,50,p=>sessionDetail(id,p))), ...[d.postLiveAIEnabled?postLiveSessionPanel(id,token):null,replay,jobs].filter(Boolean));
     if(!d.session.endedAt || d.pending)refreshWhileViewing(token,()=>sessionDetail(id,page));
 }

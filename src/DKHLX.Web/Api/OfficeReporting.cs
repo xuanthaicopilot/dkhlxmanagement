@@ -38,7 +38,12 @@ public static partial class Management
             var enrollments=await Enrollments(db,u).Where(x=>x.ContactId==id)
                 .Select(x=>new{x.Id,x.Service,x.Status,x.CreatedAt}).ToListAsync();
             var labels=await ServiceLabels(db,features,enrollments.Select(x=>x.Id));
-            return Results.Ok(new{contact,leads,enrollments=enrollments.Select(x=>new{x.Id,
+            var tiktok=u.IsInRole(Roles.Admin)||u.IsInRole(Roles.Advisor)
+                ? await db.SocialIdentities.Where(s=>s.ContactId==id && s.Provider=="TikTokLIVE")
+                    .OrderByDescending(s=>s.IdScope=="global/user-id").ThenByDescending(s=>s.LastSeenAt)
+                    .Select(s=>new{s.Username,s.DisplayName,s.AvatarUrl,s.ExternalUserId,s.LastSeenAt}).FirstOrDefaultAsync()
+                : null;
+            return Results.Ok(new{contact,tiktok,leads,enrollments=enrollments.Select(x=>new{x.Id,
                 service=labels.GetValueOrDefault(x.Id)?.Label(x.Service)??x.Service,x.Status,x.CreatedAt})});
         });
     }

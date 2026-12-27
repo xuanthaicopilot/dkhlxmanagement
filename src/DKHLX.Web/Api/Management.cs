@@ -44,7 +44,30 @@ public static partial class Management
             var x = await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id); if(x==null)return Results.NotFound(); var activities = await Workflows.Visible(db,u).Where(a=>a.LeadId==id).OrderByDescending(a=>a.Id).Select(a=>new {a.Id,a.Title,a.Notes,a.Kind,a.Done,a.DueAt,a.Version,a.State,a.Outcome,a.OwnerId,a.ActualAt,a.CompletedAt,a.NextStep}).ToListAsync(); var nextLinkedFollowUpAt=await Workflows.Visible(db,u).Where(a=>a.LeadId==id && !a.Done && a.DueAt!=null && (a.Kind=="Call" || a.Kind=="Appointment" || a.Kind=="FollowUp")).MinAsync(a=>a.DueAt); var ownerName=await db.Users.Where(a=>a.Id==x.OwnerId).Select(a=>a.DisplayName).SingleOrDefaultAsync(); var canTryArchive=IsAdmin(u) || await CreatedByAdvisor(db,"Lead",id,u); var archive=ArchivePolicy(canTryArchive,IsAdmin(u),canTryArchive?await LeadArchiveBlock(db,x):null); return Results.Ok(new { x.Id,x.ContactId,contact=new{x.Contact.Id,x.Contact.Name,x.Contact.Phone,x.Contact.Email,x.Contact.Area,x.Contact.ConsentAt},x.Service,x.Score,x.Grade,x.Source,x.Campaign,x.ReferralSource,x.Status,x.LostReason,x.Notes,x.OwnerId,ownerName,x.FollowUpAt,nextLinkedFollowUpAt,x.Version,canArchive=archive.CanArchive,archiveBlock=archive.Block,activities });
         });
         leads.MapPost("", async (LeadInput input, AppDb db, ClaimsPrincipal u, IConfiguration cfg) => {
-            await using var tx = await db.Database.BeginTransactionAsync(); var lead = await CreateLead(db,input,u,cfg); await db.SaveChangesAsync(); Audit(db,Actor(u),"Create","Lead",lead.Id); if (lead.Notes.Length != 0) Audit(db,Actor(u),"LeadNoteChanged","Lead",lead.Id); await Workflows.RecordLead(db,lead,Actor(u),"Tiếp nhận Lead"); await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(new {lead.Id,lead.ContactId});
+            await using var tx = await db.Database.BeginTransactionAsync();
+            // Manual demand on an existing canonical LIVE customer: preserve the original lead and append history.
+            if(input.ContactId is int cid && await VisibleContacts(db,u).AnyAsync(c=>c.Id==cid) &&
+                await db.SocialIdentities.AnyAsync(s=>s.ContactId==cid && s.Provider=="TikTokLIVE" && s.IdScope=="global/user-id")) {
+                var prior = await db.Leads.Where(l=>l.ContactId==cid).OrderBy(l=>l.Status=="Converted" || l.Status=="Lost").ThenBy(l=>l.Id).FirstOrDefaultAsync();
+                if(prior!=null) {
+                    if(!await Leads(db,u).AnyAsync(l=>l.Id==prior.Id)) return Results.NotFound();
+                    var service=Choice(input.Service,ServiceCodes);var source=Required(input.Source,80);
+                    Need(string.IsNullOrWhiteSpace(input.OwnerId) || input.OwnerId==prior.OwnerId,"Dùng bàn giao CTV để đổi người phụ trách.");
+                    var detail=service+" · "+source;
+                    if(!string.IsNullOrWhiteSpace(input.Campaign)) detail+=" · "+Text(input.Campaign,200);
+                    if(!string.IsNullOrWhiteSpace(input.ReferralSource)) detail+=" · "+Text(input.ReferralSource,200);
+                    if(!string.IsNullOrWhiteSpace(input.Notes)) detail+=" · "+Text(input.Notes,3000);
+                    db.CareHistory.Add(new CareChange{ContactId=cid,LeadId=prior.Id,Kind="Nhu cầu bổ sung",Detail=detail,Actor=Actor(u)});
+                    if(input.FollowUpAt.HasValue) {
+                        Need(prior.Status is not ("Converted" or "Lost"),"Lead đã đóng; dùng công việc để ghi lịch hẹn.");
+                        prior.FollowUpAt=Utc(input.FollowUpAt);await Workflows.SyncLeadAppointment(db,prior,Actor(u));
+                    }
+                    prior.LastInteractionAt=Now;prior.Version=Guid.NewGuid();
+                    Audit(db,Actor(u),"AddLiveDemand","Lead",prior.Id);await db.SaveChangesAsync();await tx.CommitAsync();
+                    return Results.Ok(new {prior.Id,prior.ContactId,demandAppended=true});
+                }
+            }
+            var lead = await CreateLead(db,input,u,cfg); await db.SaveChangesAsync(); Audit(db,Actor(u),"Create","Lead",lead.Id); if (lead.Notes.Length != 0) Audit(db,Actor(u),"LeadNoteChanged","Lead",lead.Id); await Workflows.RecordLead(db,lead,Actor(u),"Tiếp nhận Lead"); await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(new {lead.Id,lead.ContactId});
         });
         leads.MapPut("/{id:int}", async (int id, LeadEdit input, AppDb db, ClaimsPrincipal u) => {
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -81,7 +104,9 @@ public static partial class Management
         contacts.MapPost("", CreateDirectContact).RequireAuthorization(p => p.RequireRole(Roles.Admin));
         contacts.MapPost("/check-identity",FindIdentity).RequireAuthorization(policy=>policy.RequireRole(Roles.Admin));
         contacts.MapGet("", async (AppDb db, ClaimsPrincipal u, string? q, int? page, int? size) => {
-            var (p,s)=Paging(page,size); var query=VisibleContacts(db,u);if(!string.IsNullOrWhiteSpace(q))query=query.Where(x=>x.Phone.Contains(q)||x.Name.Contains(q)); var total=await query.CountAsync();var rows=await query.OrderByDescending(x=>x.Id).Skip((p-1)*s).Take(s).Select(x=>new{x.Id,x.Name,phone=MaskPhone(x.Phone,IsAdmin(u)),email=IsAdmin(u)?x.Email:null,x.Area,x.ConsentAt}).ToListAsync();return Results.Ok(Page(rows,total,p,s));
+            var (p,s)=Paging(page,size); var query=VisibleContacts(db,u);var handle=q?.Trim().TrimStart('@').ToLowerInvariant() ?? "";if(!string.IsNullOrWhiteSpace(q))query=query.Where(x=>x.Phone.Contains(q)||x.Name.Contains(q) ||
+            db.SocialIdentities.Any(i=>i.ContactId==x.Id && (i.Username.ToLower()==handle || i.ExternalUserId==q)) ||
+            db.LiveInteractions.Any(e=>e.ContactId==x.Id && e.Username.ToLower()==handle)); var total=await query.CountAsync();var rows=await query.OrderByDescending(x=>x.Id).Skip((p-1)*s).Take(s).Select(x=>new{x.Id,x.Name,phone=MaskPhone(x.Phone,IsAdmin(u)),email=IsAdmin(u)?x.Email:null,x.Area,x.ConsentAt}).ToListAsync();return Results.Ok(Page(rows,total,p,s));
         });
         contacts.MapGet("/duplicates", async (string phone, AppDb db, ClaimsPrincipal u) => {
             var n=Phone(phone);
@@ -91,7 +116,10 @@ public static partial class Management
         });
         contacts.MapGet("/{id:int}",async(int id,AppDb db)=>{
             var contact=await db.Contacts.Where(x=>x.Id==id)
-                .Select(x=>new{x.Id,x.Name,x.Phone,x.Email,x.Area,x.ConsentAt,x.ConsentChannel,x.ConsentEvidence})
+                .Select(x=>new{x.Id,x.Name,x.Phone,x.Email,x.Area,x.ConsentAt,x.ConsentChannel,x.ConsentEvidence,
+                    tiktok=db.SocialIdentities.Where(s=>s.ContactId==x.Id && s.Provider=="TikTokLIVE")
+                        .OrderByDescending(s=>s.IdScope=="global/user-id").ThenByDescending(s=>s.LastSeenAt)
+                        .Select(s=>new{s.ExternalUserId,s.Username,s.DisplayName,s.AvatarUrl,s.LastSeenAt}).FirstOrDefault()})
                 .SingleOrDefaultAsync();
             return contact==null?Results.NotFound():Results.Ok(contact);
         }).RequireAuthorization(policy=>policy.RequireRole(Roles.Admin));
@@ -132,6 +160,10 @@ public static partial class Management
             db.Contacts.Add(c);
         }
         await CheckIdentity(db,c,i.Cccd,cfg,u);
+        if (i.ContactId.HasValue && await db.SocialIdentities.AnyAsync(s=>s.ContactId==c.Id && s.Provider=="TikTokLIVE" && s.IdScope=="global/user-id")) {
+            var existing=await db.Leads.Where(l=>l.ContactId==c.Id).OrderBy(l=>l.Status=="Converted" || l.Status=="Lost").ThenBy(l=>l.Id).Select(l=>(int?)l.Id).FirstOrDefaultAsync();
+            Need(existing==null,"Khách TikTok đã có Lead #"+existing+". Ghi nhu cầu tiếp theo trong hồ sơ hiện có.");
+        }
         var l=new Lead{Contact=c,Service=service,Source=source,Campaign=Text(i.Campaign,200),ReferralSource=Text(i.ReferralSource,200),Notes=Text(i.Notes,3000),OwnerId=owner,FollowUpAt=Utc(i.FollowUpAt)};db.Leads.Add(l);return l;
     }
     internal static async Task ValidateCourse(AppDb db,int? partnerId,int? courseId,string service,int? except=null,bool capacityConflict=false)

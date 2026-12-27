@@ -141,9 +141,9 @@ internal static partial class V3
         var limit = Math.Clamp(size ?? 30, 1, 100);
         var admin = ctx.User.IsInRole(Roles.Admin);
         var actor = UserId(ctx.User);
-        var events = db.LiveComments.Where(e => e.ContactId == id && e.LeadId != null && allowed.Contains(e.LeadId.Value))
+        var events = db.LiveInteractions.Where(e => e.ContactId == id && (e.LeadId != null && allowed.Contains(e.LeadId.Value) || e.LeadId == null && allowed.Any()))
             .Select(e => new TimelineEntry { RowId = e.Id, Kind = 0, OccurredAt = e.OccurredAt, RecordedAt = e.ReceivedAt,
-                Channel = "TikTok", State = e.State, Content = e.Content, ContextId = e.LiveSessionId, LeadId = e.LeadId });
+                Channel = "TikTok", State = e.State, Content = e.Kind+" · "+e.Content, ContextId = e.LiveSessionId, LeadId = e.LeadId });
         var messages = from m in db.Messages join c in db.Conversations on m.ConversationId equals c.Id
             where c.ContactId == id && allowed.Contains(c.LeadId)
             select new TimelineEntry { RowId = m.Id, Kind = 1, OccurredAt = m.At, RecordedAt = m.At,

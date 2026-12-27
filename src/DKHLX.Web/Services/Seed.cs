@@ -32,6 +32,24 @@ public static class Seed
                 CONSTRAINT "FK_EnrollmentServiceAddons_Enrollments_EnrollmentId" FOREIGN KEY ("EnrollmentId") REFERENCES "Enrollments" ("Id") ON DELETE CASCADE
             );
             """);
+        // Additive only; no historical records are relinked or merged.
+        await db.Database.OpenConnectionAsync();
+        try {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            foreach (var table in new[] { "SocialIdentities", "LiveInteractions" }) {
+                await using var probe = db.Database.GetDbConnection().CreateCommand();
+                probe.Transaction = Microsoft.EntityFrameworkCore.Storage.DbContextTransactionExtensions.GetDbTransaction(transaction);
+                probe.CommandText = $"PRAGMA table_info({table})";
+                bool exists = false;
+                await using (var rows = await probe.ExecuteReaderAsync())
+                    while (await rows.ReadAsync()) if (rows.GetString(1) == "AvatarUrl") exists = true;
+                if (!exists) {
+                    if(table=="SocialIdentities") await db.Database.ExecuteSqlRawAsync("ALTER TABLE SocialIdentities ADD COLUMN AvatarUrl TEXT NOT NULL DEFAULT ''");
+                    else await db.Database.ExecuteSqlRawAsync("ALTER TABLE LiveInteractions ADD COLUMN AvatarUrl TEXT NOT NULL DEFAULT ''");
+                }
+            }
+            await transaction.CommitAsync();
+        } finally { await db.Database.CloseConnectionAsync(); }
         features.StudentFinance = StudentFinanceSchema.Available(file);
         var bugReports = scope.ServiceProvider.GetRequiredService<BugReportFeatures>();
         try { bugReports.Available = BugReportSchema.Available(file); }

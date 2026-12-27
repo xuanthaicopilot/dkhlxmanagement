@@ -21,6 +21,9 @@ type Comment = {
   content: string
   reason: string
   displayName: string
+  kind?: string
+  contactId?: number | null
+  identityLinked?: boolean
   leadId: number | null
   answered: boolean
   errorCode: string
@@ -28,6 +31,7 @@ type Comment = {
 type SessionInfo = {
   session: { id: number; externalRoomId: string; endedAt: string | null; startedAt: string }
   comments: number
+  eventCounts?: {kind:string;count:number}[]
   pending: number
   failed: number
   postLiveAIEnabled: boolean
@@ -444,7 +448,7 @@ export function Session({ id }: { id: number }) {
     )
   if (d.session.id !== id) return <p role="alert">Dữ liệu không khớp mã phiên.</p>
   const closed = !!d.session.endedAt
-  const controls = [['comments', 'Bình luận']]
+  const controls = [['comments', 'Tương tác']]
   if (d.replayEnabled) {
     controls.push(['report', 'Dữ liệu hậu kỳ'], ['replay', 'Bản ghi âm'])
     if (closed && host.me.leadScoringEnabled === true) controls.push(['analysis', 'Xem trước theo quy tắc'])
@@ -472,6 +476,10 @@ export function Session({ id }: { id: number }) {
         <Metrics
           items={[
             ['Bình luận', d.comments],
+            ['Vào live', d.eventCounts?.find(x=>x.kind==='Join')?.count ?? 0],
+            ['Quà tặng', d.eventCounts?.find(x=>x.kind==='Gift')?.count ?? 0],
+            ['Theo dõi', d.eventCounts?.find(x=>x.kind==='Follow')?.count ?? 0],
+            ['Chia sẻ', d.eventCounts?.find(x=>x.kind==='Share')?.count ?? 0],
             ['Đang chờ', d.pending],
             ['Lỗi', d.failed],
           ]}
@@ -515,11 +523,11 @@ export function Session({ id }: { id: number }) {
       )}
       {tab === 'comments' && (
         <>
-          <Panel title="Bình luận theo phiên">
+          <Panel title="Tương tác theo phiên">
             <Grid
               rows={d.rows}
               rowKey={(r) => r.id}
-              empty="Chưa ghi nhận bình luận."
+              empty="Chưa ghi nhận tương tác."
               cols={[
                 ['Thời điểm', (r) => host.date(r.occurredAt), (r) => r.occurredAt],
                 [
@@ -529,17 +537,20 @@ export function Session({ id }: { id: number }) {
                       <button onClick={() => host.go('leads/' + r.leadId)}>
                         {r.displayName || 'Lead #' + r.leadId}
                       </button>
+                    ) : r.contactId ? (
+                      <button onClick={() => host.go('contacts/' + r.contactId)}>{r.displayName || 'Khách #' + r.contactId}</button>
                     ) : (
-                      r.displayName
+                      r.displayName || 'Chưa nối'
                     ),
                   (r) => r.displayName,
                 ],
-                ['Bình luận', (r) => <div className="lc-text">{r.content}</div>],
+                ['Loại', (r) => (({Comment:'Bình luận',Join:'Vào live',Gift:'Quà tặng',Follow:'Theo dõi',Share:'Chia sẻ',Like:'Thích'} as Record<string,string>)[r.kind ?? 'Comment'] ?? r.kind ?? '')],
+                ['Nội dung', (r) => <div className="lc-text">{r.content}</div>],
                 ['Nhận diện nhu cầu', (r) => r.reason],
                 [
                   'Xử lý',
                   (r) =>
-                    r.state === 'DeadLetter' || (!r.answered && r.state === 'Processed') ? (
+                    r.state === 'DeadLetter' || ((r.kind ?? 'Comment') === 'Comment' && !r.answered && r.state === 'Processed') ? (
                       <Action
                         text={r.state === 'DeadLetter' ? 'Thử lại' : 'Đánh dấu đã trả lời'}
                         run={async (_, s) => {
@@ -555,7 +566,7 @@ export function Session({ id }: { id: number }) {
                           if (!s.aborted) reload()
                         }}
                       >
-                        Bình luận #{r.id} · {r.content} {r.errorCode || ''}
+                        Tương tác #{r.id} · {r.content} {r.errorCode || ''}
                       </Action>
                     ) : r.answered ? (
                       'Đã trả lời'

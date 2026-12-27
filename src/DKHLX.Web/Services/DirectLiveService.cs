@@ -615,10 +615,12 @@ internal sealed class DirectLiveService(
             ExternalUserId: root.TryGetProperty("externalUserId", out var eu) ? eu.GetString() : null,
             Username: root.TryGetProperty("username", out var un) ? un.GetString() : null,
             DisplayName: root.TryGetProperty("displayName", out var dn) ? dn.GetString() : null,
-            Kind: "Comment",
+            Kind: root.TryGetProperty("kind", out var k) ? k.GetString() ?? "" : "",
             Content: root.TryGetProperty("content", out var co) ? co.GetString() : "",
             OccurredAt: occurredAt,
-            Origin: LiveIntake.Sandbox(cfg, env) ? "QA" : "Authorized"
+            Origin: LiveIntake.Sandbox(cfg, env) ? "QA" : "Authorized",
+            AvatarUrl: root.TryGetProperty("avatarUrl", out var av) ? av.GetString() : null,
+            SourceTimeKnown: root.TryGetProperty("sourceTimeKnown", out var st) && st.ValueKind == JsonValueKind.True
         );
 
         await LiveIntake.Enqueue(db, session, client, [ev], cfg, env);

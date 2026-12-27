@@ -28,7 +28,7 @@ type Result = {
   createdAt: string
   source: string
 }
-type Overview = { contact: Person; leads: Result[]; enrollments: Result[] }
+type Overview = { contact: Person; leads: Result[]; enrollments: Result[]; tiktok?: { username:string; displayName:string; externalUserId:string; lastSeenAt:string } | null }
 type ContactPage = { total: number; page: number; size: number; rows: Person[] }
 
 let period = 'all'
@@ -308,6 +308,7 @@ export function Contacts({ id }: { id: number }) {
                   <p>
                     {d.contact.phone || 'Chưa có số'} · {d.contact.area || 'Chưa có khu vực'}
                   </p>
+                  {d.tiktok && <p>TikTok: @{d.tiktok.username} · {d.tiktok.displayName} · ID {d.tiktok.externalUserId}</p>}
                 </div>
                 <PersonActions person={d.contact} />
               </div>

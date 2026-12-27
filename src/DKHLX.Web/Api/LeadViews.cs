@@ -20,8 +20,11 @@ internal static class LeadViews
         {
             var key = SqliteSearch.Fold(query);
             var phoneKey = SqliteSearch.PhoneOrNull(query) ?? query;
+            var handle = query.TrimStart('@').ToLowerInvariant();
             q = q.Where(x => (key != "" && (SqliteSearch.Fold(x.Contact.Name).Contains(key) ||
-                SqliteSearch.Fold(x.Service).Contains(key))) || x.Contact.Phone.Contains(phoneKey));
+                SqliteSearch.Fold(x.Service).Contains(key))) || x.Contact.Phone.Contains(phoneKey) ||
+                db.SocialIdentities.Any(i=>i.ContactId==x.ContactId && (i.Username.ToLower()==handle || i.ExternalUserId==query)) ||
+                db.LiveInteractions.Any(e=>e.ContactId==x.ContactId && e.Username.ToLower()==handle));
         }
         if(status!="")q=q.Where(x=>x.Status==status);
         var phone=Value("phone");var permission=Value("permission");var channel=Value("provider");var source=Value("source");

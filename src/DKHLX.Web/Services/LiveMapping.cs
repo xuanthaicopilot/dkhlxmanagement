@@ -49,7 +49,7 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
             try {
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-                var ids = await db.LiveComments.AsNoTracking().Where(x => x.State == "Pending" && x.NextAttemptAt <= DateTime.UtcNow)
+                var ids = await db.LiveInteractions.AsNoTracking().Where(x => x.State == "Pending" && x.NextAttemptAt <= DateTime.UtcNow)
                     .OrderBy(x=>x.Id).Select(x=>x.Id).Take(40).ToListAsync(stop);
                 foreach (var id in ids) {
                     stop.ThrowIfCancellationRequested();
@@ -80,57 +80,73 @@ internal class LiveWorker(IServiceScopeFactory scopes, IConfiguration cfg, IHost
         await using var tx = await db.Database.BeginTransactionAsync(stop);
         var ev = await db.LiveInteractions.SingleAsync(x=>x.Id==id,stop);
         if (ev.State != "Pending") return;
-        if (ev.Kind == "Comment") {
-            var channel = await db.LiveSessions.Where(s=>s.Id==ev.LiveSessionId).Select(s=>s.LiveChannelId).SingleAsync(stop);
-            var scope = "channel/" + channel;
-            var identity = await db.SocialIdentities.SingleOrDefaultAsync(x => x.Provider=="TikTokLIVE" && x.IdScope==scope && x.ExternalUserId==ev.ExternalUserId,stop);
+        if (!LiveIntake.NumericUserId(ev.ExternalUserId) ||
+            string.Equals(ev.ExternalUserId, ev.Username, StringComparison.OrdinalIgnoreCase)) {
+            ev.Reason = "Chưa nối: thiếu TikTok user ID xác định";
+        } else if (ev.Kind is "Comment" or "Join" or "Gift" or "Follow" or "Share") {
+            const string global = "global/user-id";
+            var identity = await db.SocialIdentities.SingleOrDefaultAsync(x => x.Provider=="TikTokLIVE" && x.IdScope==global && x.ExternalUserId==ev.ExternalUserId,stop);
             if (identity == null) {
-                var contact = new Contact { Name = ev.DisplayName.Length > 0 ? ev.DisplayName : ev.Username.Length > 0 ? ev.Username : "Khách TikTok LIVE", CreatedAt = ev.OccurredAt };
-                db.Contacts.Add(contact); await db.SaveChangesAsync(stop);
-                identity = new SocialIdentity { ContactId = contact.Id, Provider="TikTokLIVE", IdScope=scope, ExternalUserId=ev.ExternalUserId, FirstSeenAt=ev.OccurredAt };
+                // Keep legacy records untouched. Select a stable existing contact for the exact numeric ID;
+                // no username matching, no remapping or deletion of historical rows.
+                var existing = await db.SocialIdentities.Where(x => x.Provider=="TikTokLIVE" && x.ExternalUserId==ev.ExternalUserId &&
+                    x.Username!=x.ExternalUserId && x.IdScope.StartsWith("channel/"))
+                    .OrderBy(x=>x.ContactId).ThenBy(x=>x.Id).FirstOrDefaultAsync(stop);
+                Contact contact;
+                if (existing != null) contact = await db.Contacts.SingleAsync(c=>c.Id==existing.ContactId,stop);
+                else {
+                    contact = new Contact { Name = ev.DisplayName.Length > 0 ? ev.DisplayName : ev.Username.Length > 0 ? ev.Username : "Khách TikTok LIVE", CreatedAt = ev.OccurredAt };
+                    db.Contacts.Add(contact); await db.SaveChangesAsync(stop);
+                    ev.CreatedContact = true;
+                }
+                identity = new SocialIdentity { ContactId = contact.Id, Provider="TikTokLIVE", IdScope=global,
+                    ExternalUserId=ev.ExternalUserId, FirstSeenAt=ev.OccurredAt };
                 db.SocialIdentities.Add(identity);
-                ev.CreatedContact = true;
             }
             if (identity.LastSeenAt <= ev.OccurredAt) {
-                identity.LastSeenAt = ev.OccurredAt; identity.Username=ev.Username; identity.DisplayName=ev.DisplayName;
+                identity.LastSeenAt = ev.OccurredAt;
+                if (ev.Username.Length>0) identity.Username=ev.Username;
+                if (ev.DisplayName.Length>0) identity.DisplayName=ev.DisplayName;
+                if (ev.AvatarUrl.Length>0) identity.AvatarUrl=ev.AvatarUrl;
             }
             if (ev.OccurredAt < identity.FirstSeenAt) identity.FirstSeenAt = ev.OccurredAt;
             await db.SaveChangesAsync(stop);
             ev.ContactId = identity.ContactId; ev.SocialIdentityId = identity.Id;
             var customer=await db.Contacts.SingleAsync(c=>c.Id==identity.ContactId,stop);
             if(customer.LastInteractionAt==null || customer.LastInteractionAt<ev.OccurredAt)customer.LastInteractionAt=ev.OccurredAt;
-            var rule = LeadClassifier.Analyze(ev.Content,cfg);
-            ev.Reason = rule.Reason;
-            var leads = await db.Leads.Where(l=>l.ContactId==identity.ContactId).OrderByDescending(l=>l.Id).ToListAsync(stop);
-            bool Matches(string service) => service == rule.Service || rule.Service=="B" && service.StartsWith("B ",StringComparison.Ordinal)
-                || service=="B" && rule.Service.StartsWith("B ",StringComparison.Ordinal);
-            var open = leads.Where(l=>l.Status is not ("Converted" or "Lost")).ToList();
-            var matching = open.Where(l=>Matches(l.Service)).ToList();
-            var lead = matching.Count==1 ? matching[0] : null;
-            if (lead == null && open.Count==1 && (rule.Service.Length==0 || open[0].Service.Length==0)) lead=open[0];
-            var enrolledServices=await db.Enrollments.Where(e=>e.ContactId==identity.ContactId && e.Status!="Cancelled").Select(e=>e.Service).Distinct().ToListAsync(stop);
-            bool enrolled=enrolledServices.Count>0 && (rule.Service.Length==0 || enrolledServices.Any(Matches));
-            if (!enrolled && lead == null && (leads.Count==0 || rule.Service.Length>0 && !leads.Any(l=>Matches(l.Service)))) {
-                var owner = cfg["Live:OwnerUsername"];
-                var ownerId = await (from u in db.Users join ur in db.UserRoles on u.Id equals ur.UserId join r in db.Roles on ur.RoleId equals r.Id
-                    where u.NormalizedUserName == (owner ?? "").ToUpper() && !u.Disabled && (r.Name==Roles.Admin || r.Name==Roles.Advisor) select u.Id).FirstOrDefaultAsync(stop);
-                if (ownerId == null) throw new InvalidOperationException("Missing intake owner");
-                lead = new Lead { ContactId=identity.ContactId, Service=rule.Service, Source="TikTok LIVE", OwnerId=ownerId, CreatedAt=ev.OccurredAt };
-                db.Leads.Add(lead); await db.SaveChangesAsync(stop);
-                await Workflows.RecordLead(db,lead,"live-intake","Tiếp nhận từ LIVE");
-                ev.CreatedLead=true;
-            }
-            if (lead != null) {
-                ev.LeadId = lead.Id;
-                if (lead.Service.Length==0 || lead.Service=="B" && rule.Service.StartsWith("B ",StringComparison.Ordinal)) lead.Service=rule.Service;
-                if (!lead.ManualGrade) {
-                    lead.Score = Math.Max(lead.Score,rule.Score);
-                    lead.Grade = LeadClassifier.Grade(lead.Score);
+            // Keep customer Name (may have been edited manually); latest display name is in SocialIdentity.
+            // Existing lead(s) stay as-is; choose one for future activity, never create by day/service.
+            var lead = await db.Leads.Where(l=>l.ContactId==identity.ContactId)
+                .OrderBy(l=>l.Status=="Converted" || l.Status=="Lost").ThenBy(l=>l.Id).FirstOrDefaultAsync(stop);
+            if (lead != null) ev.LeadId=lead.Id;
+            if (ev.Kind=="Comment") {
+                var rule = LeadClassifier.Analyze(ev.Content,cfg);
+                ev.Reason=rule.Reason;
+                var folded = LeadClassifier.Fold(ev.Content);
+                var explicitIntent = rule.Reason != rule.Service ||
+                    Regex.IsMatch(folded, @"\b(hoc|thi|lam|doi|cap|gia han|nang hang|tu van|can|muon)\b");
+                if (rule.Score>0 && explicitIntent && !rule.Reason.Contains("Chưa quan tâm",StringComparison.Ordinal)) {
+                    if (lead == null) {
+                        var owner = cfg["Live:OwnerUsername"];
+                        var ownerId = await (from u in db.Users join ur in db.UserRoles on u.Id equals ur.UserId join r in db.Roles on ur.RoleId equals r.Id
+                            where u.NormalizedUserName == (owner ?? "").ToUpper() && !u.Disabled && (r.Name==Roles.Admin || r.Name==Roles.Advisor) select u.Id).FirstOrDefaultAsync(stop);
+                        if (ownerId == null) throw new InvalidOperationException("Missing intake owner");
+                        lead = new Lead { ContactId=identity.ContactId, Service=rule.Service, Source="TikTok LIVE", OwnerId=ownerId, CreatedAt=ev.OccurredAt };
+                        db.Leads.Add(lead); await db.SaveChangesAsync(stop);
+                        await Workflows.RecordLead(db,lead,"live-intake","Tiếp nhận nhu cầu từ LIVE");
+                        ev.CreatedLead=true;
+                    }
+                    ev.LeadId=lead.Id;
+                    if (lead.Status is not ("Converted" or "Lost")) {
+                        if (lead.Service.Length==0 && rule.Service.Length>0) lead.Service=rule.Service;
+                        if (!lead.ManualGrade) { lead.Score=Math.Max(lead.Score,rule.Score);lead.Grade=LeadClassifier.Grade(lead.Score); }
+                        if (lead.LastInteractionAt==null || lead.LastInteractionAt<ev.OccurredAt) lead.LastInteractionAt=ev.OccurredAt;
+                        lead.Version=Guid.NewGuid();
+                        // No outbound contact; existing rules may create internal tasks only.
+                        await CustomerCare.Trigger(db,lead,ev.CreatedLead ? "LeadCreated" : "LiveCommentReceived","live/"+ev.Id,cfg);
+                    }
                 }
-                if (lead.LastInteractionAt==null || lead.LastInteractionAt<ev.OccurredAt) lead.LastInteractionAt=ev.OccurredAt;
-                lead.Version = Guid.NewGuid();
-                await CustomerCare.Trigger(db, lead, ev.CreatedLead ? "LeadCreated" : "LiveCommentReceived", "live/"+ev.Id,cfg);
-            } else if (leads.Count==1 && (rule.Service.Length==0 || Matches(leads[0].Service))) ev.LeadId=leads[0].Id;
+            }
         }
         ev.State="Processed"; ev.ErrorCode="";
         await db.SaveChangesAsync(stop); await tx.CommitAsync(stop);

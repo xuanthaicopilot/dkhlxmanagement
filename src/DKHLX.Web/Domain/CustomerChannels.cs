@@ -34,6 +34,7 @@ public class SocialIdentity
     public string ExternalUserId { get; set; } = "";
     public string Username { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string AvatarUrl { get; set; } = "";
     public string VerificationEvidence { get; set; } = "";
     public DateTime FirstSeenAt { get; set; }
     public DateTime LastSeenAt { get; set; }
@@ -66,6 +67,7 @@ public class LiveInteraction
     public string ExternalUserId { get; set; } = "";
     public string Username { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string AvatarUrl { get; set; } = "";
     public string Kind { get; set; } = "";
     public string Content { get; set; } = "";
     public DateTime OccurredAt { get; set; }

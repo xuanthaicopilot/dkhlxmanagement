@@ -12,7 +12,7 @@ test('normalizeHandle parses TikTok URLs, @handles, and rejects invalid username
   assert.equal(normalizeHandle('bad handle!'), '');
 });
 
-test('normalizeLiveEvent keeps comments and ignores non-chat and synthetic events', () => {
+test('normalizeLiveEvent keeps supported customer events, rejects unstable and synthetic events', () => {
   const roomId = '7412345678901234567';
   const now = Date.now() - 1000;
   const chat = normalizeLiveEvent('Comment', {
@@ -27,10 +27,19 @@ test('normalizeLiveEvent keeps comments and ignores non-chat and synthetic event
   assert.equal(chat.displayName, 'Anh Tuấn');
   assert.equal(chat.content, 'Học bằng A1 ở đâu vậy?');
 
-  for (const kind of ['Like', 'Gift', 'Join', 'Follow', 'Share']) {
-    assert.equal(normalizeLiveEvent(kind, { user: { userId: '881122334455' },
-      comment: 'Chỉ nhận loại Comment' }, roomId, 'thuongremix19'), null);
+  for (const kind of ['Gift','Join','Follow','Share']) {
+    const event=normalizeLiveEvent(kind, { common:{msgId:'992244',roomId,createTime:now},
+      user:{userId:'881122334455',uniqueId:'viewer',profilePictureUrl:'https://example.invalid/avatar'} }, roomId, 'thuongremix19');
+    assert.equal(event.kind,kind);
+    assert.equal(event.externalUserId,'881122334455');
+    assert.equal(event.avatarUrl,'https://example.invalid/avatar');
   }
+  assert.equal(normalizeLiveEvent('Like',{common:{msgId:'123'},user:{userId:'456'}},roomId,'channel'),null);
+  const missing=normalizeLiveEvent('Join',{common:{msgId:'123'},user:{uniqueId:'123456'}},roomId,'channel');
+  assert.equal(missing.externalUserId,'');
+  const fallback={common:{createTime:now},user:{userId:'456'},comment:'hello'};
+  assert.equal(normalizeLiveEvent('Comment',fallback,roomId,'channel').sourceEventId,normalizeLiveEvent('Comment',fallback,roomId,'channel').sourceEventId);
+  assert.equal(normalizeLiveEvent('Comment',{user:{userId:'456'},comment:'hello'},roomId,'channel'),null);
 
   assert.equal(normalizeLiveEvent('Comment', {
     common: { msgId: '123', roomId },

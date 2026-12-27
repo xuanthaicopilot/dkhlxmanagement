@@ -34,8 +34,8 @@ internal static class LiveCenter
             eulerReceiptEnabled=EulerLiveReceipt.Enabled(app.Configuration),
             eulerAlertManage=app.Configuration.GetValue<bool>("EulerAlerts:Manage"),
             eulerAutoEnabled=EulerLiveReceipt.Enabled(app.Configuration) && app.Configuration.GetValue<bool>("EulerWebhook:AutoConnect"),
-            sendingEnabled=false, pending=await db.LiveComments.CountAsync(x=>x.State=="Pending"),
-            failed=await db.LiveComments.CountAsync(x=>x.State=="DeadLetter"),
+            sendingEnabled=false, pending=await db.LiveInteractions.CountAsync(x=>x.State=="Pending"),
+            failed=await db.LiveInteractions.CountAsync(x=>x.State=="DeadLetter"),
             clients=await db.IntegrationClients.Where(x=>db.LiveChannels.Any(c=>c.Id==x.LiveChannelId && c.ArchivedAt==null)).OrderByDescending(x=>x.CreatedAt).Take(100).Select(x=>new {x.Id,x.Name,x.LiveChannelId,x.Scopes,x.Enabled,x.CreatedAt,x.LastUsedAt,x.ExpiresAt}).ToListAsync() }));
         admin.MapPost("/integrations/clients",async(ClientInput input,AppDb db,ClaimsPrincipal user)=>{
             await using var tx=await db.Database.BeginTransactionAsync();
@@ -58,7 +58,9 @@ internal static class LiveCenter
         admin.MapPost("/live/identities",async(IdentityBinding input,AppDb db,ClaimsPrincipal u)=>{
             await using var tx=await db.Database.BeginTransactionAsync();
             if(!await db.Contacts.AnyAsync(x=>x.Id==input.ContactId) || !await db.LiveChannels.AnyAsync(c=>c.Id==input.ChannelId))return Results.NotFound();
-            var ext=Required(input.ExternalUserId,160);var scope="channel/"+input.ChannelId;var evidence=Required(input.Evidence,500);
+            var ext=Required(input.ExternalUserId,160);Need(LiveIntake.NumericUserId(ext),"Cần TikTok user ID số, không nhập username.");var scope="global/user-id";var evidence=Required(input.Evidence,500);
+            if(await db.SocialIdentities.AnyAsync(x=>x.Provider=="TikTokLIVE" && x.ExternalUserId==ext && x.ContactId!=input.ContactId))
+                return Results.Conflict();
             var known=await db.SocialIdentities.SingleOrDefaultAsync(x=>x.Provider=="TikTokLIVE" && x.IdScope==scope && x.ExternalUserId==ext);
             if(known!=null)return known.ContactId==input.ContactId?Results.Ok(new{known.Id}):Results.Conflict();
             var identity=new SocialIdentity{Provider="TikTokLIVE",IdScope=scope,ExternalUserId=ext,ContactId=input.ContactId,
@@ -253,24 +255,24 @@ internal static class LiveCenter
         admin.MapGet("/live/sessions",async(AppDb db,int? page)=>await db.LiveSessions.OrderByDescending(x=>x.StartedAt).ThenByDescending(x=>x.Id)
             .Skip((Math.Clamp(page??1,1,100000)-1)*30).Take(30).Select(s=>new{s.Id,s.LiveChannelId,channelName=db.LiveChannels.Where(c=>c.Id==s.LiveChannelId).Select(c=>c.DisplayName).FirstOrDefault(),s.ExternalRoomId,s.StartedAt,s.EndedAt,
                 comments=db.LiveComments.Count(x=>x.LiveSessionId==s.Id),
-                contacts=db.LiveComments.Where(x=>x.LiveSessionId==s.Id && x.ContactId!=null).Select(x=>x.ContactId).Distinct().Count(),
+                contacts=db.LiveInteractions.Where(x=>x.LiveSessionId==s.Id && x.ContactId!=null).Select(x=>x.ContactId).Distinct().Count(),
                 newLeads=db.LiveComments.Count(x=>x.LiveSessionId==s.Id && x.CreatedLead)}).ToListAsync());
         admin.MapGet("/live/sessions/{id:int}",async(int id,int? page,AppDb db)=>{
             var s=await db.LiveSessions.FindAsync(id);if(s==null)return Results.NotFound();
-            var q=db.LiveComments.Where(x=>x.LiveSessionId==id);
+            var q=db.LiveInteractions.Where(x=>x.LiveSessionId==id);
             return Results.Ok(new {session=s,postLiveAIEnabled=PostLiveAssessmentViews.Enabled(app.Configuration),replayEnabled=app.Configuration.GetValue<bool>("LIVE_REPLAY_IMPORT_ENABLED"),
                 transcriptionEnabled=app.Configuration.GetValue<bool>("TRANSCRIPTION_ENABLED"),
                 matchingEnabled=app.Configuration.GetValue<bool>("CONVERSATION_MATCHING_ENABLED"),
                 museEnabled=app.Configuration.GetValue<bool>("AI_TAGGING_ENABLED"),
-                gaps=await db.LiveGaps.Where(x=>x.LiveSessionId==id).OrderByDescending(x=>x.StartedAt).Take(30).Select(x=>new{x.StartedAt,x.EndedAt}).ToListAsync(),comments=await q.CountAsync(x=>x.Kind=="Comment"),pending=await q.CountAsync(x=>x.State=="Pending"),
+                gaps=await db.LiveGaps.Where(x=>x.LiveSessionId==id).OrderByDescending(x=>x.StartedAt).Take(30).Select(x=>new{x.StartedAt,x.EndedAt}).ToListAsync(),comments=await q.CountAsync(x=>x.Kind=="Comment"),eventCounts=await q.GroupBy(x=>x.Kind).Select(g=>new{kind=g.Key,count=g.Count()}).ToListAsync(),pending=await q.CountAsync(x=>x.State=="Pending"),
                 failed=await q.CountAsync(x=>x.State=="DeadLetter"),rows=await q.OrderByDescending(x=>x.OccurredAt).ThenByDescending(x=>x.Id)
-                .Skip((Math.Clamp(page??1,1,100000)-1)*50).Take(50).Select(x=>new{x.Id,x.OccurredAt,x.Content,x.DisplayName,x.State,x.Reason,x.LeadId,x.Answered,x.Kind,x.ErrorCode}).ToListAsync()});
+                .Skip((Math.Clamp(page??1,1,100000)-1)*50).Take(50).Select(x=>new{x.Id,x.OccurredAt,x.Content,x.DisplayName,x.State,x.Reason,x.LeadId,x.Answered,x.Kind,x.ErrorCode,x.ContactId,identityLinked=x.SocialIdentityId!=null}).ToListAsync()});
         });
         admin.MapGet("/live/sessions/{id:int}/leads",async(int id,AppDb db,int? page)=>await db.Leads.Where(l=>db.LiveComments.Any(x=>x.LiveSessionId==id && x.LeadId==l.Id))
             .OrderBy(l=>l.Id).Skip((Math.Clamp(page??1,1,100000)-1)*100).Take(100).Select(l=>new{l.Id,l.Contact.Name,l.Service,l.Score,l.Grade}).ToListAsync());
         admin.MapPost("/live/interactions/{id:long}/{action}",async(long id,string action,AppDb db,ClaimsPrincipal user)=>{
-            var ev=await db.LiveComments.SingleOrDefaultAsync(x=>x.Id==id);if(ev==null)return Results.NotFound();
-            if(action=="answered")ev.Answered=true;
+            var ev=await db.LiveInteractions.SingleOrDefaultAsync(x=>x.Id==id);if(ev==null)return Results.NotFound();
+            if(action=="answered" && ev.Kind=="Comment")ev.Answered=true;
             else if(action=="retry" && ev.State=="DeadLetter"){ev.State="Pending";ev.NextAttemptAt=DateTime.UtcNow;ev.Attempts=0;}
             else return Results.BadRequest();
             Audit(db,UserId(user),action,"LiveInteraction",id);await db.SaveChangesAsync();return Results.Ok();
@@ -280,7 +282,7 @@ internal static class LiveCenter
     }
     private static async Task<IResult> Analytics(AppDb db,int? channel,int? session,string? service,string? owner)
     {
-        var events=from ev in db.LiveComments join s in db.LiveSessions on ev.LiveSessionId equals s.Id
+        var events=from ev in db.LiveInteractions join s in db.LiveSessions on ev.LiveSessionId equals s.Id
             where (!channel.HasValue || s.LiveChannelId==channel) && (!session.HasValue || s.Id==session) select ev;
         if(!string.IsNullOrEmpty(service) || !string.IsNullOrEmpty(owner))
             events=events.Where(x=>db.Leads.Any(l=>l.Id==x.LeadId && (service==null || l.Service==service) && (owner==null || l.OwnerId==owner)));

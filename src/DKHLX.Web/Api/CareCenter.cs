@@ -34,7 +34,7 @@ internal static class CareCenter
         staff.MapGet("/leads/{id:int}/care",async(int id,AppDb db,ClaimsPrincipal u)=>{
             var l=await Leads(db,u).Include(x=>x.Contact).SingleOrDefaultAsync(x=>x.Id==id);if(l==null)return Results.NotFound();
             var ev=db.LiveInteractions.Where(x=>x.LeadId==id);
-            var profile=await (from e in ev join s in db.SocialIdentities on e.SocialIdentityId equals s.Id orderby e.OccurredAt descending select new{s.Username,s.DisplayName}).FirstOrDefaultAsync();
+            var profile=await (from e in ev join s in db.SocialIdentities on e.SocialIdentityId equals s.Id orderby e.OccurredAt descending select new{s.Username,s.DisplayName,s.AvatarUrl}).FirstOrDefaultAsync();
             return Results.Ok(new{l.Score,l.Grade,l.ManualGrade,l.LastInteractionAt,profile,sessions=await ev.Select(x=>x.LiveSessionId).Distinct().CountAsync(),
                 comments=await ev.CountAsync(x=>x.Kind=="Comment"),permissions=await db.ContactPermissions.Where(x=>x.ContactId==l.ContactId).Select(x=>new{x.Channel,x.Purpose,x.State,x.ChangedAt}).ToListAsync(),
                 conversations=await Visible(db,u).Where(c=>c.LeadId==id).Select(c=>new{c.Id,c.Provider,c.Paused}).ToListAsync()});
@@ -152,8 +152,9 @@ internal static class CareCenter
     {
         var allowed=Leads(db,u).Where(l=>l.ContactId==contact && (lead==null || l.Id==lead)).Select(l=>l.Id);
         var all=u.IsInRole(Roles.Admin) && lead==null;
-        var events=db.LiveInteractions.Where(e=>e.ContactId==contact && (all || e.LeadId!=null && allowed.Contains(e.LeadId.Value)))
-            .Select(e=>new {At=e.OccurredAt,Source="LIVE",Detail=e.Content,Id=e.Id});
+        var events=db.LiveInteractions.Where(e=>e.ContactId==contact && (all || e.LeadId!=null && allowed.Contains(e.LeadId.Value) ||
+                e.LeadId==null && allowed.Any()))
+            .Select(e=>new {At=e.OccurredAt,Source="LIVE",Detail=e.Kind+" · Kênh "+db.LiveSessions.Where(s=>s.Id==e.LiveSessionId).Select(s=>s.LiveChannelId).FirstOrDefault()+" · Phiên "+e.LiveSessionId+" · "+e.Content+(e.Reason==""?"":" · "+e.Reason),Id=e.Id});
         var history=db.CareHistory.Where(h=>h.ContactId==contact && (all || allowed.Contains(h.LeadId)))
             .Select(h=>new {h.At,Source="Care",Detail=h.Kind+" · "+h.Detail,Id=h.Id});
         var messages=from m in db.Messages join c in db.Conversations on m.ConversationId equals c.Id where allowed.Contains(c.LeadId)
