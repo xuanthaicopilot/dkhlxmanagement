@@ -231,3 +231,12 @@ label.g2-check {
 .lookup-register .dk-head > div { min-width:0; flex:1 1 220px; }
 .lookup-register label, .lookup-register input { min-width:0; max-width:100%; box-sizing:border-box; }
 .lookup-register .g2-row > label { flex:1 1 12rem; }
+
+/* Private QR preview: seven readable selectable fields. */
+.lookup-qr-card { min-width:0; max-width:100%; border:1px solid #cbd5e1; border-radius:12px; padding:16px; background:#eff6ff; color:#172554; }
+.lookup-qr-card h3 { margin:0 0 12px; font-size:1.1rem; color:inherit; }
+.lookup-qr-card dl { display:grid; gap:10px; margin:0; }
+.lookup-qr-card dl > div { min-width:0; border-bottom:1px solid #bfdbfe; padding-bottom:7px; }
+.lookup-qr-card dt { font-size:.85rem; color:#334155; font-weight:500; }
+.lookup-qr-card dd { margin:3px 0 0; font-weight:650; overflow-wrap:anywhere; white-space:normal; user-select:text; }
+.lookup-qr-card .dk-hint { margin:12px 0 0; color:#334155; }

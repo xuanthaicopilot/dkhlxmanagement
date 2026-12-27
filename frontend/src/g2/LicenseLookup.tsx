@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Host } from '../contract.ts'
 import { call } from './api.ts'
 import { confirmDialog } from '../confirmation.ts'
-import { scanCccdQr, type QrIdentity } from './cccdQr.ts'
+import { scanCccdQr, combineQrResults, type QrIdentity } from './cccdQr.ts'
 
 type LookupRow={id:number;contactId:number;name:string;last4:string;scope:string;state:string;attempt:number;batchId:number|null;createdAt:string;sentAt:string|null;resultAt:string|null;resultKind:string;customerFee:number|null;partnerFee:number|null;customerReceived:number;customerRefunded:number;partnerPaid:number;refundIfNotFound:boolean;version:string}
 type Doc={id:number;kind:string;createdAt:string}
@@ -119,7 +119,9 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
   const [legacyCount,setLegacyCount]=useState(0)
   const qrFront=useRef<QrIdentity[]>([]),qrBack=useRef<QrIdentity[]>([])
   const [qrConflict,setQrConflict]=useState(false),[qrNumbers,setQrNumbers]=useState<string[]>([])
+  const [qrDetails,setQrDetails]=useState<QrIdentity[]>([])
   const qrMismatch=qrNumbers.length>0&&!qrNumbers.includes(v.cccd)
+  const qrDetail=!qrConflict&&!qrMismatch&&!busy?qrDetails.find(q=>q.cccd===v.cccd):undefined
   useEffect(()=>{setLegacyCount(0);if(v.contactId)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
   const update=<K extends keyof FormValue>(k:K,s:FormValue[K])=>setV(old=>({...old,[k]:s}))
   async function searchContacts(){try{const r=await call<{rows:Contact[]}>(host,no(),'/contacts?q='+encodeURIComponent(search));setContacts(r.rows)}catch(e){setError(safeErr(e))}}
@@ -130,23 +132,24 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
       setV(old=>({...old,confirmed:false}))
       if(kind==='Front'){setFront(data);qrFront.current=[];setCandidates([])}
       else {setBack(data);qrBack.current=[]}
-      setOcr('Đang quét mã QR trên thiết bị…')
+      setQrDetails([]);setOcr('Đang quét mã QR trên thiết bị…')
       let found:QrIdentity[]=[]
       try{found=await scanCccdQr(file)}catch{/* Invalid/unsupported QR still allows OCR or manual entry. */}
       if(kind==='Front')qrFront.current=found;else qrBack.current=found
       const frontIds=new Set(qrFront.current.map(x=>x.cccd)),backIds=new Set(qrBack.current.map(x=>x.cccd))
-      const conflict=frontIds.size>0&&backIds.size>0&&![...frontIds].some(x=>backIds.has(x))
-      setQrConflict(conflict)
-      if(conflict){setQrNumbers([]);setCandidates([]);setOcr('QR hai mặt không trùng số CCCD. Chọn lại ảnh đúng của cùng một người trước khi lưu.');return}
+      const idConflict=frontIds.size>0&&backIds.size>0&&![...frontIds].some(x=>backIds.has(x))
       const qr=[...qrFront.current,...qrBack.current].filter(q=>!frontIds.size||!backIds.size||(frontIds.has(q.cccd)&&backIds.has(q.cccd)))
-      const ids=[...new Set(qr.map(q=>q.cccd))]
+      const merged=combineQrResults(qr),conflict=idConflict||merged.conflict
+      setQrConflict(conflict)
+      if(conflict){setQrNumbers([]);setCandidates([]);setOcr('Thông tin QR giữa các ảnh không khớp. Chọn lại ảnh đúng của cùng một người trước khi lưu.');return}
+      setQrDetails(merged.rows)
+      const ids=merged.rows.map(q=>q.cccd)
       setQrNumbers(ids)
       if(ids.length){
         setCandidates(ids)
-        const name=qr.find(q=>q.cccd===ids[0])?.name
         if(ids.length===1){
           setV(old=>({...old,cccd:!old.cccd||old.cccd===ids[0]?ids[0]!:old.cccd,confirmed:false}))
-          setOcr('Đã đọc QR cục bộ. Họ tên gợi ý: '+(name??'')+'. Đối chiếu số và tên trên thẻ; chọn số QR nếu cần.')
+          setOcr('Đã đọc QR cục bộ. Kiểm tra kết quả bên dưới và đối chiếu với thẻ gốc.')
         }else setOcr('Có nhiều mã định danh QR. Chọn đúng số và đối chiếu trực tiếp trên thẻ trước khi lưu.')
         return
       }
@@ -187,6 +190,13 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     {front&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+front} alt="Ảnh mặt trước đã chọn"/><figcaption>Đối chiếu số CCCD trên ảnh.</figcaption></figure>}{ocr&&<p role={qrConflict?'alert':'status'}>{ocr}</p>}{!qrConflict&&qrMismatch&&<p role="alert" className="dk-status warn">Số đang nhập không khớp QR. Chọn số nhận diện hoặc nhập đúng số trên mã QR trước khi lưu.</p>}
     {candidates.length>0&&<div className="g2-row">{candidates.map(n=><button aria-label={'Chọn số nhận diện kết thúc '+n.slice(-4)} key={n} disabled={busy||qrConflict} onClick={()=>setV(old=>({...old,cccd:n,confirmed:false}))}>{'Chọn ••••••••'+n.slice(-4)}</button>)}</div>}
     <label>Ảnh CCCD mặt sau<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Back')}/></label>{back&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+back} alt="Ảnh mặt sau đã chọn"/></figure>}
+    {qrDetail&&<section className="lookup-qr-card" aria-label="Kết quả quét QR CCCD">
+      <h3>Kết quả quét QR CCCD</h3>
+      <dl>
+        {([['Số CCCD',qrDetail.cccd],['Số CMND',qrDetail.oldId],['Họ và tên',qrDetail.name],['Giới tính',qrDetail.gender],['Ngày sinh',qrDetail.birthDate],['Nơi thường trú',qrDetail.address],['Ngày cấp CCCD',qrDetail.issueDate]] as const).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Không có trong QR'}</dd></div>)}
+      </dl>
+      <p className="dk-hint">Dữ liệu đọc từ QR, chưa xác minh danh tính. Chỉ hiển thị trong form đang mở; không lưu thêm các trường này vào hệ thống.</p>
+    </section>}
     <label>Số CCCD (12 số, đối chiếu ảnh)<input value={v.cccd} maxLength={12} inputMode="numeric" autoComplete="off" onChange={e=>{update('cccd',e.target.value);update('confirmed',false)}}/></label>
     <label>Phạm vi<select value={v.scope} onChange={e=>update('scope',e.target.value)}>{['Toàn bộ GPLX','Xe máy','Ô tô'].map(s=><option key={s}>{s}</option>)}</select></label>
     <label><input type="checkbox" checked={v.confirmed} onChange={e=>update('confirmed',e.target.checked)}/> Tôi đã đối chiếu CCCD chính xác và đúng người.</label>
