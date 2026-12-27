@@ -108,25 +108,38 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
     // Crop directly from the original image, then enlarge only that region.
     // The 22% x 32% corner search is bounded; no full-image upscaling.
     const bw=bitmap.width,bh=bitmap.height
-    const regions=[[.77,.01,.99,.33],[.01,.01,.23,.33],[.77,.67,.99,.99],[.01,.67,.23,.99]]
+    const tight=[[.77,.01,.99,.33],[.01,.01,.23,.33],[.77,.67,.99,.99],[.01,.67,.23,.99]]
+    const broad=[[.75,0,1,.35],[0,0,.25,.35],[.75,.65,1,1],[0,.65,.25,1]]
+    // Sampling at different resolutions can rescue modules damaged by
+    // camera resampling or compression. Try the tight native pass first,
+    // then downsample slightly wider corner crops before enlarging.
+    const passes=[{regions:tight,target:1},{regions:broad,target:.7},{regions:broad,target:.5}]
     const focused=document.createElement('canvas')
     const fctx=focused.getContext('2d',{willReadFrequently:true})
     if(!fctx)return []
-    for(const [left,top,right,bottom] of regions){
-      const sx=Math.floor(bw*left!),sy=Math.floor(bh*top!)
-      const sw=Math.max(1,Math.floor(bw*right!)-sx),sh=Math.max(1,Math.floor(bh*bottom!)-sy)
-      if(sw<24||sh<24)continue
-      const scale=Math.min(1,Math.sqrt(450000/(sw*sh)),900/Math.max(sw,sh))
-      focused.width=Math.max(1,Math.round(sw*scale));focused.height=Math.max(1,Math.round(sh*scale))
-      fctx.imageSmoothingEnabled=true;fctx.imageSmoothingQuality='high'
-      fctx.fillStyle='#fff';fctx.fillRect(0,0,focused.width,focused.height)
-      fctx.drawImage(bitmap,sx,sy,sw,sh,0,0,focused.width,focused.height)
-      const raw=fctx.getImageData(0,0,focused.width,focused.height)
-      const pixels=enlargeQr2x(raw.data,raw.width,raw.height)
-      const result=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})
-      if(result){const identity=parseCccdQr(result.data);if(identity)matches.set(JSON.stringify(identity),identity)}
-      // Yield between expensive corner passes to keep UI responsive.
-      await new Promise<void>(resolve=>setTimeout(resolve,0))
+    for(const {regions,target} of passes){
+      for(const [left,top,right,bottom] of regions){
+        const sx=Math.floor(bw*left!),sy=Math.floor(bh*top!)
+        const sw=Math.max(1,Math.floor(bw*right!)-sx),sh=Math.max(1,Math.floor(bh*bottom!)-sy)
+        if(sw<24||sh<24)continue
+        const scale=Math.min(target,Math.sqrt(450000/(sw*sh)),900/Math.max(sw,sh))
+        focused.width=Math.max(1,Math.round(sw*scale));focused.height=Math.max(1,Math.round(sh*scale))
+        fctx.imageSmoothingEnabled=true;fctx.imageSmoothingQuality='high'
+        fctx.fillStyle='#fff';fctx.fillRect(0,0,focused.width,focused.height)
+        fctx.drawImage(bitmap,sx,sy,sw,sh,0,0,focused.width,focused.height)
+        const raw=fctx.getImageData(0,0,focused.width,focused.height)
+        const direct=decode(raw.data,raw.width,raw.height,{inversionAttempts:'attemptBoth'})
+        const directIdentity=direct&&parseCccdQr(direct.data)
+        if(directIdentity)matches.set(JSON.stringify(directIdentity),directIdentity)
+        else {
+          const pixels=enlargeQr2x(raw.data,raw.width,raw.height)
+          const result=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})
+          if(result){const identity=parseCccdQr(result.data);if(identity)matches.set(JSON.stringify(identity),identity)}
+        }
+        // Yield between expensive corner passes to keep UI responsive.
+        await new Promise<void>(resolve=>setTimeout(resolve,0))
+      }
+      if(matches.size)return [...matches.values()].slice(0,5)
     }
     return [...matches.values()].slice(0,5)
   }finally{bitmap.close()}
