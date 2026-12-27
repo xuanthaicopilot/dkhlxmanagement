@@ -240,3 +240,17 @@ label.g2-check {
 .lookup-qr-card dt { font-size:.85rem; color:#334155; font-weight:500; }
 .lookup-qr-card dd { margin:3px 0 0; font-weight:650; overflow-wrap:anywhere; white-space:normal; user-select:text; }
 .lookup-qr-card .dk-hint { margin:12px 0 0; color:#334155; }
+
+
+/* Keep the two photo previews and QR result together for comparison. */
+.lookup-qr-layout { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:20px; min-width:0; max-width:100%; }
+.lookup-qr-layout.has-result { grid-template-columns:minmax(0,440px) minmax(0,1fr); max-width:1100px; }
+.lookup-qr-images { min-width:0; display:grid; align-content:start; gap:12px; }
+.lookup-qr-images > * { min-width:0; max-width:100%; margin:0; }
+.lookup-qr-images figure { margin:0; }
+.lookup-qr-images figcaption { margin-top:6px; }
+.lookup-qr-images input[type=file] { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+.lookup-qr-layout .lookup-qr-card { box-sizing:border-box; }
+@media (max-width:760px) {
+  .lookup-qr-layout.has-result { grid-template-columns:minmax(0,1fr); gap:14px; }
+}

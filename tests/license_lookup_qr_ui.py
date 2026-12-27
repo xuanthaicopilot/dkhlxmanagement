@@ -38,6 +38,15 @@ with sync_playwright() as pw:
  expect(dlg.get_by_text('Đã đọc QR cục bộ.',exact=False)).to_be_visible()
  card_result=dlg.get_by_role('region',name='Kết quả quét QR CCCD')
  expect(card_result).to_be_visible()
+ photo=dlg.get_by_alt_text('Ảnh mặt trước đã chọn')
+ left=photo.bounding_box();right=card_result.bounding_box()
+ assert left and right and right['x']>=left['x']+left['width'],'desktop result must be to the right'
+ page.set_viewport_size({'width':390,'height':844})
+ left=photo.bounding_box();right=card_result.bounding_box()
+ assert left and right and right['y']>=left['y']+left['height'],'mobile result must stack below'
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'QR mobile overflow'
+ page.set_viewport_size({'width':1440,'height':900})
+ print('QR LAYOUT PASS desktop right, mobile below',flush=True)
  expect(card_result.locator('dt')).to_have_text(['Số CCCD','Số CMND','Họ và tên','Giới tính','Ngày sinh','Nơi thường trú','Ngày cấp CCCD'])
  expect(card_result.locator('dd')).to_have_text(['000000000177','000000000','QA QR EXAMPLE','Nam','01/01/2000','SYNTHETIC ADDRESS','01/01/2024'])
  assert sum('/api/license-lookups/ocr' in x for x in requests)==before

@@ -149,7 +149,7 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
         setCandidates(ids)
         if(ids.length===1){
           setV(old=>({...old,cccd:!old.cccd||old.cccd===ids[0]?ids[0]!:old.cccd,confirmed:false}))
-          setOcr('Đã đọc QR cục bộ. Kiểm tra kết quả bên dưới và đối chiếu với thẻ gốc.')
+          setOcr('Đã đọc QR cục bộ. Đối chiếu bảng kết quả với thẻ gốc.')
         }else setOcr('Có nhiều mã định danh QR. Chọn đúng số và đối chiếu trực tiếp trên thẻ trước khi lưu.')
         return
       }
@@ -187,16 +187,18 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     {legacyCount>0&&<p role="status" className="dk-status warn">Khách có {legacyCount} ghi danh/dịch vụ tra cứu cũ; kiểm tra kết quả cũ trước khi phát sinh phí mới.</p>}
     {legacyCount>0&&<label><input type="checkbox" checked={v.legacyReviewed} onChange={e=>update('legacyReviewed',e.target.checked)}/> Đã đối chiếu lịch sử và xác nhận cần tra cứu mới.</label>}
     <label>Ảnh CCCD mặt trước<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Front')}/></label>
-    {front&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+front} alt="Ảnh mặt trước đã chọn"/><figcaption>Đối chiếu số CCCD trên ảnh.</figcaption></figure>}{ocr&&<p role={qrConflict?'alert':'status'}>{ocr}</p>}{!qrConflict&&qrMismatch&&<p role="alert" className="dk-status warn">Số đang nhập không khớp QR. Chọn số nhận diện hoặc nhập đúng số trên mã QR trước khi lưu.</p>}
+    <div className={qrDetail?"lookup-qr-layout has-result":"lookup-qr-layout"}><div className="lookup-qr-images">
+      {front&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+front} alt="Ảnh mặt trước đã chọn"/><figcaption>Đối chiếu số CCCD trên ảnh.</figcaption></figure>}{ocr&&<p role={qrConflict?'alert':'status'}>{ocr}</p>}{!qrConflict&&qrMismatch&&<p role="alert" className="dk-status warn">Số đang nhập không khớp QR. Chọn số nhận diện hoặc nhập đúng số trên mã QR trước khi lưu.</p>}
     {candidates.length>0&&<div className="g2-row">{candidates.map(n=><button aria-label={'Chọn số nhận diện kết thúc '+n.slice(-4)} key={n} disabled={busy||qrConflict} onClick={()=>setV(old=>({...old,cccd:n,confirmed:false}))}>{'Chọn ••••••••'+n.slice(-4)}</button>)}</div>}
     <label>Ảnh CCCD mặt sau<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Back')}/></label>{back&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+back} alt="Ảnh mặt sau đã chọn"/></figure>}
+      </div>
     {qrDetail&&<section className="lookup-qr-card" aria-label="Kết quả quét QR CCCD">
       <h3>Kết quả quét QR CCCD</h3>
       <dl>
         {([['Số CCCD',qrDetail.cccd],['Số CMND',qrDetail.oldId],['Họ và tên',qrDetail.name],['Giới tính',qrDetail.gender],['Ngày sinh',qrDetail.birthDate],['Nơi thường trú',qrDetail.address],['Ngày cấp CCCD',qrDetail.issueDate]] as const).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Không có trong QR'}</dd></div>)}
       </dl>
       <p className="dk-hint">Dữ liệu đọc từ QR, chưa xác minh danh tính. Chỉ hiển thị trong form đang mở; không lưu thêm các trường này vào hệ thống.</p>
-    </section>}
+    </section>}</div>
     <label>Số CCCD (12 số, đối chiếu ảnh)<input value={v.cccd} maxLength={12} inputMode="numeric" autoComplete="off" onChange={e=>{update('cccd',e.target.value);update('confirmed',false)}}/></label>
     <label>Phạm vi<select value={v.scope} onChange={e=>update('scope',e.target.value)}>{['Toàn bộ GPLX','Xe máy','Ô tô'].map(s=><option key={s}>{s}</option>)}</select></label>
     <label><input type="checkbox" checked={v.confirmed} onChange={e=>update('confirmed',e.target.checked)}/> Tôi đã đối chiếu CCCD chính xác và đúng người.</label>
