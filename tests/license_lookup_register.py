@@ -81,16 +81,39 @@ first=a.post('/license-lookups/batches',batch);again=a.post('/license-lookups/ba
 assert first['id']==again['id'] and again['duplicate']
 bid=first['id']
 a.post('/license-lookups/batches',{**batch,'operationId':str(uuid.uuid4())},expected=409)
-archive=a.get('/license-lookups/batches/'+str(bid)+'/download',raw=True)
+# Simulate a dropped response after export. Another admin cannot redownload, cancel or requeue.
+path='/license-lookups/batches/'+str(bid)
+a.post(path+'/sent',{'evidence':'SYNTHETIC not sent'},expected=400)
+a.get(path+'/download',expected=405)
+a.post(path+'/download',{},csrf=False,expected=400)
+archive=a.post(path+'/download',{},raw=True)
 with zipfile.ZipFile(io.BytesIO(archive)) as z:
  assert set(z.namelist())=={f'TC-{row:06}-Front.jpg',f'TC-{row:06}-Back.jpg'}
  assert z.read(f'TC-{row:06}-Front.jpg')==fixture and z.read(f'TC-{row:06}-Back.jpg')==backfixture
+assert get(row)['state']=='Exported'
+admin2_id=a.post('/admin/users',{'username':'lookup-qa-a2','displayName':'SYNTHETIC ADMIN 2','password':pwd,'role':'Admin'})['id']
+admin2=api.Client();admin2.login('lookup-qa-a2',pwd)
+admin2.post(path+'/download',{},expected=400)
+admin2.post(path+'/cancel',{},expected=400)
+admin2.post('/license-lookups/batches',{**batch,'operationId':str(uuid.uuid4())},expected=409)
+admin2.post(path+'/not-received',{'evidence':''},expected=400)
+admin2.post(path+'/not-received',{'evidence':'SYNTHETIC partner checked LO-TC code and did not receive'})
 assert get(row)['state']=='Prepared'
-a.post('/license-lookups/batches/'+str(bid)+'/sent',{})
-assert a.post('/license-lookups/batches/'+str(bid)+'/sent',{})['duplicate']
+admin2.post(path+'/cancel',{},expected=400)
+archive2=admin2.post(path+'/download',{},raw=True)
+with zipfile.ZipFile(io.BytesIO(archive2)) as z:
+ assert set(z.namelist())=={f'TC-{row:06}-Front.jpg',f'TC-{row:06}-Back.jpg'}
+assert get(row)['state']=='Exported'
+admin2.post(path+'/sent',{'evidence':''},expected=400)
+a.post(path+'/sent',{'evidence':'SYNTHETIC same code acknowledged'})
+assert a.post(path+'/sent',{})['duplicate']
 assert get(row)['state']=='Sent'
-a.post('/license-lookups/batches/'+str(bid)+'/cancel',{},expected=400)
-a.get('/license-lookups/batches/'+str(bid)+'/download',expected=400)
+a.post(path+'/cancel',{},expected=400)
+a.post(path+'/not-received',{'evidence':'SYNTHETIC false'},expected=400)
+a.post(path+'/download',{},expected=400)
+batch_info=next(b for b in a.get('/license-lookups/batches') if b['id']==bid)
+assert batch_info['exportCount']==2 and batch_info['receipt']=='SYNTHETIC same code acknowledged' and not batch_info['awaitingConfirmation']
+api.check('uncertain export locked across admins, partner-confirmed reopen same code, encrypted receipt, confirmed sent cannot repeat')
 mutation(row,'documents',{'kind':'Back','image':photo},400)
 api.check('batch reservation idempotent; ZIP only unsent; sent cannot requeue or replace identity images')
 mutation(row,'result',{'kind':'NotFound','result':'SYNTHETIC RESULT no record'})

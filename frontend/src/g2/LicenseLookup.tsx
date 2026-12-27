@@ -7,14 +7,14 @@ type LookupRow={id:number;contactId:number;name:string;last4:string;scope:string
 type Doc={id:number;kind:string;createdAt:string}
 type LookupDetail=LookupRow&{previousId:number|null;result:string;retryReason:string;docs:Doc[];history:{action:string;at:string;actor:string|null;detail:string}[]}
 type ListPayload={rows:LookupRow[];total:number;page:number;size:number;stats:{state:string;count:number}[];scopes:string[]}
-type Batch={id:number;partner:string;createdAt:string;sentAt:string|null;cancelledAt:string|null;count:number;returned:number;partnerFee:number;customerFee:number}
+type Batch={id:number;partner:string;createdAt:string;sentAt:string|null;cancelledAt:string|null;awaitingConfirmation:boolean;exportCount:number;receipt:string|null;count:number;returned:number;partnerFee:number;customerFee:number}
 type Contact={id:number;name:string}
 type FormValue={contactId:number;cccd:string;scope:string;confirmed:boolean;consent:boolean;customerFee:string;partnerFee:string;refundIfNotFound:boolean;retryId?:number;retryReason:string;legacyReviewed:boolean}
-const labels:Record<string,string>={Draft:'Chờ đủ hồ sơ',Ready:'Chờ gửi',Prepared:'Đã gom lô, chưa gửi',Sent:'Đã gửi / đang tra',Found:'Có kết quả',NotFound:'Không tìm thấy',Completed:'Hoàn tất',Cancelled:'Hủy hồ sơ chưa gửi'}
-const actionLabels:Record<string,string>={LookupCreatedConsentConfirmed:"Nhận hồ sơ và xác nhận đồng ý",LookupRetryApproved:"Duyệt tra lại",LookupDocumentAdded:"Lưu ảnh",LookupDocumentOpened:"Xem/tải ảnh",LookupBatchPrepared:"Gom lô chờ gửi",LookupBatchDownloaded:"Tải lô",LookupUnsentBatchCancelled:"Hủy lô chưa gửi",LookupSentConfirmed:"Xác nhận đã gửi",LookupResultRecorded:"Lưu kết quả",LookupFinanceReconciled:"Ghi đối soát phí",LookupCompleted:"Hoàn tất",LookupOldServiceReviewed:"Đối chiếu dịch vụ cũ",LookupDraftCancelled:"Hủy hồ sơ nháp"}
+const labels:Record<string,string>={Draft:'Chờ đủ hồ sơ',Ready:'Chờ gửi',Prepared:'Đã gom lô, chưa gửi',Exported:'Đã xuất · chờ đối chiếu',Sent:'Đã gửi / đang tra',Found:'Có kết quả',NotFound:'Không tìm thấy',Completed:'Hoàn tất',Cancelled:'Hủy hồ sơ chưa gửi'}
+const actionLabels:Record<string,string>={LookupCreatedConsentConfirmed:"Nhận hồ sơ và xác nhận đồng ý",LookupRetryApproved:"Duyệt tra lại",LookupDocumentAdded:"Lưu ảnh",LookupDocumentOpened:"Xem/tải ảnh",LookupBatchPrepared:"Gom lô chờ gửi",LookupBatchDownloaded:"Tải lô",LookupBatchExported:"Xuất lô, khóa gửi trùng",LookupBatchReopenedSameCode:"Đối tác xác nhận chưa nhận, mở lại đúng mã",LookupUnsentBatchCancelled:"Hủy lô chưa gửi",LookupSentConfirmed:"Xác nhận đã gửi",LookupResultRecorded:"Lưu kết quả",LookupFinanceReconciled:"Ghi đối soát phí",LookupCompleted:"Hoàn tất",LookupOldServiceReviewed:"Đối chiếu dịch vụ cũ",LookupDraftCancelled:"Hủy hồ sơ nháp"}
 const kindLabel:Record<string,string>={Front:'CCCD mặt trước',Back:'CCCD mặt sau',Result:'Ảnh kết quả'}
 const code=(id:number)=>'TC-'+String(id).padStart(6,'0')
-const batchCode=(id:number)=>'LÔ-TC-'+String(id).padStart(6,'0')
+const batchCode=(id:number)=>'LO-TC-'+String(id).padStart(6,'0')
 const money=(x:number|null)=>x===null?'Chưa chốt':x.toLocaleString('vi-VN')+' đ'
 const formatHistory=(detail:string)=>{try{const x=JSON.parse(detail);return 'Thu '+money(x.CustomerReceived??0)+' · Hoàn '+money(x.CustomerRefunded??0)+' · Đối tác '+money(x.PartnerPaid??0)}catch{return ''}}
 const amount=(x:string)=>x.trim()===''?null:Number(x)
@@ -42,6 +42,7 @@ export function LicenseLookupRegister({host,contactId}:{host:Host;contactId?:num
   const admin=host.role==='Admin'
   const [status,setStatus]=useState(''),[query,setQuery]=useState(''),[page,setPage]=useState(1),[view,setView]=useState<ListPayload|null>(null)
   const [batches,setBatches]=useState<Batch[]>([]),[mode,setMode]=useState<'rows'|'batches'>('rows')
+  const [handoff,setHandoff]=useState<{batch:Batch;mode:'sent'|'not-received'}|null>(null),[evidence,setEvidence]=useState('')
   const [selected,setSelected]=useState<number[]>([]),[partner,setPartner]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
   const [detailId,setDetailId]=useState<number|null>(null),[form,setForm]=useState(false),[retry,setRetry]=useState<LookupDetail|null>(null)
   const batchRequest=useRef<{id:string;signature:string}|null>(null)
@@ -64,6 +65,20 @@ export function LicenseLookupRegister({host,contactId}:{host:Host;contactId?:num
       setMessage('Đã gom '+batchCode(r.id)+'. Chưa gửi đối tác.');setSelected([]);setPartner('');setMode('batches');batchRequest.current=null
     })
   }
+  function editHandoff(batch:Batch,mode:'sent'|'not-received'){setEvidence('');setHandoff({batch,mode})}
+  async function exportBatch(b:Batch){
+    if(!await confirmDialog("Xuất ZIP chứa ảnh CCCD riêng tư cho đúng đối tác. Lô sẽ khóa xuất lại và hủy ngay cả khi tải thất bại. Chỉ mở lại khi đối tác đã kiểm tra mã lô và xác nhận chưa nhận."))return
+    await process(async()=>{
+      const res=await fetch('/api/license-lookups/batches/'+b.id+'/download',{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',headers:{'X-CSRF-TOKEN':host.csrf}})
+      if(!res.ok){const err=await res.json().catch(()=>null);throw Error(err?.error??'Không xuất được. Kiểm tra trạng thái lô trước khi thử lại.')}
+      if(!res.headers.get('Content-Type')?.startsWith('application/zip'))throw Error('Không nhận được ZIP. Đối chiếu trạng thái lô.')
+      const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a')
+      try{a.href=url;a.download='LO-TC-'+String(b.id).padStart(6,'0')+'.zip';document.body.append(a);a.click();a.remove()}finally{window.setTimeout(()=>URL.revokeObjectURL(url),30000)}
+      setMessage('Lô đã xuất và chờ đối chiếu. Dùng nguyên mã '+batchCode(b.id)+' khi gửi; không gửi lại nếu chưa xác minh.')
+    })
+    // On interrupted response, still reload to show the durable hold.
+    await load().catch(()=>{})
+  }
   return <section className="dk-box lookup-register" aria-label="Sổ tra cứu GPLX">
     <header className="dk-head"><div><h2>Sổ tra cứu GPLX</h2><p className="dk-hint">CCCD mã hóa; mỗi lượt có mã riêng. Không tự gửi đối tác hay tạo giao dịch học phí.</p></div><button className="primary" onClick={()=>{setRetry(null);setForm(true)}} disabled={busy}>+ Hồ sơ tra cứu</button></header>
     {error&&<p role="alert" className="dk-status warn">{error}</p>}{message&&<p role="status" className="dk-confirm">{message}</p>}
@@ -82,7 +97,12 @@ export function LicenseLookupRegister({host,contactId}:{host:Host;contactId?:num
       </tbody></table></div>
       {view?.rows.length===0&&<p>Không có hồ sơ phù hợp.</p>}
       <div className="g2-row"><button disabled={page===1} onClick={()=>setPage(p=>p-1)}>Trước</button><span>Trang {page} · {view?.total??0} hồ sơ</span><button disabled={!view||page*view.size>=view.total} onClick={()=>setPage(p=>p+1)}>Sau</button></div>
-    </>:<div className="g2-scroll lookup-table"><table className="dk-table"><thead><tr><th>Lô</th><th>Đối tác</th><th>Đã trả</th><th>Phí khách / đối tác</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{batches.map(b=><tr key={b.id}><td>{batchCode(b.id)} · {host.date(b.createdAt)}</td><td>{b.partner}</td><td>{b.returned}/{b.count}</td><td>{b.cancelledAt?"—":money(b.customerFee)+" / "+money(b.partnerFee)}</td><td>{b.cancelledAt?'Đã hủy trước khi gửi':b.sentAt?'Đã gửi '+host.date(b.sentAt):'Chờ gửi'}</td><td>{!b.sentAt&&!b.cancelledAt&&<><a href={'/api/license-lookups/batches/'+b.id+'/download'} download>Tải ZIP để tự gửi</a> <button disabled={busy} onClick={async()=>{if(await confirmDialog('Xác nhận đã thực sự gửi toàn bộ lô này cho đối tác? Hệ thống không tự gửi.'))await process(async()=>{await call(host,no(),'/license-lookups/batches/'+b.id+'/sent','POST',{});setMessage('Đã ghi nhận gửi '+batchCode(b.id))})}}>Xác nhận đã gửi</button> <button disabled={busy} onClick={async()=>{if(await confirmDialog('Chỉ hủy khi chắc chắn chưa gửi đối tác. Các hồ sơ sẽ trở lại Chờ gửi; lịch sử lô được giữ.'))await process(async()=>{await call(host,no(),'/license-lookups/batches/'+b.id+'/cancel','POST',{});setMessage('Đã hủy lô chưa gửi.')})}}>Hủy lô chưa gửi</button></>}</td></tr>)}</tbody></table></div>}
+    </>:<div className="g2-scroll lookup-table"><table className="dk-table"><thead><tr><th>Lô</th><th>Đối tác</th><th>Đã trả</th><th>Phí khách / đối tác</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{batches.map(b=><tr key={b.id}><td>{batchCode(b.id)} · {host.date(b.createdAt)}</td><td>{b.partner}</td><td>{b.returned}/{b.count}</td><td>{b.cancelledAt?"—":money(b.customerFee)+" / "+money(b.partnerFee)}</td><td>{b.cancelledAt?'Đã hủy trước khi gửi':b.sentAt?'Đã gửi '+host.date(b.sentAt):b.awaitingConfirmation?'Đã xuất / chờ đối chiếu':'Chờ xuất'}{b.receipt&&<p>Tham chiếu: {b.receipt}</p>}</td><td>{!b.sentAt&&!b.cancelledAt&&<>{b.awaitingConfirmation?<><button disabled={busy} onClick={()=>editHandoff(b,'sent')}>Xác nhận đã gửi</button> <button disabled={busy} onClick={()=>editHandoff(b,'not-received')}>Đối tác xác nhận chưa nhận</button></>:<><button disabled={busy} onClick={()=>exportBatch(b)}>{b.exportCount>0?'Xuất lại đúng mã lô':'Xuất ZIP và khóa lô'}</button>{b.exportCount===0&&<button disabled={busy} onClick={async()=>{if(await confirmDialog('Chỉ hủy lô chưa từng xuất. Các hồ sơ trở lại Chờ gửi.'))await process(async()=>{await call(host,no(),'/license-lookups/batches/'+b.id+'/cancel','POST',{});setMessage('Đã hủy lô chưa xuất.')})}}>Hủy lô chưa xuất</button>}</>}</>}</td></tr>)}</tbody></table></div>}
+    {handoff&&<Modal title={handoff.mode==='sent'?'Xác nhận đã gửi '+batchCode(handoff.batch.id):'Đối chiếu chưa nhận '+batchCode(handoff.batch.id)} close={()=>setHandoff(null)} busy={busy}>
+      <p>{handoff.mode==='sent'?'Chỉ xác nhận khi đã thực sự gửi đúng mã lô; nhập tham chiếu tối thiểu của lần bàn giao.':'Chỉ mở lại khi đối tác đã kiểm tra chính mã lô này và xác nhận chưa nhận. Không tạo lô khác.'}</p>
+      <label>Tham chiếu bàn giao / xác minh (không nhập CCCD)<textarea maxLength={250} value={evidence} onChange={e=>setEvidence(e.target.value)}/></label>
+      <button disabled={busy||!evidence.trim()} onClick={()=>process(async()=>{await call(host,no(),'/license-lookups/batches/'+handoff.batch.id+'/'+handoff.mode,'POST',{evidence});setMessage(handoff.mode==='sent'?'Đã ghi nhận bàn giao.':'Đã mở lại đúng mã lô, không phát sinh yêu cầu mới.');setHandoff(null)})}>Xác nhận</button>
+    </Modal>}
     {form&&<LookupCreatePanel host={host} contactId={retry?.contactId??contactId} retry={retry} close={()=>{setForm(false);setRetry(null)}} saved={async(id,duplicate)=>{setForm(false);setRetry(null);setDetailId(id);setMessage(duplicate?'Đã có yêu cầu tra cứu. Mở hồ sơ cũ, không tạo mới.':'Đã tạo hồ sơ. Kiểm tra trạng thái và đủ hai ảnh trước khi gửi.');await load()}}/>}
     {detailId!==null&&<LookupDetailPanel key={detailId} host={host} id={detailId} close={()=>setDetailId(null)} changed={()=>load()} retry={r=>{setDetailId(null);setRetry(r);setForm(true)}}/>}
   </section>

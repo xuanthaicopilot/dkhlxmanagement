@@ -1,7 +1,7 @@
 import os,io,re,uuid,sys
 from PIL import Image,ImageDraw,ImageFont
 from playwright.sync_api import sync_playwright,expect
-base=os.environ.get('DKHLX_QA_BASE','http://127.0.0.1:5199');pwd=os.environ['DKHLX_QA_PASSWORD']
+base=os.environ.get('DKHLX_QA_BASE','http://127.0.0.1:5198');pwd=os.environ['DKHLX_QA_PASSWORD']
 assert base.startswith('http://127.0.0.1:'),'synthetic loopback only'
 def img(text):
  im=Image.new('RGB',(1000,350),'white');d=ImageDraw.Draw(im);font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',65)
@@ -57,4 +57,38 @@ with sync_playwright() as pw:
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'mobile horizontal overflow'
  assert not errors,errors
  print('UI PASS 04: mobile visible, no horizontal page overflow or fatal browser errors',flush=True)
+ page.set_viewport_size({'width':1440,'height':900})
+ page.goto(base+'/?ui=react#/leads');page.get_by_role('button',name='Tra cứu GPLX',exact=True).click()
+ row=page.get_by_role('row').filter(has_text='SYNTHETIC UI QA')
+ expect(row).to_be_visible();row.get_by_role('checkbox').check()
+ page.get_by_label('Đối tác cho lô mới').fill('SYNTHETIC UI PARTNER')
+ page.get_by_role('button',name='Gom lô (1/20)').click()
+ page.get_by_role('dialog',name='Xác nhận thao tác').get_by_role('button',name='Xác nhận',exact=True).click()
+ batch=page.get_by_role('row').filter(has_text='SYNTHETIC UI PARTNER')
+ expect(batch).to_be_visible(timeout=12000)
+ with page.expect_download(timeout=15000) as dl:
+  batch.get_by_role('button',name='Xuất ZIP và khóa lô').click()
+  page.get_by_role('dialog',name='Xác nhận thao tác').get_by_role('button',name='Xác nhận',exact=True).click()
+ download_name=dl.value.suggested_filename
+ expect(batch.get_by_text('Đã xuất / chờ đối chiếu',exact=True)).to_be_visible()
+ page.reload();page.get_by_role('button',name='Tra cứu GPLX',exact=True).click();page.get_by_role('button',name='Lô gửi đối tác',exact=True).click()
+ batch=page.get_by_role('row').filter(has_text='SYNTHETIC UI PARTNER')
+ expect(batch.get_by_text('Đã xuất / chờ đối chiếu',exact=True)).to_be_visible()
+ expect(batch.get_by_role('button',name='Xuất ZIP và khóa lô')).to_have_count(0)
+ expect(batch.get_by_role('button',name='Hủy lô chưa xuất')).to_have_count(0)
+ batch.get_by_role('button',name='Đối tác xác nhận chưa nhận').click()
+ dlg=page.get_by_role('dialog');dlg.get_by_label('Tham chiếu bàn giao / xác minh (không nhập CCCD)').fill('SYNTHETIC partner checked this code, not received')
+ dlg.get_by_role('button',name='Xác nhận',exact=True).click()
+ expect(batch.get_by_role('button',name='Xuất lại đúng mã lô')).to_be_visible()
+ with page.expect_download(timeout=15000) as dl2:
+  batch.get_by_role('button',name='Xuất lại đúng mã lô').click()
+  page.get_by_role('dialog',name='Xác nhận thao tác').get_by_role('button',name='Xác nhận',exact=True).click()
+ assert dl2.value.suggested_filename==download_name
+ batch.get_by_role('button',name='Xác nhận đã gửi').click()
+ dlg=page.get_by_role('dialog');dlg.get_by_label('Tham chiếu bàn giao / xác minh (không nhập CCCD)').fill('SYNTHETIC receipt same code')
+ dlg.get_by_role('button',name='Xác nhận',exact=True).click()
+ expect(batch.get_by_text('Tham chiếu: SYNTHETIC receipt same code')).to_be_visible()
+ expect(batch.get_by_role('button',name='Xuất lại đúng mã lô')).to_have_count(0)
+ assert not errors,errors
+ print('UI PASS 05: export hold survived reload, same filename after partner-confirmed reopen, receipt saved',flush=True)
  browser.close()

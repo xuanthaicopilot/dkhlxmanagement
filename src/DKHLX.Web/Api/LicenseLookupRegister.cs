@@ -12,7 +12,7 @@ namespace DKHLX.Web.Api;
 public static partial class Management
 {
     private static readonly string[] LookupScopes=["Toàn bộ GPLX","Xe máy","Ô tô"];
-    private static readonly string[] LookupStates=["Draft","Ready","Prepared","Sent","Found","NotFound","Completed","Cancelled"];
+    private static readonly string[] LookupStates=["Draft","Ready","Prepared","Exported","Sent","Found","NotFound","Completed","Cancelled"];
     private static IQueryable<LicenseLookup> LookupVisible(AppDb db,ClaimsPrincipal u)
         { var contacts=VisibleContacts(db,u);var admin=IsAdmin(u);var actor=Actor(u);return db.LicenseLookups.Where(x=>contacts.Any(c=>c.Id==x.ContactId)&&(admin||x.CreatedBy==actor)); }
     private static bool LookupTerminal(LicenseLookup x)=>x.State is "Found" or "NotFound" or "Completed";
@@ -21,6 +21,7 @@ public static partial class Management
     private sealed record LookupImage(string? Image);
     private sealed record LookupUpload(Guid Version,string? Kind,string? Image);
     private sealed record LookupBatchInput(Guid OperationId,int[]? Ids,string? Partner);
+    private sealed record LookupHandoff(string? Evidence);
     private sealed record LookupVersion(Guid Version);
     private sealed record LookupCancel(Guid Version,string? Reason);
     private sealed record LookupResult(Guid Version,string? Kind,string? Result);
@@ -144,11 +145,15 @@ public static partial class Management
             Audit(db,Actor(u),"LookupDocumentOpened","LicenseLookup",id);await db.SaveChangesAsync();
             return Results.File(bytes,"image/jpeg",$"{LookupCode(id)}-{doc.Kind}-{doc.Id}.jpg");
         });
-        g.MapGet("/batches",async(AppDb db)=>{
+        g.MapGet("/batches",async(AppDb db,IDataProtectionProvider dp)=>{
             var rows=await db.LicenseLookupBatches.OrderByDescending(b=>b.Id).Take(100).Select(b=>new{b.Id,b.Partner,b.CreatedAt,b.SentAt,b.CancelledAt,
                 count=b.MemberCount,returned=db.LicenseLookups.Count(x=>x.BatchId==b.Id&&x.ResultAt!=null),
+                awaitingConfirmation=db.LicenseLookups.Any(x=>x.BatchId==b.Id&&x.State=="Exported"),
+                exportCount=db.AuditLogs.Count(a=>a.Entity=="LicenseLookupBatch"&&a.RecordId==b.Id.ToString()&&a.Action=="LookupBatchExported"),
+                receipt=db.AuditLogs.Where(a=>a.Entity=="LicenseLookupBatch"&&a.RecordId==b.Id.ToString()&&a.Action=="LookupBatchSentConfirmed").OrderByDescending(a=>a.Id).Select(a=>a.Detail).FirstOrDefault(),
                 partnerFee=db.LicenseLookups.Where(x=>x.BatchId==b.Id).Sum(x=>x.PartnerFee??0),customerFee=db.LicenseLookups.Where(x=>x.BatchId==b.Id).Sum(x=>x.CustomerFee??0)}).ToListAsync();
-            return Results.Ok(rows);
+            return Results.Ok(rows.Select(b=>new{b.Id,b.Partner,b.CreatedAt,b.SentAt,b.CancelledAt,b.count,b.returned,b.awaitingConfirmation,b.exportCount,b.partnerFee,b.customerFee,
+                receipt=string.IsNullOrEmpty(b.receipt)?null:Protector(dp).Unprotect(b.receipt)}));
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         g.MapPost("/batches",async(LookupBatchInput input,AppDb db,ClaimsPrincipal u)=>{
             Need(input.OperationId!=Guid.Empty,"Thiếu mã thao tác.");
@@ -169,13 +174,15 @@ public static partial class Management
             foreach(var x in rows){x.BatchId=batch.Id;x.State="Prepared";TouchLookup(db,x,u,"LookupBatchPrepared");}
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{id=batch.Id,duplicate=false});
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
-        g.MapPost("/batches/{id:int}/sent",async(int id,AppDb db,ClaimsPrincipal u)=>{
+        g.MapPost("/batches/{id:int}/sent",async(int id,LookupHandoff input,AppDb db,ClaimsPrincipal u,IDataProtectionProvider dp)=>{
             await using var tx=await db.Database.BeginTransactionAsync();
             var b=await db.LicenseLookupBatches.FindAsync(id);if(b==null)return Results.NotFound();
             Need(!b.CancelledAt.HasValue,"Lô đã hủy, không gửi.");
             if(b.SentAt.HasValue)return Results.Ok(new{b.Id,duplicate=true,b.SentAt});
             var rows=await db.LicenseLookups.Where(x=>x.BatchId==id).ToListAsync();
-            Need(rows.Count>0&&rows.All(x=>x.State=="Prepared"),"Lô không hợp lệ.");
+            Need(rows.Count==b.MemberCount&&rows.All(x=>x.State=="Exported"),"Phải xuất lô một lần và giữ trạng thái chờ đối chiếu trước khi xác nhận gửi.");
+            var evidence=Required(input.Evidence,250);
+            db.AuditLogs.Add(new AuditLog{ActorId=Actor(u),Action="LookupBatchSentConfirmed",Entity="LicenseLookupBatch",RecordId=id.ToString(),Detail=Protector(dp).Protect(evidence)});
             b.SentAt=Now;foreach(var x in rows){x.SentAt=b.SentAt;x.State="Sent";TouchLookup(db,x,u,"LookupSentConfirmed");}
             await db.SaveChangesAsync();await tx.CommitAsync();return Results.Ok(new{b.Id,duplicate=false,b.SentAt});
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
@@ -183,6 +190,7 @@ public static partial class Management
             await using var tx=await db.Database.BeginTransactionAsync();
             var b=await db.LicenseLookupBatches.FindAsync(id);if(b==null)return Results.NotFound();
             Need(!b.SentAt.HasValue,"Không hủy lô đã gửi.");
+            Need(!await db.AuditLogs.AnyAsync(a=>a.Entity=="LicenseLookupBatch"&&a.RecordId==id.ToString()&&a.Action=="LookupBatchExported"),"Lô từng xuất ảnh, không hủy hoặc gom lại. Đối chiếu mã lô với đối tác; nếu chưa nhận, cho phép xuất lại đúng lô này.");
             if(b.CancelledAt.HasValue)return Results.Ok(new{b.Id,duplicate=true});
             var rows=await db.LicenseLookups.Where(x=>x.BatchId==id).ToListAsync();
             Need(rows.Count==b.MemberCount&&rows.All(x=>x.State=="Prepared"),"Lô không hợp lệ.");
@@ -195,12 +203,13 @@ public static partial class Management
             await db.SaveChangesAsync();await tx.CommitAsync();
             return Results.Ok(new{b.Id,duplicate=false});
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
-        g.MapGet("/batches/{id:int}/download",async(int id,AppDb db,ClaimsPrincipal u,IDataProtectionProvider dp)=>{
+        g.MapPost("/batches/{id:int}/download",async(int id,AppDb db,ClaimsPrincipal u,IDataProtectionProvider dp)=>{
+            await using var tx=await db.Database.BeginTransactionAsync();
             var b=await db.LicenseLookupBatches.FindAsync(id);if(b==null)return Results.NotFound();
             // No repeated export after actual sending; use the individually authorized record to review past images.
             Need(!b.SentAt.HasValue&&!b.CancelledAt.HasValue,"Lô đã gửi hoặc hủy. Không tải lại lô để tránh gửi trùng.");
             var rows=await db.LicenseLookups.Where(x=>x.BatchId==id&&x.State=="Prepared").OrderBy(x=>x.Id).ToListAsync();
-            Need(rows.Count is >0 and <=20,"Lô trống hoặc không hợp lệ.");
+            Need(rows.Count==b.MemberCount&&rows.Count is >0 and <=20,"Lô đã xuất hoặc đang chờ đối chiếu. Không xuất lại cho đến khi đối tác xác nhận chưa nhận.");
             using var stream=new MemoryStream();
             using(var archive=new ZipArchive(stream,ZipArchiveMode.Create,true)){
                 foreach(var x in rows)foreach(var kind in new[]{"Front","Back"}){
@@ -210,9 +219,24 @@ public static partial class Management
                     await dest.WriteAsync(Protector(dp).Unprotect(doc!.ProtectedBytes));
                 }
             }
-            foreach(var x in rows)Audit(db,Actor(u),"LookupBatchDownloaded","LicenseLookup",x.Id);
-            await db.SaveChangesAsync();
+            // Commit the hold before returning the ZIP. A broken HTTP stream or closed browser is uncertain delivery, never Prepared.
+            foreach(var x in rows){x.State="Exported";TouchLookup(db,x,u,"LookupBatchExported");}
+            Audit(db,Actor(u),"LookupBatchExported","LicenseLookupBatch",id);
+            await db.SaveChangesAsync();await tx.CommitAsync();
             return Results.File(stream.ToArray(),"application/zip",$"LO-TC-{id:D6}.zip");
+        }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
+        g.MapPost("/batches/{id:int}/not-received",async(int id,LookupHandoff input,AppDb db,ClaimsPrincipal u,IDataProtectionProvider dp)=>{
+            await using var tx=await db.Database.BeginTransactionAsync();
+            var b=await db.LicenseLookupBatches.FindAsync(id);if(b==null)return Results.NotFound();
+            Need(!b.SentAt.HasValue&&!b.CancelledAt.HasValue,"Lô đã gửi hoặc hủy.");
+            var rows=await db.LicenseLookups.Where(x=>x.BatchId==id).ToListAsync();
+            Need(rows.Count==b.MemberCount&&rows.All(x=>x.State=="Exported"),"Chỉ mở lại lô đang chờ đối chiếu.");
+            var evidence=Required(input.Evidence,250);
+            // The operator must explicitly attest the partner checked this exact LO-TC code and did not receive it.
+            db.AuditLogs.Add(new AuditLog{ActorId=Actor(u),Action="LookupBatchConfirmedNotReceived",Entity="LicenseLookupBatch",RecordId=id.ToString(),Detail=Protector(dp).Protect(evidence)});
+            foreach(var x in rows){x.State="Prepared";TouchLookup(db,x,u,"LookupBatchReopenedSameCode");}
+            await db.SaveChangesAsync();await tx.CommitAsync();
+            return Results.Ok(new{b.Id,code=$"LO-TC-{id:D6}"});
         }).RequireAuthorization(p=>p.RequireRole(Roles.Admin));
         g.MapPost("/{id:int}/result",async(int id,LookupResult input,AppDb db,ClaimsPrincipal u,IDataProtectionProvider dp)=>{
             await using var tx=await db.Database.BeginTransactionAsync();
