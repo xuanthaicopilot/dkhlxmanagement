@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Host } from '../contract.ts'
 import { call } from './api.ts'
 import { confirmDialog } from '../confirmation.ts'
+import { scanCccdQr, type QrIdentity } from './cccdQr.ts'
 
 type LookupRow={id:number;contactId:number;name:string;last4:string;scope:string;state:string;attempt:number;batchId:number|null;createdAt:string;sentAt:string|null;resultAt:string|null;resultKind:string;customerFee:number|null;partnerFee:number|null;customerReceived:number;customerRefunded:number;partnerPaid:number;refundIfNotFound:boolean;version:string}
 type Doc={id:number;kind:string;createdAt:string}
@@ -116,6 +117,9 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
   const [contacts,setContacts]=useState<Contact[]>([]),[search,setSearch]=useState(''),[front,setFront]=useState(''),[back,setBack]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[ocr,setOcr]=useState(''),[candidates,setCandidates]=useState<string[]>([])
   const [legacyCount,setLegacyCount]=useState(0)
+  const qrFront=useRef<QrIdentity[]>([]),qrBack=useRef<QrIdentity[]>([])
+  const [qrConflict,setQrConflict]=useState(false),[qrNumbers,setQrNumbers]=useState<string[]>([])
+  const qrMismatch=qrNumbers.length>0&&!qrNumbers.includes(v.cccd)
   useEffect(()=>{setLegacyCount(0);if(v.contactId)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
   const update=<K extends keyof FormValue>(k:K,s:FormValue[K])=>setV(old=>({...old,[k]:s}))
   async function searchContacts(){try{const r=await call<{rows:Contact[]}>(host,no(),'/contacts?q='+encodeURIComponent(search));setContacts(r.rows)}catch(e){setError(safeErr(e))}}
@@ -123,15 +127,41 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     if(!file)return;setError('');setBusy(true)
     try{
       const data=await jpeg(file)
-      if(kind==='Front'){setFront(data);setCandidates([]);setV(old=>({...old,confirmed:false}));setOcr('Đang nhận diện trên máy chủ nội bộ…')
-        try{const result=await call<{available:boolean;candidates:string[];suggestedName?:string}>(host,no(),'/license-lookups/ocr','POST',{image:data})
-          setCandidates(result.candidates);setOcr((result.available?result.candidates.length?'Chọn số nhận diện và đối chiếu trên ảnh.':'Không đọc chắc chắn số CCCD; nhập thủ công.':'OCR chưa sẵn sàng; nhập thủ công.')+(result.suggestedName?' Họ tên gợi ý: '+result.suggestedName+' (đối chiếu thủ công).':''))
-          if(result.candidates.length===1)update('cccd',result.candidates[0]!)
+      setV(old=>({...old,confirmed:false}))
+      if(kind==='Front'){setFront(data);qrFront.current=[];setCandidates([])}
+      else {setBack(data);qrBack.current=[]}
+      setOcr('Đang quét mã QR trên thiết bị…')
+      let found:QrIdentity[]=[]
+      try{found=await scanCccdQr(file)}catch{/* Invalid/unsupported QR still allows OCR or manual entry. */}
+      if(kind==='Front')qrFront.current=found;else qrBack.current=found
+      const frontIds=new Set(qrFront.current.map(x=>x.cccd)),backIds=new Set(qrBack.current.map(x=>x.cccd))
+      const conflict=frontIds.size>0&&backIds.size>0&&![...frontIds].some(x=>backIds.has(x))
+      setQrConflict(conflict)
+      if(conflict){setQrNumbers([]);setCandidates([]);setOcr('QR hai mặt không trùng số CCCD. Chọn lại ảnh đúng của cùng một người trước khi lưu.');return}
+      const qr=[...qrFront.current,...qrBack.current].filter(q=>!frontIds.size||!backIds.size||(frontIds.has(q.cccd)&&backIds.has(q.cccd)))
+      const ids=[...new Set(qr.map(q=>q.cccd))]
+      setQrNumbers(ids)
+      if(ids.length){
+        setCandidates(ids)
+        const name=qr.find(q=>q.cccd===ids[0])?.name
+        if(ids.length===1){
+          setV(old=>({...old,cccd:!old.cccd||old.cccd===ids[0]?ids[0]!:old.cccd,confirmed:false}))
+          setOcr('Đã đọc QR cục bộ. Họ tên gợi ý: '+(name??'')+'. Đối chiếu số và tên trên thẻ; chọn số QR nếu cần.')
+        }else setOcr('Có nhiều mã định danh QR. Chọn đúng số và đối chiếu trực tiếp trên thẻ trước khi lưu.')
+        return
+      }
+      if(kind==='Front'){
+        setOcr('Không đọc được QR. Đang OCR trên máy chủ nội bộ…')
+        try{
+          const result=await call<{available:boolean;candidates:string[];suggestedName?:string}>(host,no(),'/license-lookups/ocr','POST',{image:data})
+          setCandidates(result.candidates);setOcr((result.available?result.candidates.length?'OCR dự phòng: chọn số nhận diện và đối chiếu trên ảnh.':'Không đọc chắc chắn số CCCD; nhập thủ công.':'OCR chưa sẵn sàng; nhập thủ công.')+(result.suggestedName?' Họ tên gợi ý: '+result.suggestedName+' (đối chiếu thủ công).':''))
+          if(result.candidates.length===1)setV(old=>({...old,cccd:!old.cccd||old.cccd===result.candidates[0]?result.candidates[0]!:old.cccd,confirmed:false}))
         }catch{setOcr('OCR không thành công. Vui lòng nhập số CCCD thủ công.')}
-      }else setBack(data)
+      }else setOcr('Không có QR hợp lệ ở mặt sau. Đối chiếu số đã nhận diện từ mặt trước hoặc nhập thủ công.')
     }catch(e){setError(safeErr(e))}finally{setBusy(false)}
   }
   async function submit(){
+    if(qrConflict||qrMismatch){setError('Số CCCD không khớp QR trên ảnh. Vui lòng kiểm tra đúng thẻ trước khi lưu.');return}
     if(!v.contactId||!/^[0-9]{12}$/.test(v.cccd)||!v.confirmed||!v.consent){setError('Chọn khách, xác nhận đúng CCCD và sự đồng ý.');return}
     setBusy(true);setError('')
     try{
@@ -154,8 +184,8 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     {legacyCount>0&&<p role="status" className="dk-status warn">Khách có {legacyCount} ghi danh/dịch vụ tra cứu cũ; kiểm tra kết quả cũ trước khi phát sinh phí mới.</p>}
     {legacyCount>0&&<label><input type="checkbox" checked={v.legacyReviewed} onChange={e=>update('legacyReviewed',e.target.checked)}/> Đã đối chiếu lịch sử và xác nhận cần tra cứu mới.</label>}
     <label>Ảnh CCCD mặt trước<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Front')}/></label>
-    {front&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+front} alt="Ảnh mặt trước đã chọn"/><figcaption>Đối chiếu số CCCD trên ảnh.</figcaption></figure>}{ocr&&<p role="status">{ocr}</p>}
-    {candidates.length>1&&<div className="g2-row">{candidates.map(n=><button key={n} onClick={()=>update('cccd',n)}>{'••••••••'+n.slice(-4)}</button>)}</div>}
+    {front&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+front} alt="Ảnh mặt trước đã chọn"/><figcaption>Đối chiếu số CCCD trên ảnh.</figcaption></figure>}{ocr&&<p role={qrConflict?'alert':'status'}>{ocr}</p>}{!qrConflict&&qrMismatch&&<p role="alert" className="dk-status warn">Số đang nhập không khớp QR. Chọn số nhận diện hoặc nhập đúng số trên mã QR trước khi lưu.</p>}
+    {candidates.length>0&&<div className="g2-row">{candidates.map(n=><button aria-label={'Chọn số nhận diện kết thúc '+n.slice(-4)} key={n} disabled={busy||qrConflict} onClick={()=>setV(old=>({...old,cccd:n,confirmed:false}))}>{'Chọn ••••••••'+n.slice(-4)}</button>)}</div>}
     <label>Ảnh CCCD mặt sau<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Back')}/></label>{back&&<figure><img className="lookup-preview" src={"data:image/jpeg;base64,"+back} alt="Ảnh mặt sau đã chọn"/></figure>}
     <label>Số CCCD (12 số, đối chiếu ảnh)<input value={v.cccd} maxLength={12} inputMode="numeric" autoComplete="off" onChange={e=>{update('cccd',e.target.value);update('confirmed',false)}}/></label>
     <label>Phạm vi<select value={v.scope} onChange={e=>update('scope',e.target.value)}>{['Toàn bộ GPLX','Xe máy','Ô tô'].map(s=><option key={s}>{s}</option>)}</select></label>
@@ -164,7 +194,7 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     <div className="g2-row"><label>Phí thu khách (đ)<input type="number" min={0} value={v.customerFee} onChange={e=>update('customerFee',e.target.value)}/></label>{host.role==='Admin'&&<label>Giá gốc đối tác (đ)<input type="number" min={0} value={v.partnerFee} onChange={e=>update('partnerFee',e.target.value)}/></label>}</div>
     <label><input type="checkbox" checked={v.refundIfNotFound} onChange={e=>update('refundIfNotFound',e.target.checked)}/> Hoàn lại tiền đã thu nếu không tìm thấy theo thỏa thuận.</label>
     {retry&&<label>Lý do tra lại và chấp nhận phát sinh phí<textarea value={v.retryReason} onChange={e=>update('retryReason',e.target.value)}/></label>}
-    <button className="primary" disabled={busy} onClick={submit}>Kiểm tra trùng và lưu</button>
+    <button className="primary" disabled={busy||qrConflict||qrMismatch} onClick={submit}>Kiểm tra trùng và lưu</button>
   </Modal>
 }
 function LookupDetailPanel({host,id,close,changed,retry}:{host:Host;id:number;close:()=>void;changed:()=>Promise<void>;retry:(r:LookupDetail)=>void}){
