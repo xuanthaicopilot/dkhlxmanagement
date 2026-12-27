@@ -60,6 +60,7 @@ public partial class AppDb(DbContextOptions<AppDb> options) : IdentityDbContext<
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        ConfigureLicenseLookup(b);
         var serviceAddons = b.Entity<EnrollmentServiceAddon>();
         serviceAddons.HasKey(x => new { x.EnrollmentId, x.Service });
         serviceAddons.HasOne<Enrollment>().WithMany().HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.Cascade);

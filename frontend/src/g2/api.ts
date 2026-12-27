@@ -34,7 +34,7 @@ export async function call<T = void>(
   if (res.status === 401) host.expired()
   if (!res.ok) {
     const err = new RequestError(res.status)
-    if (res.status === 400) {
+    if (res.status === 400 || (res.status === 409 && path.startsWith("/license-lookups"))) {
       const data = await res.json().catch(() => null)
       if (typeof data?.error === 'string') err.message = data.error.slice(0, 500)
     }

@@ -7,6 +7,7 @@ import { Read } from './Ui.tsx'
 import { Timeline } from './Care.tsx'
 import type { Person } from './Intake.tsx'
 import { LiveQuarantineReview } from './LiveQuarantine.tsx'
+import { LicenseLookupRegister } from './LicenseLookup.tsx'
 
 type Demand = { id:number; service:string; source:string; status:string; followUpAt:string|null }
 type Enrollment = { id:number; service:string; status:string; createdAt:string }
@@ -14,13 +15,15 @@ type Overview = { contact:Person; quarantined?:boolean; leads:Demand[]; enrollme
 
 export function CustomerHome({ host, route }: { host:Host; route:'leads'|'contacts' }) {
   const [review,setReview] = useState(false)
+  const [lookup,setLookup] = useState(false)
   return <>
     <div className="g2-row" role="group" aria-label="Khách">
-      {host.menu.includes('leads') && <button aria-pressed={!review&&route==='leads'} className={!review&&route==='leads'?'primary':''} onClick={()=>{setReview(false);if(route!=='leads')host.go('leads')}}>Bảng chăm sóc</button>}
-      <button aria-pressed={!review&&route==='contacts'} className={!review&&route==='contacts'?'primary':''} onClick={()=>{setReview(false);if(route!=='contacts')host.go('contacts')}}>Danh sách người</button>
-      {host.role==='Admin' && <button aria-pressed={review} className={review?'primary':''} onClick={()=>setReview(true)}>Lead cách ly</button>}
+      {host.menu.includes('leads') && <button aria-pressed={!lookup&&!review&&route==='leads'} className={!lookup&&!review&&route==='leads'?'primary':''} onClick={()=>{setLookup(false);setReview(false);if(route!=='leads')host.go('leads')}}>Bảng chăm sóc</button>}
+      <button aria-pressed={!lookup&&!review&&route==='contacts'} className={!lookup&&!review&&route==='contacts'?'primary':''} onClick={()=>{setLookup(false);setReview(false);if(route!=='contacts')host.go('contacts')}}>Danh sách người</button>
+      {host.role==='Admin' && <button aria-pressed={review} className={review?'primary':''} onClick={()=>{setLookup(false);setReview(true)}}>Lead cách ly</button>}
+      {(host.role==='Admin'||host.role==='Advisor')&&<button className={lookup?'primary':''} aria-pressed={lookup} onClick={()=>{setReview(false);setLookup(true)}}>Tra cứu GPLX</button>}
     </div>
-    {review ? <LiveQuarantineReview/> : route==='leads' ? <List host={host} /> : <Contacts id={0} />}
+    {lookup ? <LicenseLookupRegister host={host}/> : review ? <LiveQuarantineReview/> : route==='leads' ? <List host={host} /> : <Contacts id={0} />}
   </>
 }
 
@@ -33,6 +36,7 @@ export function CustomerDemand({host,id}:{host:Host;id:number}) {
 
 export function CustomerPerson({host,contactId,leadId}:{host:Host;contactId:number;leadId?:number}) {
   const [emptyCare,setEmptyCare] = useState(false)
+  const [lookup,setLookup] = useState(false)
   return <Read<Overview> path={'/contacts/'+contactId+'/overview'}>{d=>{
     const selected = leadId ? d.leads.find(x=>x.id===leadId) : undefined
     const care = !!leadId || emptyCare
@@ -48,11 +52,12 @@ export function CustomerPerson({host,contactId,leadId}:{host:Host;contactId:numb
       </div><PersonActions person={d.contact}/></div>
       {d.quarantined && <p role="status" className="dk-status warn">Có bản ghi LIVE cách ly chưa xác minh. Lịch sử được giữ riêng; không tự chuyển thành nhu cầu chăm sóc.</p>}
       <div className="g2-row" role="group" aria-label="Hồ sơ Khách">
-        <button className={care?'primary':''} aria-pressed={care} onClick={()=>!care && (first ? host.open(first.id) : setEmptyCare(true))}>Nhu cầu &amp; chăm sóc</button>
-        <button className={!care?'primary':''} aria-pressed={!care} onClick={()=>leadId?host.go('contacts/'+contactId):setEmptyCare(false)}>Thông tin</button>
+        <button className={care?'primary':''} aria-pressed={care} onClick={()=>{setLookup(false);if(!care)(first ? host.open(first.id) : setEmptyCare(true))}}>Nhu cầu &amp; chăm sóc</button>
+        <button className={!care?'primary':''} aria-pressed={!care} onClick={()=>{setLookup(false);if(leadId)host.go('contacts/'+contactId);else setEmptyCare(false)}}>Thông tin</button>
+        {(host.role==='Admin'||host.role==='Advisor')&&<button className={lookup?'primary':''} aria-pressed={lookup} onClick={()=>setLookup(true)}>Tra cứu GPLX</button>}
         {student && <button onClick={()=>host.menu.includes('hoc-vien')?host.go('hoc-vien/'+contactId):host.go('students/'+d.enrollments[0]!.id)}>Học viên ({d.enrollments.length} ghi danh) →</button>}
       </div>
-      {care ? <>
+      {lookup?<LicenseLookupRegister host={host} contactId={contactId}/>:care ? <>
         {choices.length ? <section className="dk-box"><h3>Nhu cầu riêng ({choices.length})</h3>
           <div className="g2-row" role="group" aria-label="Chọn nhu cầu">
             {choices.map(r=><button key={r.id} aria-pressed={r.id===leadId} className={r.id===leadId?'primary':''} onClick={()=>host.open(r.id)}>

@@ -220,3 +220,14 @@ label.g2-check {
     min-width: 110px;
   }
 }
+
+.lookup-preview { display:block; max-width:min(100%,420px); max-height:260px; object-fit:contain; }
+
+/* Keep the dense lookup table scrollable within the panel on narrow screens. */
+.lookup-register { grid-template-columns:minmax(0,1fr); min-width:0; max-width:100%; box-sizing:border-box; }
+.lookup-register > * { min-width:0; max-width:100%; }
+.lookup-register .lookup-table { min-width:0; max-width:100%; overflow-x:auto; }
+.lookup-register .lookup-table table { min-width:760px; }
+.lookup-register .dk-head > div { min-width:0; flex:1 1 220px; }
+.lookup-register label, .lookup-register input { min-width:0; max-width:100%; box-sizing:border-box; }
+.lookup-register .g2-row > label { flex:1 1 12rem; }

@@ -19,6 +19,8 @@ COPY --from=live-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=live-deps /worker/node_modules /app/live-worker/node_modules
 RUN node --version && cd /app/live-worker && \
     node --input-type=module -e "await import('tiktok-live-connector')"
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data /backups && chown -R app:app /data /backups
 USER app
 ENV ASPNETCORE_URLS=http://+:8080 DataDir=/data ASPNETCORE_ENVIRONMENT=Production

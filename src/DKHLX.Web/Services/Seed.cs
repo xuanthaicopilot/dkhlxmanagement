@@ -67,6 +67,7 @@ public static class Seed
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_LiveQuarantineCandidates_ContactId" ON "LiveQuarantineCandidates" ("ContactId");
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_LiveQuarantineCandidates_FirstInteractionId" ON "LiveQuarantineCandidates" ("FirstInteractionId");
             """);
+        await LicenseLookupSchema.Ensure(db);
         features.StudentFinance = StudentFinanceSchema.Available(file);
         var bugReports = scope.ServiceProvider.GetRequiredService<BugReportFeatures>();
         try { bugReports.Available = BugReportSchema.Available(file); }

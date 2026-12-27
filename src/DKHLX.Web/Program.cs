@@ -106,6 +106,7 @@ builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.S
 builder.Services.AddRazorPages(o => { o.Conventions.AuthorizePage("/Index"); o.Conventions.AuthorizePage("/Logout"); o.Conventions.AllowAnonymousToPage("/Login"); });
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = 429;
+    o.AddPolicy("license-lookup-ocr",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value??"unknown",_=>new FixedWindowRateLimiterOptions { PermitLimit=4, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
     o.AddPolicy("live-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("live-replay-upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -183,5 +184,6 @@ app.MapLiveIntelligenceReport();
 app.MapLiveSessionAnalysis();
 app.MapV3();
 app.MapBugReports();
+app.MapLicenseLookup();
 app.Run();
 return 0;
