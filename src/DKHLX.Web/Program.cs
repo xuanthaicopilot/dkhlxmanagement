@@ -170,6 +170,8 @@ app.Use(async (ctx, next) => {
     await next();
 });
 app.MapRazorPages();
+// Never parse or persist a Share Target POST that reaches the backend (worker unavailable).
+app.MapPost("/pwa/receive", () => Results.Text("Chia sẻ chưa được nhận cục bộ. Mở DKHLX Manager đã đăng nhập rồi thử lại bằng dữ liệu giả.", "text/plain", statusCode:409)).AllowAnonymous();
 app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).AllowAnonymous();
 app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain")).AllowAnonymous();
 app.MapManagement(); app.MapPortals(); app.MapIntegrations();

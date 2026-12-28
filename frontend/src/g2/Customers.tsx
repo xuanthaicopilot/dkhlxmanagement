@@ -8,22 +8,30 @@ import { Timeline } from './Care.tsx'
 import type { Person } from './Intake.tsx'
 import { LiveQuarantineReview } from './LiveQuarantine.tsx'
 import { LicenseLookupRegister } from './LicenseLookup.tsx'
+import { ZaloBridge } from './ZaloBridge.tsx'
+import { confirmDialog } from '../confirmation.ts'
 
 type Demand = { id:number; service:string; source:string; status:string; followUpAt:string|null }
 type Enrollment = { id:number; service:string; status:string; createdAt:string }
 type Overview = { contact:Person; quarantined?:boolean; leads:Demand[]; enrollments:Enrollment[]; tiktok?:{username:string;displayName:string;externalUserId:string} | null }
 
 export function CustomerHome({ host, route }: { host:Host; route:'leads'|'contacts' }) {
-  const [review,setReview] = useState(false)
-  const [lookup,setLookup] = useState(false)
+  const allowed=host.role==='Admin'||host.role==='Advisor'
+  const [tab,setTab] = useState<'normal'|'review'|'lookup'|'bridge'>(()=>allowed&&window.dkhlxPwaShareToken?'bridge':'normal')
+  async function change(next:'normal'|'review'|'lookup'|'bridge',target?:'leads'|'contacts'){
+    if(tab==='bridge'&&next!=='bridge'&&window.dkhlxBridgeDirty&&!await confirmDialog('Rời Zalo Bridge và bỏ nội dung nháp đang giữ trên thiết bị?'))return
+    setTab(next)
+    if(target&&route!==target)host.go(target)
+  }
   return <>
     <div className="g2-row" role="group" aria-label="Khách">
-      {host.menu.includes('leads') && <button aria-pressed={!lookup&&!review&&route==='leads'} className={!lookup&&!review&&route==='leads'?'primary':''} onClick={()=>{setLookup(false);setReview(false);if(route!=='leads')host.go('leads')}}>Bảng chăm sóc</button>}
-      <button aria-pressed={!lookup&&!review&&route==='contacts'} className={!lookup&&!review&&route==='contacts'?'primary':''} onClick={()=>{setLookup(false);setReview(false);if(route!=='contacts')host.go('contacts')}}>Danh sách người</button>
-      {host.role==='Admin' && <button aria-pressed={review} className={review?'primary':''} onClick={()=>{setLookup(false);setReview(true)}}>Lead cách ly</button>}
-      {(host.role==='Admin'||host.role==='Advisor')&&<button className={lookup?'primary':''} aria-pressed={lookup} onClick={()=>{setReview(false);setLookup(true)}}>Tra cứu GPLX</button>}
+      {host.menu.includes('leads') && <button aria-pressed={tab==='normal'&&route==='leads'} className={tab==='normal'&&route==='leads'?'primary':''} onClick={()=>void change('normal','leads')}>Bảng chăm sóc</button>}
+      <button aria-pressed={tab==='normal'&&route==='contacts'} className={tab==='normal'&&route==='contacts'?'primary':''} onClick={()=>void change('normal','contacts')}>Danh sách người</button>
+      {host.role==='Admin' && <button aria-pressed={tab==='review'} className={tab==='review'?'primary':''} onClick={()=>void change('review')}>Lead cách ly</button>}
+      {allowed&&<button className={tab==='lookup'?'primary':''} aria-pressed={tab==='lookup'} onClick={()=>void change('lookup')}>Tra cứu GPLX</button>}
+      {allowed&&<button className={tab==='bridge'?'primary':''} aria-pressed={tab==='bridge'} onClick={()=>void change('bridge')}>Zalo Bridge</button>}
     </div>
-    {lookup ? <LicenseLookupRegister host={host}/> : review ? <LiveQuarantineReview/> : route==='leads' ? <List host={host} /> : <Contacts id={0} />}
+    {tab==='bridge'&&allowed ? <ZaloBridge host={host} openLookup={()=>setTab('lookup')}/> : tab==='lookup' ? <LicenseLookupRegister host={host}/> : tab==='review' ? <LiveQuarantineReview/> : route==='leads' ? <List host={host} /> : <Contacts id={0} />}
   </>
 }
 

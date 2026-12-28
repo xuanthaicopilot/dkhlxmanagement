@@ -110,9 +110,9 @@ export function LicenseLookupRegister({host,contactId}:{host:Host;contactId?:num
 }
 function Modal({title,close,children,busy=false}:{title:string;close:()=>void;children:React.ReactNode;busy?:boolean}){
   const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal()},[])
-  return <dialog ref={ref} className="g2-dialog" onCancel={e=>{e.preventDefault();if(!busy)close()}}><header className="dk-head"><h2>{title}</h2><button disabled={busy} onClick={close}>Đóng</button></header>{children}</dialog>
+  return <dialog ref={ref} aria-label={title} className="g2-dialog" onCancel={e=>{e.preventDefault();if(!busy)close()}}><header className="dk-head"><h2>{title}</h2><button disabled={busy} onClick={close}>Đóng</button></header>{children}</dialog>
 }
-function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>}){
+export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,previewOnly=false}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>;sharedFiles?:{front?:File;back?:File};previewOnly?:boolean}){
   const [v,setV]=useState<FormValue>({contactId:contactId??0,cccd:'',scope:retry?.scope??'Toàn bộ GPLX',confirmed:false,consent:false,customerFee:'',partnerFee:'',refundIfNotFound:true,retryId:retry?.id,retryReason:'',legacyReviewed:false})
   const [contacts,setContacts]=useState<Contact[]>([]),[search,setSearch]=useState(''),[front,setFront]=useState(''),[back,setBack]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[ocr,setOcr]=useState(''),[candidates,setCandidates]=useState<string[]>([])
@@ -122,7 +122,7 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
   const [qrDetails,setQrDetails]=useState<QrIdentity[]>([])
   const qrMismatch=qrNumbers.length>0&&!qrNumbers.includes(v.cccd)
   const qrDetail=!qrConflict&&!qrMismatch&&!busy?qrDetails.find(q=>q.cccd===v.cccd):undefined
-  useEffect(()=>{setLegacyCount(0);if(v.contactId)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
+  useEffect(()=>{setLegacyCount(0);if(v.contactId&&!previewOnly)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
   const update=<K extends keyof FormValue>(k:K,s:FormValue[K])=>setV(old=>({...old,[k]:s}))
   async function searchContacts(){try{const r=await call<{rows:Contact[]}>(host,no(),'/contacts?q='+encodeURIComponent(search));setContacts(r.rows)}catch(e){setError(safeErr(e))}}
   async function filePicked(file:File|undefined,kind:'Front'|'Back'){
@@ -154,6 +154,7 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
         return
       }
       if(kind==='Front'){
+        if(sharedFiles){setOcr('Không đọc được QR. Nhập số CCCD thủ công từ ảnh; không tự tải ảnh lên máy chủ trước xác nhận lưu.');return}
         setOcr('Không đọc được QR. Đang OCR trên máy chủ nội bộ…')
         try{
           const result=await call<{available:boolean;candidates:string[];suggestedName?:string}>(host,no(),'/license-lookups/ocr','POST',{image:data})
@@ -163,7 +164,16 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
       }else setOcr('Không có QR hợp lệ ở mặt sau. Đối chiếu số đã nhận diện từ mặt trước hoặc nhập thủ công.')
     }catch(e){setError(safeErr(e))}finally{setBusy(false)}
   }
+  // The user explicitly chose which shared file is each side before opening this form.
+  // Keep scans local; do not automatically send photos to OCR.
+  const receivedShare=useRef(false)
+  useEffect(()=>{
+    if(!sharedFiles||receivedShare.current)return
+    receivedShare.current=true
+    void (async()=>{await filePicked(sharedFiles.front,'Front');await filePicked(sharedFiles.back,'Back')})()
+  },[])
   async function submit(){
+    if(previewOnly)return
     if(qrConflict||qrMismatch){setError('Số CCCD không khớp QR trên ảnh. Vui lòng kiểm tra đúng thẻ trước khi lưu.');return}
     if(!v.contactId||!/^[0-9]{12}$/.test(v.cccd)||!v.confirmed||!v.consent){setError('Chọn khách, xác nhận đúng CCCD và sự đồng ý.');return}
     setBusy(true);setError('')
@@ -183,7 +193,7 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
   }
   return <Modal title={retry?'Tra lại '+code(retry.id):'Nhận hồ sơ tra cứu'} close={close} busy={busy}>
     {error&&<p role="alert" className="dk-status warn">{error}</p>}
-    {!contactId?<><div className="g2-row"><label>Tìm người đã có trong Khách<input value={search} onChange={e=>setSearch(e.target.value)}/></label><button disabled={busy} onClick={searchContacts}>Tìm</button></div><label>Chọn Khách<select value={v.contactId||''} onChange={e=>{update('contactId',Number(e.target.value));update('legacyReviewed',false)}}><option value="">Chọn hồ sơ</option>{contacts.map(c=><option key={c.id} value={c.id}>#{c.id} {c.name}</option>)}</select></label></>:<p>Mã Khách #{contactId}</p>}
+    {previewOnly?<p className="dk-status warn">Chế độ kiểm thử: chỉ xem QR và ảnh giả, không lưu dữ liệu.</p>:!contactId?<><div className="g2-row"><label>Tìm người đã có trong Khách<input value={search} onChange={e=>setSearch(e.target.value)}/></label><button disabled={busy} onClick={searchContacts}>Tìm</button></div><label>Chọn Khách<select value={v.contactId||''} onChange={e=>{update('contactId',Number(e.target.value));update('legacyReviewed',false)}}><option value="">Chọn hồ sơ</option>{contacts.map(c=><option key={c.id} value={c.id}>#{c.id} {c.name}</option>)}</select></label></>:<p>Mã Khách #{contactId}</p>}
     {legacyCount>0&&<p role="status" className="dk-status warn">Khách có {legacyCount} ghi danh/dịch vụ tra cứu cũ; kiểm tra kết quả cũ trước khi phát sinh phí mới.</p>}
     {legacyCount>0&&<label><input type="checkbox" checked={v.legacyReviewed} onChange={e=>update('legacyReviewed',e.target.checked)}/> Đã đối chiếu lịch sử và xác nhận cần tra cứu mới.</label>}
     <label>Ảnh CCCD mặt trước<input type="file" accept="image/*" disabled={busy} onChange={e=>filePicked(e.target.files?.[0],'Front')}/></label>
@@ -206,12 +216,12 @@ function LookupCreatePanel({host,contactId,retry,close,saved}:{host:Host;contact
     <div className="g2-row"><label>Phí thu khách (đ)<input type="number" min={0} value={v.customerFee} onChange={e=>update('customerFee',e.target.value)}/></label>{host.role==='Admin'&&<label>Giá gốc đối tác (đ)<input type="number" min={0} value={v.partnerFee} onChange={e=>update('partnerFee',e.target.value)}/></label>}</div>
     <label><input type="checkbox" checked={v.refundIfNotFound} onChange={e=>update('refundIfNotFound',e.target.checked)}/> Hoàn lại tiền đã thu nếu không tìm thấy theo thỏa thuận.</label>
     {retry&&<label>Lý do tra lại và chấp nhận phát sinh phí<textarea value={v.retryReason} onChange={e=>update('retryReason',e.target.value)}/></label>}
-    <button className="primary" disabled={busy||qrConflict||qrMismatch} onClick={submit}>Kiểm tra trùng và lưu</button>
+    <button className="primary" disabled={previewOnly||busy||qrConflict||qrMismatch} onClick={submit}>Kiểm tra trùng và lưu</button>
   </Modal>
 }
-function LookupDetailPanel({host,id,close,changed,retry}:{host:Host;id:number;close:()=>void;changed:()=>Promise<void>;retry:(r:LookupDetail)=>void}){
+export function LookupDetailPanel({host,id,close,changed,retry,sharedResult,sharedResultFile}:{host:Host;id:number;close:()=>void;changed:()=>Promise<void>;retry:(r:LookupDetail)=>void;sharedResult?:string;sharedResultFile?:File}){
   const admin=host.role==='Admin';const [d,setD]=useState<LookupDetail|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  const [result,setResult]=useState(''),[resultKind,setResultKind]=useState('Found'),[cancelReason,setCancelReason]=useState('')
+  const [result,setResult]=useState(sharedResult?.slice(0,3000)??''),[resultKind,setResultKind]=useState(sharedResult!==undefined?'':'Found'),[cancelReason,setCancelReason]=useState('')
   const [fin,setFin]=useState({customerFee:'',partnerFee:'',customerReceived:'0',customerRefunded:'0',partnerPaid:'0',refundIfNotFound:true})
   const load=async()=>{const row=await call<LookupDetail>(host,no(),'/license-lookups/'+id);setD(row);setFin({customerFee:row.customerFee?.toString()??'',partnerFee:row.partnerFee?.toString()??'',customerReceived:String(row.customerReceived),customerRefunded:String(row.customerRefunded),partnerPaid:String(row.partnerPaid),refundIfNotFound:row.refundIfNotFound})}
   useEffect(()=>{load().catch(e=>setError(safeErr(e)))},[id])
@@ -226,9 +236,10 @@ function LookupDetailPanel({host,id,close,changed,retry}:{host:Host;id:number;cl
     {d.previousId&&<p>Tra lại từ {code(d.previousId)}: {d.retryReason}</p>}
     <h3>Ảnh đã lưu riêng tư</h3>{d.docs.map(x=><p key={x.id}><a href={'/api/license-lookups/'+id+'/documents/'+x.id} download>{kindLabel[x.kind]} · {host.date(x.createdAt)}</a></p>)}
     {canUpload&&<>{['Front','Back'].map(k=><label key={k}>{kindLabel[k]}<input type="file" disabled={busy} accept="image/*" onChange={e=>upload(k,e.target.files?.[0])}/></label>)}</>}
+    {admin&&sharedResultFile&&['Sent','Found','NotFound'].includes(d.state)&&<p><button disabled={busy} onClick={async()=>{if(await confirmDialog('Xác nhận ảnh này là kết quả của đúng hồ sơ tra cứu đang mở?'))await upload('Result',sharedResultFile)}}>Lưu ảnh kết quả đã chọn từ Zalo</button></p>}
     {admin&&['Sent','Found','NotFound'].includes(d.state)&&<label>Ảnh kết quả đối tác<input type="file" disabled={busy} accept="image/*" onChange={e=>upload('Result',e.target.files?.[0])}/></label>}
     {d.result&&<section><h3>{d.state==="Cancelled"?"Lý do hủy":"Kết quả tra cứu"}</h3><p>{d.result}</p></section>}
-    {admin&&d.state==='Sent'&&<section><h3>Ghi nhận kết quả</h3><select value={resultKind} onChange={e=>setResultKind(e.target.value)}><option value="Found">Có kết quả</option><option value="NotFound">Không tìm thấy</option></select><label>Thông tin đối tác trả về<textarea value={result} maxLength={3000} onChange={e=>setResult(e.target.value)}/></label><button disabled={busy||!result.trim()} onClick={()=>action('/result',{version:d.version,kind:resultKind,result})}>Lưu kết quả</button></section>}
+    {admin&&d.state==='Sent'&&<section><h3>Ghi nhận kết quả</h3><select value={resultKind} onChange={e=>setResultKind(e.target.value)}>{sharedResult!==undefined&&<option value="">Chọn kết quả sau đối chiếu</option>}<option value="Found">Có kết quả</option><option value="NotFound">Không tìm thấy</option></select><label>Thông tin đối tác trả về<textarea value={result} maxLength={3000} onChange={e=>setResult(e.target.value)}/></label><button disabled={busy||!result.trim()||!resultKind} onClick={()=>action('/result',{version:d.version,kind:resultKind,result})}>Lưu kết quả</button></section>}
     <section><h3>Đối soát phí riêng của lượt tra cứu</h3><p className="dk-hint">Chỉ ghi tổng tiền thực tế đã đối soát, không hạch toán thêm vào sổ Tài chính.</p>
     <p>Thu {money(d.customerReceived)} · Hoàn {money(d.customerRefunded)}{admin?" · Trả đối tác "+money(d.partnerPaid):""}</p>
     {d.resultKind==='NotFound'&&d.refundIfNotFound&&<p>Còn cần hoàn: {money(d.customerReceived-d.customerRefunded)}</p>}
@@ -239,7 +250,7 @@ function LookupDetailPanel({host,id,close,changed,retry}:{host:Host;id:number;cl
     </section>
     {admin&&canUpload&&d.batchId===null&&d.customerReceived===0&&d.partnerPaid===0&&<section><label>Lý do hủy hồ sơ nháp (nhập sai / không cần tra cứu)<textarea value={cancelReason} onChange={e=>setCancelReason(e.target.value)}/></label><button disabled={busy||!cancelReason.trim()} onClick={async()=>{if(await confirmDialog("Hủy hồ sơ chưa gửi và chưa thu phí? Hồ sơ cũ vẫn lưu, không gửi đối tác."))await action('/cancel-draft',{version:d.version,reason:cancelReason})}}>Hủy hồ sơ chưa gửi</button></section>}
     {admin&&['Found','NotFound'].includes(d.state)&&<button disabled={busy} onClick={()=>action('/complete',{version:d.version})}>Hoàn tất hồ sơ</button>}
-    {admin&&['Found','NotFound','Completed'].includes(d.state)&&<button disabled={busy} onClick={async()=>{if(await confirmDialog('Tra lại sẽ tạo lượt mới có khả năng phát sinh thêm phí. Chỉ tiếp tục khi thực sự cần.'))retry(d)}}>Yêu cầu tra lại</button>}
+    {admin&&sharedResult===undefined&&['Found','NotFound','Completed'].includes(d.state)&&<button disabled={busy} onClick={async()=>{if(await confirmDialog('Tra lại sẽ tạo lượt mới có khả năng phát sinh thêm phí. Chỉ tiếp tục khi thực sự cần.'))retry(d)}}>Yêu cầu tra lại</button>}
     <h3>Nhật ký xử lý</h3>{d.history.map((h,i)=><p key={i}>{host.date(h.at)} · {h.actor||'Hệ thống'} · {actionLabels[h.action]??h.action}{admin&&h.detail&&h.action==='LookupFinanceReconciled'?<small> · {formatHistory(h.detail)}</small>:null}</p>)}
   </>}</Modal>
 }

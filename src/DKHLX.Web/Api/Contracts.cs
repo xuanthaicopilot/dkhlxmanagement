@@ -16,7 +16,7 @@ public record CourseInput(string? Name, string? Service, int PartnerId, DateTime
 public record SessionInput(int CourseId, string? Title, string? Location, DateTime StartAt, DateTime EndAt, int? InstructorId = null, string Format = "Theory");
 public record TemplateStepInput(string? Title, int? DueDays);
 public record TemplateInput(string? Name, string? Service, List<TemplateStepInput>? Steps, int? PreviousId);
-public record ActivityInput(int? LeadId, int? EnrollmentId, string? Title, string? Kind, string? Notes, DateTime? DueAt, string? OwnerId = null);
+public record ActivityInput(int? LeadId, int? EnrollmentId, string? Title, string? Kind, string? Notes, DateTime? DueAt, string? OwnerId = null, Guid? ZaloOperationId = null, int? ZaloContactId = null);
 public record ActivityEdit(bool Done, Guid Version);
 public record PaymentInput(int EnrollmentId, string? Kind, string? Recipient, long Amount, string? Reference, string? Notes, DateTime PaidAt, string? OperationId, string? Method = null, int? ExamAttemptId = null);
 public record DocInput(string? Title, bool Complete);

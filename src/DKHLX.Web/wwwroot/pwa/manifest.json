@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "DKHLX Manager",
+  "short_name": "DKHLX",
+  "description": "Quản lý khách hàng và hồ sơ GPLX",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "lang": "vi",
+  "background_color": "#f4f7fa",
+  "theme_color": "#133451",
+  "icons": [
+    {"src":"/pwa/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/pwa/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}
+  ],
+  "share_target": {
+    "action": "/pwa/receive",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {"title":"title","text":"text","url":"url","files":[{"name":"images","accept":["image/jpeg","image/png","image/webp"]}]}
+  }
+}

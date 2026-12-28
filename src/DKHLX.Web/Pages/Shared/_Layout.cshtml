@@ -3,12 +3,15 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="manifest" href="/pwa/manifest.json" />
+    <meta name="theme-color" content="#133451" />
     <meta name="robots" content="noindex,nofollow,noarchive" />
     <title>@ViewData["Title"] · DKHLX Manager</title>
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
 </head>
 <body>
     @RenderBody()
+    <script src="~/js/pwa-bootstrap.js" asp-append-version="true" defer></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

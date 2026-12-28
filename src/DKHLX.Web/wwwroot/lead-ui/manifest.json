@@ -56,7 +56,7 @@
     ]
   },
   "src/g2/Knowledge.tsx": {
-    "file": "assets/Knowledge-B3VqEnK7.js",
+    "file": "assets/Knowledge-BnRHsj-h.js",
     "name": "Knowledge",
     "src": "src/g2/Knowledge.tsx",
     "isDynamicEntry": true,
@@ -66,7 +66,7 @@
     ]
   },
   "src/g2/Work.tsx": {
-    "file": "assets/Work-CSo8AivK.js",
+    "file": "assets/Work-DsknyPl0.js",
     "name": "Work",
     "src": "src/g2/Work.tsx",
     "isDynamicEntry": true,
@@ -81,11 +81,11 @@
       "src/g4/index.tsx"
     ],
     "css": [
-      "assets/Work-XfkIMgMn.css"
+      "assets/Work-a5hKuf8m.css"
     ]
   },
   "src/g2/index.tsx": {
-    "file": "assets/g2-DaHaEaFf.js",
+    "file": "assets/g2-CSY7sirS.js",
     "name": "g2",
     "src": "src/g2/index.tsx",
     "isDynamicEntry": true,
@@ -101,11 +101,11 @@
       "node_modules/jsqr/dist/jsQR.js"
     ],
     "css": [
-      "assets/g2-BjkrbcPr.css"
+      "assets/g2-D8fzDYCx.css"
     ]
   },
   "src/g3/index.tsx": {
-    "file": "assets/g3-DAxpscut.js",
+    "file": "assets/g3-Cy-Qx2LE.js",
     "name": "g3",
     "src": "src/g3/index.tsx",
     "isDynamicEntry": true,
@@ -160,7 +160,7 @@
     ]
   },
   "src/main.tsx": {
-    "file": "assets/main-B-Aw6X_W.js",
+    "file": "assets/main-CbRGScm0.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,

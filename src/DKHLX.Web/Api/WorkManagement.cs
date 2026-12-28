@@ -118,7 +118,7 @@ public static partial class Management
         }));
     }
 
-    private static async Task<IResult> CreateWork(ActivityInput i, AppDb db, ClaimsPrincipal u)
+    private static async Task<IResult> CreateWork(ActivityInput i, AppDb db, ClaimsPrincipal u, IConfiguration cfg)
     {
         await using var write = await db.Database.BeginTransactionAsync();
         Need(!(i.LeadId.HasValue && i.EnrollmentId.HasValue), "Chỉ liên kết một hồ sơ.");
@@ -144,6 +144,47 @@ public static partial class Management
             && (!(kind is "Training" or "Exam" or "Document") || !await Coordinators(db).ContainsAsync(owner)))
             throw new RuleException("Việc tư vấn thuộc CTV của hồ sơ. Dùng bàn giao CTV nếu cần đổi người.");
         var due = Utc(i.DueAt);
+        // A Zalo import is a user-confirmed business note, not an automatic chat or payment ingest.
+        string? importKey = null, importDigest = null;
+        if (i.ZaloOperationId.HasValue || i.ZaloContactId.HasValue)
+        {
+            Need(cfg.GetValue<bool>("ZaloBridge:WriteEnabled"), "Zalo Bridge đang ở chế độ kiểm thử, chưa cho phép ghi hồ sơ.");
+            Need((IsAdmin(u) || u.IsInRole(Roles.Advisor)) && i.ZaloOperationId.HasValue
+                && i.ZaloOperationId.Value != Guid.Empty && i.ZaloContactId.GetValueOrDefault() > 0
+                && (i.LeadId.HasValue || i.EnrollmentId.HasValue)
+                && kind is "Appointment" or "FollowUp" or "Other",
+                "Nội dung Zalo cần liên kết đúng một nhu cầu hoặc ghi danh.");
+            var contact = i.ZaloContactId!.Value;
+            Need(await VisibleContacts(db,u).AnyAsync(c=>c.Id==contact) &&
+                 (i.LeadId.HasValue
+                    ? await Leads(db,u).AnyAsync(l=>l.Id==i.LeadId && l.ContactId==contact && l.Status!="Lost" && l.Status!="Converted")
+                    : await Enrollments(db,u).AnyAsync(e=>e.Id==i.EnrollmentId && e.ContactId==contact)),
+                "Nhu cầu hoặc ghi danh không thuộc hồ sơ Khách đã xác nhận.");
+            Need(string.IsNullOrWhiteSpace(i.OwnerId), "Zalo Bridge không tự thay đổi người phụ trách.");
+            Need(!System.Text.RegularExpressions.Regex.IsMatch(i.Notes??"", @"(?<!\d)\d{12}(?!\d)"),
+                "Không lưu số CCCD đầy đủ vào ghi chú công việc. Dùng Sổ tra cứu GPLX.");
+            importKey = i.ZaloOperationId!.Value.ToString("N");
+            var normalized = System.Text.Json.JsonSerializer.Serialize(new { operation=importKey, contact, i.LeadId, i.EnrollmentId,
+                kind, title=Required(i.Title), notes=Text(i.Notes,2000), due });
+            importDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)));
+            var prior = await db.AuditLogs.Where(a=>a.ActorId==Actor(u)&&a.Entity=="ZaloBridge"&&a.Action=="ImportWork"&&a.RecordId==importKey)
+                .OrderByDescending(a=>a.Id).Select(a=>a.Detail).FirstOrDefaultAsync();
+            if(prior!=null)
+            {
+                var fields=prior.Split('|',2);
+                var priorId=0;
+                Need(fields.Length==2 && fields[1]==importDigest && int.TryParse(fields[0],out priorId)
+                    && await Visible(db,u).AnyAsync(a=>a.Id==priorId),
+                    "Lần nhận này đã xử lý hoặc hồ sơ không còn trong phạm vi. Tải lại trước khi tạo mới.");
+                await write.CommitAsync();
+                return Results.Ok(new { id=priorId, duplicate=true });
+            }
+        }
+        void Receipt(int activityId)
+        {
+            if(importKey!=null) db.AuditLogs.Add(new AuditLog { ActorId=Actor(u), Entity="ZaloBridge",
+                Action="ImportWork", RecordId=importKey, Detail=activityId.ToString()+"|"+importDigest });
+        }
         Need(kind != "Appointment" || due.HasValue, "Cuộc hẹn cần có giờ dự kiến.");
 
         // Reuse the current linked appointment when manually recording the same slot.
@@ -151,7 +192,16 @@ public static partial class Management
         {
             var existing = await db.Activities.FirstOrDefaultAsync(x => x.Kind == kind && !x.Done
                 && x.LeadId == i.LeadId && x.EnrollmentId == i.EnrollmentId && x.DueAt == due);
-            if (existing != null) return Results.Ok(new { existing.Id, duplicate = true });
+            if (existing != null)
+            {
+                if(importKey!=null)
+                {
+                    Receipt(existing.Id);
+                    await db.SaveChangesAsync();
+                    await write.CommitAsync();
+                }
+                return Results.Ok(new { existing.Id, duplicate = true });
+            }
         }
 
         var activity = new Activity
@@ -162,6 +212,7 @@ public static partial class Management
         db.Activities.Add(activity);
         await db.SaveChangesAsync();
         History(db, activity, "Create", Actor(u), null, null, "");
+        Receipt(activity.Id);
         await db.SaveChangesAsync();
         await write.CommitAsync();
         return Results.Ok(new { activity.Id });
