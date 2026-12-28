@@ -79,8 +79,6 @@ export function enlargeQr2x(src:Uint8ClampedArray,sw:number,sh:number):ImageData
 
 export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
   if(file.size>20*1024*1024||!file.type.startsWith('image/'))return []
-  // Dynamic import keeps the decoder out of the regular Khách landing flow.
-  const {default:decode}=await import('jsqr')
   const bitmap=await createImageBitmap(file)
   try{
     const scale=Math.min(1,2600/Math.max(bitmap.width,bitmap.height),Math.sqrt(4500000/(bitmap.width*bitmap.height)))
@@ -91,6 +89,17 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height)
     context.drawImage(bitmap,0,0,canvas.width,canvas.height)
     const matches=new Map<string,QrIdentity>()
+    // Android's native detector is an optional on-device accelerator, not a dependency.
+    const Native=(globalThis as typeof globalThis & {BarcodeDetector?:{new(options:{formats:string[]}):{detect(source:HTMLCanvasElement):Promise<{rawValue:string}[]>};getSupportedFormats():Promise<string[]>}}).BarcodeDetector
+    if(Native){try{
+      if((await Native.getSupportedFormats()).includes('qr_code')){
+        const detected=await new Native({formats:['qr_code']}).detect(canvas)
+        for(const row of detected){const identity=parseCccdQr(row.rawValue);if(identity)matches.set(JSON.stringify(identity),identity)}
+        if(matches.size)return [...matches.values()].slice(0,5)
+      }
+    }catch{/* Fall back on device; no upload. */}}
+    // Dynamic import keeps the JS decoder out of the regular landing flow.
+    const {default:decode}=await import('jsqr')
     const read=(x:number,y:number,w:number,h:number)=>{
       if(w<24||h<24)return
       const pixels=context.getImageData(x,y,w,h)
@@ -113,7 +122,11 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
     // Sampling at different resolutions can rescue modules damaged by
     // camera resampling or compression. Try the tight native pass first,
     // then downsample slightly wider corner crops before enlarging.
-    const passes=[{regions:tight,target:1},{regions:broad,target:.7},{regions:broad,target:.5}]
+    // A centered, sideways card has its QR inside the photograph, not at its corners.
+    // Overlapping 42% tiles cover the interior while bounding each enlarged crop.
+    const interior=[[.42,.55,.84,.97],[.16,.55,.58,.97],[.42,.03,.84,.45],[.16,.03,.58,.45],
+      ...[0,.29,.58].flatMap(y=>[0,.29,.58].map(x=>[x,y,x+.42,y+.42]))]
+    const passes=[{regions:interior,target:1},{regions:tight,target:1},{regions:broad,target:.7},{regions:broad,target:.5}]
     const focused=document.createElement('canvas')
     const fctx=focused.getContext('2d',{willReadFrequently:true})
     if(!fctx)return []
@@ -133,7 +146,15 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
         if(directIdentity)matches.set(JSON.stringify(directIdentity),directIdentity)
         else {
           const pixels=enlargeQr2x(raw.data,raw.width,raw.height)
-          const result=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})
+          let result=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})
+          // A small JPEG QR can retain hard module edges better with nearest-neighbour upsampling.
+          if(!result&&target===1&&raw.width*raw.height<=220000){
+            const enlarged=document.createElement('canvas');enlarged.width=focused.width*2;enlarged.height=focused.height*2
+            const ectx=enlarged.getContext('2d',{willReadFrequently:true})
+            if(ectx){ectx.imageSmoothingEnabled=false;ectx.drawImage(focused,0,0,enlarged.width,enlarged.height)
+              const nearest=ectx.getImageData(0,0,enlarged.width,enlarged.height)
+              result=decode(nearest.data,nearest.width,nearest.height,{inversionAttempts:'attemptBoth'})}
+          }
           if(result){const identity=parseCccdQr(result.data);if(identity)matches.set(JSON.stringify(identity),identity)}
         }
         // Yield between expensive corner passes to keep UI responsive.
