@@ -17,6 +17,6 @@
     "action": "/pwa/receive",
     "method": "POST",
     "enctype": "multipart/form-data",
-    "params": {"title":"title","text":"text","url":"url","files":[{"name":"images","accept":["image/jpeg","image/png","image/webp"]}]}
+    "params": {"title":"title","text":"text","url":"url","files":[{"name":"images","accept":["image/*","image/jpeg","image/jpg","image/png","image/webp"]}]}
   }
 }

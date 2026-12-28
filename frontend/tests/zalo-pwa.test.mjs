@@ -22,7 +22,10 @@ function worker() {
   }
   return {share,take,advance:ms=>now+=ms}
 }
-const img=() => new File(['synthetic only'],'private-filename.jpg',{type:'image/jpeg'})
+const jpegBytes = new Uint8Array([0xff,0xd8,0xff,0xe0,0,2,0xff,0xd9])
+const pngBytes = new Uint8Array([137,80,78,71,13,10,26,10])
+const webpBytes = new Uint8Array([82,73,70,70,4,0,0,0,87,69,66,80])
+const img=(type='image/jpeg',bytes=jpegBytes) => new File([bytes],'private-filename.jpg',{type})
 test('share worker does not intercept or cache other URLs/API requests',async()=>{
   const w=worker();assert.equal(await w.share([['text','QA']],{url:origin+'/api/contacts'}),null)
   assert.equal(await w.share([['text','QA']],{method:'GET'}),null)
@@ -56,4 +59,25 @@ test('text only form accepts nameless zero-byte file placeholder',async()=>{
   const w=worker();const key=await w.share([['text','Synthetic text only'],['images',new File([], '', {type:'application/octet-stream'})]])
   assert.match(key,/^[a-f0-9]{48}$/)
   const result=w.take(key);assert.equal(result.data.text,'Synthetic text only');assert.equal(result.data.files.length,0)
+})
+// The manifest must register image MIME variants, while intake remains restricted to safe raster formats.
+test('Android registration permits image MIME variants, never arbitrary files',()=>{
+  const m=JSON.parse(readFileSync(new URL('../../src/DKHLX.Web/wwwroot/pwa/manifest.json',import.meta.url),'utf8'))
+  const accept=m.share_target.params.files[0].accept
+  assert(accept.includes('image/*'));assert(!accept.includes('*/*'));assert(!accept.includes('application/octet-stream'))
+  assert.equal(m.share_target.params.text,'text')
+})
+test('normalizes JPG and PNG aliases and generic image metadata from valid signatures',async()=>{
+  const w=worker();for(const [mime,bytes,expected,ext] of [
+    ['image/jpg',jpegBytes,'image/jpeg','jpg'],['image/pjpeg',jpegBytes,'image/jpeg','jpg'],
+    ['image/x-png',pngBytes,'image/png','png'],['image/*',webpBytes,'image/webp','webp'],
+    ['application/octet-stream',jpegBytes,'image/jpeg','jpg'],['',pngBytes,'image/png','png']]){
+    const key=await w.share([['images',img(mime,bytes)]]);assert.match(key,/^[a-f0-9]{48}$/);
+    const file=w.take(key).data.files[0];assert.equal(file.type,expected);assert.equal(file.name,'shared-1.'+ext)
+  }
+})
+test('rejects corrupt signatures, mismatched declared type, and unsupported images',async()=>{
+  const w=worker();for(const f of [img('image/jpeg',new Uint8Array([1,2,3])),img('image/png',jpegBytes),img('image/svg+xml',jpegBytes),img('image/*',new Uint8Array([71,73,70,56,57,97])),img('application/pdf',jpegBytes)])
+    assert.equal(await w.share([['images',f]]),'unsupported')
+  assert.equal(await w.share([['images',img('image/jpeg',new Uint8Array(20*1024*1024+1))]]),'unsupported')
 })
