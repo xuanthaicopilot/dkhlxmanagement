@@ -3,10 +3,13 @@ import type {Host} from '../contract.ts'
 import {call} from './api.ts'
 import {confirmDialog} from '../confirmation.ts'
 import {LookupCreatePanel,LookupDetailPanel} from './LicenseLookup.tsx'
+import {scanSharedCccd} from './cccdQr.ts'
 import './zalo-bridge.css'
 
 declare global { interface Window { dkhlxPwaShareToken?:string; dkhlxBridgeDirty?:boolean } }
 type Shared={text:string;files:File[];linkOnly:boolean}
+type SharedScan=NonNullable<Awaited<ReturnType<typeof scanSharedCccd>>>
+type ScanState={files:File[];phase:'running'|'done';result?:SharedScan}
 type Contact={id:number;name:string;phone:string;area:string}
 type Overview={contact:Contact;leads:{id:number;service:string;status:string}[];enrollments:{id:number;service:string;status:string}[]}
 type Lookup={id:number;contactId:number;state:string;batchId:number|null;last4:string;scope:string}
@@ -56,13 +59,18 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
   const [photoResult,setPhotoResult]=useState(''),[lookupForm,setLookupForm]=useState(false),[resultForm,setResultForm]=useState(false)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[ready,setReady]=useState(false)
   const operation=useRef(crypto.randomUUID()),selection=useRef(0),alive=useRef(true),received=useRef(false)
+  const [scan,setScan]=useState<ScanState|null>(null)
+  const categoryTouched=useRef(false),sidesTouched=useRef(false)
+  const visibleScan=scan?.files===draft.files?scan:null
+  const scanBusy=draft.files.length>0&&visibleScan?.phase!=='done'
+  const scanResult=visibleScan?.result
   const writeEnabled=host.meta.zaloBridgeWriteEnabled===true
   const dirty=!!(draft.text.trim()||draft.files.length||draft.linkOnly||notes.trim())
   useEffect(()=>{window.dkhlxBridgeDirty=dirty;host.guard(busy?'writing':dirty?'dirty':'clean');return()=>{window.dkhlxBridgeDirty=false;host.guard('clean')}},[dirty,busy])
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;window.dkhlxBridgeDirty=false}},[])
-  function resetSelection(){selection.current++;setContactId(0);setOverview(null);setLink('');setVerify(false);setResultId(0);setLookups([]);setFront('');setBack('');setPhotoResult('')}
+  function resetSelection(keepSides=false){selection.current++;setContactId(0);setOverview(null);setLink('');setVerify(false);setResultId(0);setLookups([]);if(!keepSides){setFront('');setBack('')}setPhotoResult('')}
   function accept(x:Shared,label:string){
-    operation.current=crypto.randomUUID()
+    operation.current=crypto.randomUUID();categoryTouched.current=false;sidesTouched.current=false
     setDraft(x);setSource(label);setCategory(suggest(x.text,x.files));setNotes(cleanNote(x.text));setDue('')
     resetSelection();setRows([]);setQ('');setError('');setMessage('')
   }
@@ -85,15 +93,30 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
     }
     return()=>navigator.serviceWorker?.removeEventListener('controllerchange',ping)
   },[])
+  useEffect(()=>{
+    const files=draft.files;let cancelled=false
+    if(!files.length){setScan(null);return}
+    setScan({files,phase:'running'})
+    // Paint the scan status first; one file at a time to limit phone memory.
+    const timer=window.setTimeout(()=>{void scanSharedCccd(files,undefined,()=>cancelled).then(result=>{
+      if(cancelled||!result)return
+      setScan({files,phase:'done',result})
+      if(result.identity){
+        if(!categoryTouched.current)setCategory(old=>old==='consult'||old==='cccd'?'cccd':old)
+        if(!sidesTouched.current&&result.frontIndex!==undefined)setFront(String(result.frontIndex))
+      }
+    }).catch(()=>{if(!cancelled)setScan({files,phase:'done',result:{byFile:[],failed:files.length,conflict:false,identity:undefined,frontIndex:undefined}})})},50)
+    return()=>{cancelled=true;clearTimeout(timer)}
+  },[draft.files])
   async function find(){
     if(!q.trim())return
-    setError('');setBusy(true);resetSelection()
+    setError('');setBusy(true);resetSelection(true)
     const guard=selection.current
     try{const r=await call<{rows:Contact[]}>(host,liveSignal(),'/contacts?q='+encodeURIComponent(q.trim()));if(alive.current&&selection.current===guard)setRows(r.rows)}
     catch(e){if(alive.current)setError(err(e))}finally{if(alive.current)setBusy(false)}
   }
   async function choose(id:number){
-    resetSelection();setContactId(id);setError('');if(!id)return
+    resetSelection(true);setContactId(id);setError('');if(!id)return
     setBusy(true);const guard=selection.current
     try{
       const r=await call<Overview>(host,liveSignal(),'/contacts/'+id+'/overview')
@@ -107,7 +130,7 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
     }catch(e){if(alive.current&&guard===selection.current){setError(err(e));setOverview(null)}}finally{if(alive.current)setBusy(false)}
   }
   async function switchCategory(value:Category){
-    setCategory(value);setVerify(false);setLink('');setResultId(0);setLookups([]);setPhotoResult('')
+    categoryTouched.current=true;setCategory(value);setVerify(false);setLink('');setResultId(0);setLookups([]);setPhotoResult('')
     if(value==='result'&&contactId&&overview&&host.role==='Admin'){
       const guard=selection.current;setBusy(true)
       try{const v=await call<{rows:Lookup[]}>(host,liveSignal(),'/license-lookups?contactId='+contactId);if(alive.current&&guard===selection.current)setLookups(v.rows.filter(x=>x.contactId===contactId&&['Sent','Found','NotFound'].includes(x.state)))}
@@ -116,11 +139,11 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
   }
   function newFiles(files:File[]){
     if(!canPick(files)){setError('Tối đa 2 ảnh JPG/PNG/WebP, tổng 20 MB.');return}
-    setDraft(x=>({...x,files}));setFront('');setBack('');setPhotoResult('');setVerify(false);setError('')
+    sidesTouched.current=false;setDraft(x=>({...x,files}));setFront('');setBack('');setPhotoResult('');setVerify(false);setError('')
     if(files.length&&category==='consult')setCategory('cccd')
   }
   function clear(receipt=''){
-    setDraft(empty());setNotes('');setDue('');resetSelection();setRows([]);setQ('');setCategory('consult')
+    categoryTouched.current=false;sidesTouched.current=false;setDraft(empty());setNotes('');setDue('');resetSelection();setRows([]);setQ('');setCategory('consult')
     setSource('Dán / chọn thủ công');setError('');setMessage(receipt);operation.current=crypto.randomUUID()
   }
   const isWork=category==='consult'||category==='appointment'||category==='payment'||category==='result'&&host.role!=='Admin'
@@ -157,7 +180,9 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
       {draft.linkOnly&&<p className="dk-status warn">Nguồn chia sẻ có liên kết, chưa nhận được ảnh trực tiếp. Hãy chọn tệp từ thiết bị; Manager không tự mở liên kết.</p>}
       <label>Văn bản đã chọn / dán<textarea value={draft.text} maxLength={8000} disabled={busy} onChange={e=>{const text=e.target.value;setDraft(x=>({...x,text}));setNotes(cleanNote(text));setVerify(false)}} rows={5}/></label>
       <label>Chọn hoặc bổ sung ảnh (JPG/PNG/WebP)<input key={draft.files.length+source} type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>newFiles([...draft.files,...Array.from(e.target.files??[])])}/></label>
-      <div className="zb-photos">{draft.files.map((f,i)=><div key={i}><ImagePreview file={f} index={i}/><button disabled={busy} onClick={()=>newFiles(draft.files.filter((_,n)=>n!==i))}>Bỏ ảnh {i+1}</button></div>)}</div>
+      <div className={scanResult?.identity?"zb-qr-layout has-result":"zb-qr-layout"}><div className="zb-photos">{draft.files.map((f,i)=><div key={i}><ImagePreview file={f} index={i}/><button disabled={busy} onClick={()=>newFiles(draft.files.filter((_,n)=>n!==i))}>Bỏ ảnh {i+1}</button></div>)}</div>
+      {scanResult?.identity&&<section className="lookup-qr-card" aria-label="Kết quả quét QR CCCD từ Zalo"><h3>Kết quả quét QR CCCD</h3><dl>{([['Số CCCD','cccd'],['Số CMND','oldId'],['Họ và tên','name'],['Giới tính','gender'],['Ngày sinh','birthDate'],['Nơi thường trú','address'],['Ngày cấp CCCD','issueDate']] as const).map(([label,key])=><div key={key}><dt>{label}</dt><dd>{scanResult.identity?.[key]||'Không có trong QR'}</dd></div>)}</dl><p className="dk-hint">Chỉ đọc trên thiết bị; đối chiếu ảnh gốc trước khi lưu. Không tự ghép người hoặc ghi hồ sơ.</p></section>}</div>
+      {draft.files.length>0&&<p role={scanResult?.conflict?'alert':'status'} className={scanResult?.conflict?'dk-status warn':'dk-hint'}>{scanBusy?'Đang quét QR CCCD trên thiết bị…':scanResult?.conflict?'Các ảnh có thông tin QR không khớp. Bỏ ảnh không đúng trước khi tiếp tục.':scanResult?.identity?'Đã đọc QR CCCD. Kiểm tra kết quả bên cạnh ảnh.':scanResult?.failed?'Không đọc được ảnh hoặc QR. Thử ảnh rõ hơn.':'Không phát hiện QR CCCD. Nếu đây là CCCD, chọn loại nội dung Hai mặt CCCD / tra cứu để nhập hoặc bổ sung ảnh rõ hơn. OCR máy chủ chưa bật trong pilot.'}</p>}
       <label>Loại nội dung (tự chọn lại nếu gợi ý sai)<select value={category} disabled={busy} onChange={e=>void switchCategory(e.target.value as Category)}>{Object.entries(categories).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
       <button disabled={busy||!dirty} onClick={async()=>{if(await confirmDialog('Bỏ nháp trên thiết bị? Không ảnh hưởng hồ sơ đã lưu.'))clear()}}>Bỏ nháp</button>
     </section><section className="zb-card"><h3>Gắn vào đúng người và hành động</h3>
@@ -167,10 +192,10 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
       <p className="dk-hint">Khách mới chưa có trong danh sách: tạo hồ sơ/nhiều nhu cầu bằng luồng Khách hiện có, rồi chia sẻ lại. Tên Zalo không phải định danh.</p>
       <label><input type="checkbox" checked={verify} disabled={busy||!overview} onChange={e=>setVerify(e.target.checked)}/> Tôi đã xác minh đúng người, đúng nội dung và mục đích xử lý.</label>
       {category==='cccd'&&<section className="zb-action"><h3>Nhận vào Sổ tra cứu GPLX</h3>
-        {draft.files.length>0&&<><label>Ảnh mặt trước<select value={front} disabled={busy} onChange={e=>setFront(e.target.value)}><option value="">Chọn / bổ sung sau</option>{draft.files.map((_,i)=><option key={i} value={i}>Ảnh {i+1}</option>)}</select></label><label>Ảnh mặt sau<select value={back} disabled={busy} onChange={e=>setBack(e.target.value)}><option value="">Chọn / bổ sung sau</option>{draft.files.map((_,i)=><option key={i} value={i}>Ảnh {i+1}</option>)}</select></label></>}
+        {draft.files.length>0&&<><label>Ảnh mặt trước<select value={front} disabled={busy} onChange={e=>{sidesTouched.current=true;setFront(e.target.value)}}><option value="">Chọn / bổ sung sau</option>{draft.files.map((_,i)=><option key={i} value={i}>Ảnh {i+1}</option>)}</select></label><label>Ảnh mặt sau<select value={back} disabled={busy} onChange={e=>{sidesTouched.current=true;setBack(e.target.value)}}><option value="">Chọn / bổ sung sau</option>{draft.files.map((_,i)=><option key={i} value={i}>Ảnh {i+1}</option>)}</select></label></>}
         <p className="dk-hint">Chọn rõ mặt trước/sau, quét QR cục bộ. Nếu chỉ nhận một ảnh, bổ sung ảnh thứ hai trong form. Không tự gửi đối tác hoặc phát sinh phí.</p>
         {!sidesOk&&<p className="dk-status warn">Chọn mặt trước và mặt sau khác nhau.</p>}
-        <button className="primary" disabled={busy||(writeEnabled&&!bound)||(!writeEnabled&&!draft.files.length)||!sidesOk} onClick={()=>setLookupForm(true)}>{writeEnabled?"Mở form tra cứu đã điền ảnh":"Xem thử QR và ảnh giả"}</button>
+        <button className="primary" disabled={busy||scanBusy||!!scanResult?.conflict||(writeEnabled&&!bound)||(!writeEnabled&&!draft.files.length)||!sidesOk} onClick={()=>setLookupForm(true)}>{writeEnabled?"Mở form tra cứu đã điền ảnh":"Xem thử QR và ảnh giả"}</button>
       </section>}
       {category==='result'&&host.role==='Admin'&&<section className="zb-action"><h3>Gắn kết quả đối tác vào đúng lượt đã gửi</h3>
         <label>Chọn mã hồ sơ<select disabled={busy||!bound} value={resultId||''} onChange={e=>setResultId(Number(e.target.value))}><option value="">Chọn mã TC theo xác nhận của đối tác</option>{lookups.map(x=><option key={x.id} value={x.id}>{lookupCode(x.id)} · {x.scope} · {x.state} · ••••{x.last4}</option>)}</select></label>
@@ -187,7 +212,7 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
         <button className="primary" disabled={!writeEnabled||busy||!bound||!link||!notes.trim()||category==='appointment'&&!due} onClick={saveWork}>Xác nhận lưu công việc</button>
       </section>}
     </section></div>
-    {lookupForm&&<LookupCreatePanel host={host} contactId={writeEnabled?contactId:undefined} retry={null} previewOnly={!writeEnabled} sharedFiles={{front:front===''?undefined:draft.files[Number(front)],back:back===''?undefined:draft.files[Number(back)]}} close={()=>setLookupForm(false)} saved={async(id,duplicate)=>{setLookupForm(false);clear(duplicate?'Đã có '+lookupCode(id)+'. Không tạo lượt mới.':'Đã nhận '+lookupCode(id)+'. Kiểm tra đủ ảnh trong Sổ tra cứu.')}}/>}
+    {lookupForm&&<LookupCreatePanel host={host} contactId={writeEnabled?contactId:undefined} retry={null} previewOnly={!writeEnabled} sharedFiles={{front:front===''?undefined:draft.files[Number(front)],back:back===''?undefined:draft.files[Number(back)],frontQr:front===''?undefined:scanResult?.byFile[Number(front)],backQr:back===''?undefined:scanResult?.byFile[Number(back)]}} close={()=>setLookupForm(false)} saved={async(id,duplicate)=>{setLookupForm(false);clear(duplicate?'Đã có '+lookupCode(id)+'. Không tạo lượt mới.':'Đã nhận '+lookupCode(id)+'. Kiểm tra đủ ảnh trong Sổ tra cứu.')}}/>}
     {writeEnabled&&resultForm&&<LookupDetailPanel host={host} id={resultId} sharedResult={draft.text.slice(0,3000)} sharedResultFile={photoResult===''?undefined:draft.files[Number(photoResult)]} close={()=>setResultForm(false)} changed={async()=>setMessage('Đã cập nhật lượt tra cứu; kiểm tra trạng thái trong Sổ tra cứu.')} retry={()=>{}}/>}
     <button disabled={busy} onClick={async()=>{if(!dirty||await confirmDialog('Mở Sổ tra cứu và bỏ nháp chưa lưu trong Bridge?')){clear();openLookup()}}}>Mở Sổ tra cứu GPLX</button>
   </section>

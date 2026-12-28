@@ -112,7 +112,7 @@ function Modal({title,close,children,busy=false}:{title:string;close:()=>void;ch
   const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal()},[])
   return <dialog ref={ref} aria-label={title} className="g2-dialog" onCancel={e=>{e.preventDefault();if(!busy)close()}}><header className="dk-head"><h2>{title}</h2><button disabled={busy} onClick={close}>Đóng</button></header>{children}</dialog>
 }
-export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,previewOnly=false}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>;sharedFiles?:{front?:File;back?:File};previewOnly?:boolean}){
+export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,previewOnly=false}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>;sharedFiles?:{front?:File;back?:File;frontQr?:QrIdentity[];backQr?:QrIdentity[]};previewOnly?:boolean}){
   const [v,setV]=useState<FormValue>({contactId:contactId??0,cccd:'',scope:retry?.scope??'Toàn bộ GPLX',confirmed:false,consent:false,customerFee:'',partnerFee:'',refundIfNotFound:true,retryId:retry?.id,retryReason:'',legacyReviewed:false})
   const [contacts,setContacts]=useState<Contact[]>([]),[search,setSearch]=useState(''),[front,setFront]=useState(''),[back,setBack]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[ocr,setOcr]=useState(''),[candidates,setCandidates]=useState<string[]>([])
@@ -125,7 +125,7 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
   useEffect(()=>{setLegacyCount(0);if(v.contactId&&!previewOnly)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
   const update=<K extends keyof FormValue>(k:K,s:FormValue[K])=>setV(old=>({...old,[k]:s}))
   async function searchContacts(){try{const r=await call<{rows:Contact[]}>(host,no(),'/contacts?q='+encodeURIComponent(search));setContacts(r.rows)}catch(e){setError(safeErr(e))}}
-  async function filePicked(file:File|undefined,kind:'Front'|'Back'){
+  async function filePicked(file:File|undefined,kind:'Front'|'Back',knownQr?:QrIdentity[]){
     if(!file)return;setError('');setBusy(true)
     try{
       const data=await jpeg(file)
@@ -134,7 +134,7 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
       else {setBack(data);qrBack.current=[]}
       setQrDetails([]);setOcr('Đang quét mã QR trên thiết bị…')
       let found:QrIdentity[]=[]
-      try{found=await scanCccdQr(file)}catch{/* Invalid/unsupported QR still allows OCR or manual entry. */}
+      try{found=knownQr??await scanCccdQr(file)}catch{/* Invalid/unsupported QR still allows OCR or manual entry. */}
       if(kind==='Front')qrFront.current=found;else qrBack.current=found
       const frontIds=new Set(qrFront.current.map(x=>x.cccd)),backIds=new Set(qrBack.current.map(x=>x.cccd))
       const idConflict=frontIds.size>0&&backIds.size>0&&![...frontIds].some(x=>backIds.has(x))
@@ -170,7 +170,7 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
   useEffect(()=>{
     if(!sharedFiles||receivedShare.current)return
     receivedShare.current=true
-    void (async()=>{await filePicked(sharedFiles.front,'Front');await filePicked(sharedFiles.back,'Back')})()
+    void (async()=>{await filePicked(sharedFiles.front,'Front',sharedFiles.frontQr);await filePicked(sharedFiles.back,'Back',sharedFiles.backQr)})()
   },[])
   async function submit(){
     if(previewOnly)return

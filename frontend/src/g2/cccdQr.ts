@@ -144,3 +144,16 @@ export async function scanCccdQr(file:File):Promise<QrIdentity[]>{
     return [...matches.values()].slice(0,5)
   }finally{bitmap.close()}
 }
+
+// Sequential, cancellable local scan for a fresh Bridge draft. Never contact a server.
+export async function scanSharedCccd(files:File[],scan=scanCccdQr,cancelled=()=>false){
+  const byFile:QrIdentity[][]=[];let failed=0
+  for(const file of files.slice(0,2)){
+    if(cancelled())return null
+    try{byFile.push(await scan(file))}catch{byFile.push([]);failed++}
+    if(cancelled())return null
+  }
+  const merged=combineQrResults(byFile.flat()),conflict=merged.conflict||merged.rows.length>1
+  const hits=byFile.flatMap((rows,i)=>rows.length?[i]:[])
+  return {byFile,failed,conflict,identity:!conflict&&merged.rows.length===1?merged.rows[0]:undefined,frontIndex:!conflict&&hits.length===1?hits[0]:undefined}
+}

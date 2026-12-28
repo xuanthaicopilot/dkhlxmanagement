@@ -13,3 +13,8 @@
 .zb-root details {border:1px solid #d9e5ef;background:#f5f9ff;padding:10px;border-radius:8px}
 .zb-root summary {cursor:pointer;font-weight:650}
 @media(max-width:850px){.zb-grid{grid-template-columns:minmax(0,1fr)}.zb-card{padding:10px}}
+
+.zb-qr-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.zb-qr-layout.has-result {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.zb-qr-layout.has-result .zb-photos {grid-template-columns:minmax(0,1fr)}
+@media(max-width:1200px){.zb-qr-layout.has-result{grid-template-columns:minmax(0,1fr)}}

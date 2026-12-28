@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {parseCccdQr,combineQrResults,enlargeQr2x} from '../src/g2/cccdQr.ts'
+import {parseCccdQr,combineQrResults,enlargeQr2x,scanSharedCccd} from '../src/g2/cccdQr.ts'
 test('seven-field QR yields all displayed fields with normalized dates',()=>{
  const out=parseCccdQr('000000000177|000000000|NGUYỄN VĂN QA|01012000|Nam|ĐỊA CHỈ GIẢ LẬP|02032024')
  assert.deepEqual(out,{cccd:'000000000177',oldId:'000000000',name:'NGUYỄN VĂN QA',birthDate:'01/01/2000',gender:'Nam',address:'ĐỊA CHỈ GIẢ LẬP',issueDate:'02/03/2024'})
@@ -35,4 +35,19 @@ test('bounded QR bicubic enlargement preserves flat pixels and dimensions',()=>{
    assert.equal(edge.data[0],0);assert.equal(edge.data[12],255)
    assert.ok(edge.data[4]>0&&edge.data[4]<edge.data[8]&&edge.data[8]<255)
  }finally {globalThis.ImageData=previous}
+})
+
+test('share scan identifies one valid QR and exact source side',async()=>{
+ const a=parseCccdQr('000000000177||QA EXAMPLE|01012000|Nam');const files=[new File(['back'],'back.jpg'),new File(['front'],'front.jpg')];
+ const r=await scanSharedCccd(files,async f=>f.name==='front.jpg'?[a]:[]);assert.equal(r.frontIndex,1);assert.equal(r.identity.cccd,a.cccd);assert.equal(r.conflict,false);assert.equal(r.byFile.length,2);
+})
+test('share scan detects different identities, conflicting fields and does not guess image side',async()=>{
+ const a=parseCccdQr('000000000177||QA EXAMPLE|01012000|Nam');const b={...a,cccd:'000000000178'};const files=[new File(['a'],'a.jpg'),new File(['b'],'b.jpg')];
+ for(const other of [b,{...a,birthDate:'02/01/2000'}]){const r=await scanSharedCccd(files,async f=>f.name==='a.jpg'?[a]:[other]);assert.equal(r.conflict,true);assert.equal(r.identity,undefined);assert.equal(r.frontIndex,undefined)}
+ const same=await scanSharedCccd(files,async()=>[a]);assert.equal(same.conflict,false);assert.equal(same.frontIndex,undefined);
+})
+test('share scan cancels stale drafts and handles bad images without inventing data',async()=>{
+ const files=[new File(['x'],'a.jpg'),new File(['y'],'b.jpg')];let cancelled=false,count=0;
+ const stale=await scanSharedCccd(files,async()=>{count++;cancelled=true;return []},()=>cancelled);assert.equal(stale,null);assert.equal(count,1);
+ const failed=await scanSharedCccd(files,async()=>{throw Error('invalid image')});assert.equal(failed.failed,2);assert.equal(failed.identity,undefined);assert.equal(failed.conflict,false);
 })
