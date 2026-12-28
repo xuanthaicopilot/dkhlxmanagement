@@ -63,6 +63,18 @@ internal static partial class LicenseLookupPrivacy
     }
     [GeneratedRegex(@"(?<![0-9])[0-9]{12}(?![0-9])",RegexOptions.CultureInvariant)]
     private static partial Regex IdRegex();
+    // Tesseract may insert spaces inside a printed CCCD number after image resampling.
+    // Treat only exactly twelve ASCII digits in a whitespace-separated run on one line
+    // as a suggestion. No letters, cross-line joining, truncation or substitutions.
+    [GeneratedRegex(@"[0-9]+(?:[ \t\u00a0]+[0-9]+)+",RegexOptions.CultureInvariant)]
+    private static partial Regex SpacedIdRegex();
+    internal static string[] OcrCandidates(string raw)
+    {
+        var exact=IdRegex().Matches(raw).Select(x=>x.Value).Distinct().Take(5).ToArray();
+        if(exact.Length>0)return exact;
+        return SpacedIdRegex().Matches(raw).Select(x=>new string(x.Value.Where(char.IsAsciiDigit).ToArray()))
+            .Where(x=>x.Length==12).Distinct().Take(5).ToArray();
+    }
     // Local OCR, no external provider, no disk plaintext, no logs or raw OCR response.
     internal static async Task<object> Ocr(byte[] image,IConfiguration cfg,CancellationToken ct)
     {
@@ -93,7 +105,7 @@ internal static partial class LicenseLookupPrivacy
                     break;
                 }
             }
-            return new {available=true,candidates=p.ExitCode==0 ? IdRegex().Matches(raw).Select(x=>x.Value).Distinct().Take(5).ToArray():Array.Empty<string>(),suggestedName};
+            return new {available=true,candidates=p.ExitCode==0 ? OcrCandidates(raw):Array.Empty<string>(),suggestedName};
         } catch(OperationCanceledException) { if(!p.HasExited)p.Kill(true);return new {available=true,candidates=Array.Empty<string>()}; }
         finally { if(!p.HasExited)p.Kill(true); }
     }

@@ -18,3 +18,8 @@
 .zb-qr-layout.has-result {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .zb-qr-layout.has-result .zb-photos {grid-template-columns:minmax(0,1fr)}
 @media(max-width:1200px){.zb-qr-layout.has-result{grid-template-columns:minmax(0,1fr)}}
+
+.zb-rotated-preview {aspect-ratio:1;display:grid;place-items:center;overflow:hidden;max-width:340px;margin:auto;width:100%}
+.zb-photo .zb-rotated-preview img {width:100%;height:100%;max-height:none;object-fit:contain}
+.zb-normal-preview {min-width:0}
+.zb-action .lookup-qr-card button {margin:4px;overflow-wrap:anywhere;max-width:100%}

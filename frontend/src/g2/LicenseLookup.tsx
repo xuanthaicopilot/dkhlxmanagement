@@ -23,14 +23,15 @@ const safeErr=(e:unknown)=>e instanceof Error?e.message:'Không thực hiện đ
 const no = ():AbortSignal=>new AbortController().signal
 
 // Re-encode locally to JPEG. Removes source EXIF; never send original to a third-party OCR service.
-async function jpeg(file:File):Promise<string>{
+export async function jpeg(file:File,quarterTurns=0,upscaleForOcr=false):Promise<string>{
+  if(!Number.isInteger(quarterTurns)||quarterTurns<0||quarterTurns>3)throw Error('Hướng ảnh không hợp lệ.')
   if(file.size>20*1024*1024||!file.type.startsWith('image/'))throw Error('Chọn ảnh tối đa 20 MB.')
   const bitmap=await createImageBitmap(file)
   try{
-    const scale=Math.min(1,2000/Math.max(bitmap.width,bitmap.height),Math.sqrt(3500000/(bitmap.width*bitmap.height)))
-    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.floor(bitmap.width*scale));canvas.height=Math.max(1,Math.floor(bitmap.height*scale))
+    const scale=Math.min(upscaleForOcr?2:1,2000/Math.max(bitmap.width,bitmap.height),Math.sqrt(3500000/(bitmap.width*bitmap.height)))
+    const canvas=document.createElement('canvas');const w=Math.max(1,Math.floor(bitmap.width*scale)),h=Math.max(1,Math.floor(bitmap.height*scale));canvas.width=quarterTurns%2?h:w;canvas.height=quarterTurns%2?w:h
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Không đọc được hình ảnh.')
-    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);if(quarterTurns){ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(quarterTurns*Math.PI/2);ctx.drawImage(bitmap,-w/2,-h/2,w,h)}else ctx.drawImage(bitmap,0,0,w,h)
     for(const quality of [.86,.76,.64,.52,.4]){
       const result=canvas.toDataURL('image/jpeg',quality).split(',')[1]??''
       if(result.length>0&&result.length<=900000)return result
@@ -112,7 +113,7 @@ function Modal({title,close,children,busy=false}:{title:string;close:()=>void;ch
   const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal()},[])
   return <dialog ref={ref} aria-label={title} className="g2-dialog" onCancel={e=>{e.preventDefault();if(!busy)close()}}><header className="dk-head"><h2>{title}</h2><button disabled={busy} onClick={close}>Đóng</button></header>{children}</dialog>
 }
-export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,previewOnly=false}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>;sharedFiles?:{front?:File;back?:File;frontQr?:QrIdentity[];backQr?:QrIdentity[]};previewOnly?:boolean}){
+export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,previewOnly=false}:{host:Host;contactId?:number;retry:LookupDetail|null;close:()=>void;saved:(id:number,duplicate:boolean)=>Promise<void>;sharedFiles?:{front?:File;back?:File;frontQr?:QrIdentity[];backQr?:QrIdentity[];frontOcr?:string};previewOnly?:boolean}){
   const [v,setV]=useState<FormValue>({contactId:contactId??0,cccd:'',scope:retry?.scope??'Toàn bộ GPLX',confirmed:false,consent:false,customerFee:'',partnerFee:'',refundIfNotFound:true,retryId:retry?.id,retryReason:'',legacyReviewed:false})
   const [contacts,setContacts]=useState<Contact[]>([]),[search,setSearch]=useState(''),[front,setFront]=useState(''),[back,setBack]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[ocr,setOcr]=useState(''),[candidates,setCandidates]=useState<string[]>([])
@@ -125,11 +126,11 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
   useEffect(()=>{setLegacyCount(0);if(v.contactId&&!previewOnly)call<{count:number}>(host,no(),'/license-lookups/legacy-check?contactId='+v.contactId).then(r=>setLegacyCount(r.count)).catch(()=>{})},[v.contactId])
   const update=<K extends keyof FormValue>(k:K,s:FormValue[K])=>setV(old=>({...old,[k]:s}))
   async function searchContacts(){try{const r=await call<{rows:Contact[]}>(host,no(),'/contacts?q='+encodeURIComponent(search));setContacts(r.rows)}catch(e){setError(safeErr(e))}}
-  async function filePicked(file:File|undefined,kind:'Front'|'Back',knownQr?:QrIdentity[]){
+  async function filePicked(file:File|undefined,kind:'Front'|'Back',knownQr?:QrIdentity[],knownOcr?:string){
     if(!file)return;setError('');setBusy(true)
     try{
       const data=await jpeg(file)
-      setV(old=>({...old,confirmed:false}))
+      setV(old=>({...old,confirmed:false,cccd:kind==='Front'&&sharedFiles?.frontOcr&&!knownOcr&&old.cccd===sharedFiles.frontOcr?'':old.cccd}))
       if(kind==='Front'){setFront(data);qrFront.current=[];setCandidates([])}
       else {setBack(data);qrBack.current=[]}
       setQrDetails([]);setOcr('Đang quét mã QR trên thiết bị…')
@@ -154,7 +155,7 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
         return
       }
       if(kind==='Front'){
-        if(sharedFiles){setOcr('Không đọc được QR. Nhập số CCCD thủ công từ ảnh; không tự tải ảnh lên máy chủ trước xác nhận lưu.');return}
+        if(sharedFiles){if(knownOcr&&/^[0-9]{12}$/.test(knownOcr)){setCandidates([knownOcr]);setV(old=>({...old,cccd:knownOcr,confirmed:false}));setOcr('Số CCCD gợi ý từ OCR nội bộ. Đối chiếu trực tiếp trên ảnh trước khi lưu.')}else setOcr('Không đọc được QR. Nhập số CCCD thủ công hoặc quay lại Bridge dùng OCR nội bộ có xác nhận.');return}
         setOcr('Không đọc được QR. Đang OCR trên máy chủ nội bộ…')
         try{
           const result=await call<{available:boolean;candidates:string[];suggestedName?:string}>(host,no(),'/license-lookups/ocr','POST',{image:data})
@@ -170,7 +171,7 @@ export function LookupCreatePanel({host,contactId,retry,close,saved,sharedFiles,
   useEffect(()=>{
     if(!sharedFiles||receivedShare.current)return
     receivedShare.current=true
-    void (async()=>{await filePicked(sharedFiles.front,'Front',sharedFiles.frontQr);await filePicked(sharedFiles.back,'Back',sharedFiles.backQr)})()
+    void (async()=>{await filePicked(sharedFiles.front,'Front',sharedFiles.frontQr,sharedFiles.frontOcr);await filePicked(sharedFiles.back,'Back',sharedFiles.backQr)})()
   },[])
   async function submit(){
     if(previewOnly)return

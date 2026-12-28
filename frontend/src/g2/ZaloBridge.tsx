@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {Host} from '../contract.ts'
 import {call} from './api.ts'
 import {confirmDialog} from '../confirmation.ts'
-import {LookupCreatePanel,LookupDetailPanel} from './LicenseLookup.tsx'
+import {LookupCreatePanel,LookupDetailPanel,jpeg} from './LicenseLookup.tsx'
 import {scanSharedCccd} from './cccdQr.ts'
 import './zalo-bridge.css'
 
@@ -10,6 +10,8 @@ declare global { interface Window { dkhlxPwaShareToken?:string; dkhlxBridgeDirty
 type Shared={text:string;files:File[];linkOnly:boolean}
 type SharedScan=NonNullable<Awaited<ReturnType<typeof scanSharedCccd>>>
 type ScanState={files:File[];phase:'running'|'done';result?:SharedScan}
+type OcrOutcome={available:boolean;candidates:string[];suggestedName?:string}
+type OcrState={files:File[];index:number;turns:number;result:OcrOutcome}
 type Contact={id:number;name:string;phone:string;area:string}
 type Overview={contact:Contact;leads:{id:number;service:string;status:string}[];enrollments:{id:number;service:string;status:string}[]}
 type Lookup={id:number;contactId:number;state:string;batchId:number|null;last4:string;scope:string}
@@ -39,7 +41,7 @@ function workerMessage(data:Record<string,string>):Promise<any>{
   })
 }
 const lookupCode=(x:number)=>'TC-'+String(x).padStart(6,'0')
-function ImagePreview({file,index}:{file:File;index:number}){
+function ImagePreview({file,index,turns=0}:{file:File;index:number;turns?:number}){
   const [src,setSrc]=useState('')
   useEffect(()=>{
     let alive=true;const reader=new FileReader()
@@ -47,7 +49,7 @@ function ImagePreview({file,index}:{file:File;index:number}){
     reader.readAsDataURL(file)
     return()=>{alive=false;reader.abort();setSrc('')}
   },[file])
-  return <figure className="zb-photo">{src&&<img src={src} alt={'Ảnh được chọn '+(index+1)}/>}<figcaption>Ảnh {index+1} · {(file.size/1024/1024).toFixed(2)} MB · chỉ xem tại thiết bị</figcaption></figure>
+  return <figure className="zb-photo">{src&&<div className={turns?'zb-rotated-preview':'zb-normal-preview'}><img src={src} alt={'Ảnh được chọn '+(index+1)} style={turns?{transform:`rotate(${turns*90}deg)`}:undefined}/></div>}<figcaption>Ảnh {index+1} · {(file.size/1024/1024).toFixed(2)} MB · chỉ xem tại thiết bị</figcaption></figure>
 }
 
 export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
@@ -60,17 +62,22 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[ready,setReady]=useState(false)
   const operation=useRef(crypto.randomUUID()),selection=useRef(0),alive=useRef(true),received=useRef(false)
   const [scan,setScan]=useState<ScanState|null>(null)
+  const [ocrIndex,setOcrIndex]=useState(0),[ocrTurns,setOcrTurns]=useState(0),[ocrState,setOcrState]=useState<OcrState|null>(null),[ocrChoice,setOcrChoice]=useState('')
+  const [ocrBusy,setOcrBusy]=useState(false)
+  const ocrGuard=useRef(0)
+  const ocrCurrent=ocrState?.files===draft.files&&ocrState.index===ocrIndex&&ocrState.turns===ocrTurns?ocrState.result:null
   const categoryTouched=useRef(false),sidesTouched=useRef(false)
   const visibleScan=scan?.files===draft.files?scan:null
   const scanBusy=draft.files.length>0&&visibleScan?.phase!=='done'
   const scanResult=visibleScan?.result
   const writeEnabled=host.meta.zaloBridgeWriteEnabled===true
   const dirty=!!(draft.text.trim()||draft.files.length||draft.linkOnly||notes.trim())
-  useEffect(()=>{window.dkhlxBridgeDirty=dirty;host.guard(busy?'writing':dirty?'dirty':'clean');return()=>{window.dkhlxBridgeDirty=false;host.guard('clean')}},[dirty,busy])
+  useEffect(()=>{window.dkhlxBridgeDirty=dirty;host.guard(busy||ocrBusy?'writing':dirty?'dirty':'clean');return()=>{window.dkhlxBridgeDirty=false;host.guard('clean')}},[dirty,busy,ocrBusy])
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;window.dkhlxBridgeDirty=false}},[])
+  function resetOcr(){ocrGuard.current++;setOcrIndex(0);setOcrTurns(0);setOcrState(null);setOcrChoice('')}
   function resetSelection(keepSides=false){selection.current++;setContactId(0);setOverview(null);setLink('');setVerify(false);setResultId(0);setLookups([]);if(!keepSides){setFront('');setBack('')}setPhotoResult('')}
   function accept(x:Shared,label:string){
-    operation.current=crypto.randomUUID();categoryTouched.current=false;sidesTouched.current=false
+    operation.current=crypto.randomUUID();categoryTouched.current=false;sidesTouched.current=false;resetOcr()
     setDraft(x);setSource(label);setCategory(suggest(x.text,x.files));setNotes(cleanNote(x.text));setDue('')
     resetSelection();setRows([]);setQ('');setError('');setMessage('')
   }
@@ -108,6 +115,27 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
     }).catch(()=>{if(!cancelled)setScan({files,phase:'done',result:{byFile:[],failed:files.length,conflict:false,identity:undefined,frontIndex:undefined}})})},50)
     return()=>{cancelled=true;clearTimeout(timer)}
   },[draft.files])
+  async function runOcr(){
+    const files=draft.files,index=ocrIndex,turns=ocrTurns,file=files[index]
+    if(!file||ocrBusy||busy||scanBusy||scanResult?.identity||scanResult?.conflict)return
+    const guard=++ocrGuard.current
+    setOcrBusy(true);setBusy(true);setError('');setOcrChoice('');setOcrState(null)
+    try{
+      if(!await confirmDialog('Gửi riêng ảnh '+(index+1)+' theo hướng đang hiển thị đến máy chủ DKHLX nội bộ để đọc số CCCD và gợi ý họ tên? Không dùng dịch vụ bên ngoài, không tự lưu ảnh hoặc hồ sơ. Chỉ xác nhận khi có quyền xử lý ảnh này.'))return
+      if(!alive.current||guard!==ocrGuard.current)return
+      const image=await jpeg(file,turns,true)
+      if(!alive.current||guard!==ocrGuard.current)return
+      const r=await call<OcrOutcome>(host,liveSignal(),'/license-lookups/ocr','POST',{image})
+      if(!alive.current||guard!==ocrGuard.current)return
+      const result:OcrOutcome={available:r.available===true,candidates:[...new Set((Array.isArray(r.candidates)?r.candidates:[]).filter(n=>typeof n==='string'&&/^[0-9]{12}$/.test(n)))].slice(0,5),suggestedName:typeof r.suggestedName==='string'?r.suggestedName.slice(0,80):''}
+      setOcrState({files,index,turns,result})
+    }catch(e){if(alive.current&&guard===ocrGuard.current)setError(err(e)+' Không lưu hồ sơ; có thể xoay ảnh rồi thử lại.')}
+    finally{if(alive.current){setOcrBusy(false);setBusy(false)}}
+  }
+  function useOcrCandidate(n:string){
+    if(!ocrCurrent?.candidates.includes(n)||!draft.files[ocrIndex]||scanResult?.identity||scanResult?.conflict)return
+    categoryTouched.current=true;sidesTouched.current=true;setCategory('cccd');setFront(String(ocrIndex));setBack(old=>old===String(ocrIndex)?'':old);setOcrChoice(n);setVerify(false)
+  }
   async function find(){
     if(!q.trim())return
     setError('');setBusy(true);resetSelection(true)
@@ -139,11 +167,11 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
   }
   function newFiles(files:File[]){
     if(!canPick(files)){setError('Tối đa 2 ảnh JPG/PNG/WebP, tổng 20 MB.');return}
-    sidesTouched.current=false;setDraft(x=>({...x,files}));setFront('');setBack('');setPhotoResult('');setVerify(false);setError('')
+    sidesTouched.current=false;resetOcr();setDraft(x=>({...x,files}));setFront('');setBack('');setPhotoResult('');setVerify(false);setError('')
     if(files.length&&category==='consult')setCategory('cccd')
   }
   function clear(receipt=''){
-    categoryTouched.current=false;sidesTouched.current=false;setDraft(empty());setNotes('');setDue('');resetSelection();setRows([]);setQ('');setCategory('consult')
+    categoryTouched.current=false;sidesTouched.current=false;resetOcr();setDraft(empty());setNotes('');setDue('');resetSelection();setRows([]);setQ('');setCategory('consult')
     setSource('Dán / chọn thủ công');setError('');setMessage(receipt);operation.current=crypto.randomUUID()
   }
   const isWork=category==='consult'||category==='appointment'||category==='payment'||category==='result'&&host.role!=='Admin'
@@ -171,8 +199,8 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
   }
   return <section className="dk-box zb-root" aria-label="Zalo Bridge">
     <header className="dk-head"><div><h2>Zalo Bridge</h2><p className="dk-hint">Tiếp nhận chủ động từ Zalo cá nhân, không đăng nhập tài khoản Zalo vào hệ thống.</p></div><button onClick={()=>{void workerMessage({type:'dkhlx-share-ping'}).then(r=>setReady(r.ready===true)).catch(()=>setReady(false))}}>Kiểm tra PWA</button></header>
-    <p role="status" className={ready?'dk-confirm':'dk-status warn'}>{ready?'PWA sẵn sàng nhận nội dung trong trình duyệt này.':'PWA chưa được điều khiển bởi service worker. Tải lại sau khi đăng nhập.'} Chưa xác minh luồng chia sẻ Zalo Android thật: lần thử đầu chỉ dùng nội dung và ảnh giả.</p>
-    {!writeEnabled&&<p className="dk-status warn">PILOT: chỉ nhận và xem nội dung giả trên thiết bị, các thao tác lưu từ Zalo Bridge bị khóa cho đến khi đã kiểm chứng Android.</p>}
+    <p role="status" className={ready?'dk-confirm':'dk-status warn'}>{ready?'PWA sẵn sàng nhận nội dung trong trình duyệt này.':'PWA chưa được điều khiển bởi service worker. Tải lại sau khi đăng nhập.'} Đang kiểm thử QR/OCR; chỉ dùng nội dung và ảnh giả khi kiểm thử.</p>
+    {!writeEnabled&&<p className="dk-status warn">PILOT: cho phép xem trước và OCR nội bộ sau khi xác nhận từng ảnh; chức năng lưu từ Zalo Bridge vẫn bị khóa.</p>}
     <details><summary>Hướng dẫn cài trên Android</summary><ol><li>Mở DKHLX Manager trong Chrome và đăng nhập.</li><li>Menu Chrome → Cài đặt ứng dụng / Thêm vào màn hình chính; mở DKHLX.</li><li>Trong Zalo, giữ tin hoặc ảnh thử → Chuyển tiếp → App khác → DKHLX. Không thử CCCD thật trước khi xác minh.</li><li>Nếu không thấy DKHLX, mở app đã cài lại hoặc dùng dán/chọn ảnh bên dưới. Khi mất phiên, đăng nhập và chia sẻ lại.</li></ol></details>
     {error&&<p role="alert" className="dk-status warn">{error}</p>}{message&&<p role="status" className="dk-confirm">{message}</p>}
     <div className="zb-grid"><section className="zb-card"><h3>Nội dung nhận · {source}</h3>
@@ -182,7 +210,13 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
       <label>Chọn hoặc bổ sung ảnh (JPG/PNG/WebP)<input key={draft.files.length+source} type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>newFiles([...draft.files,...Array.from(e.target.files??[])])}/></label>
       <div className={scanResult?.identity?"zb-qr-layout has-result":"zb-qr-layout"}><div className="zb-photos">{draft.files.map((f,i)=><div key={i}><ImagePreview file={f} index={i}/><button disabled={busy} onClick={()=>newFiles(draft.files.filter((_,n)=>n!==i))}>Bỏ ảnh {i+1}</button></div>)}</div>
       {scanResult?.identity&&<section className="lookup-qr-card" aria-label="Kết quả quét QR CCCD từ Zalo"><h3>Kết quả quét QR CCCD</h3><dl>{([['Số CCCD','cccd'],['Số CMND','oldId'],['Họ và tên','name'],['Giới tính','gender'],['Ngày sinh','birthDate'],['Nơi thường trú','address'],['Ngày cấp CCCD','issueDate']] as const).map(([label,key])=><div key={key}><dt>{label}</dt><dd>{scanResult.identity?.[key]||'Không có trong QR'}</dd></div>)}</dl><p className="dk-hint">Chỉ đọc trên thiết bị; đối chiếu ảnh gốc trước khi lưu. Không tự ghép người hoặc ghi hồ sơ.</p></section>}</div>
-      {draft.files.length>0&&<p role={scanResult?.conflict?'alert':'status'} className={scanResult?.conflict?'dk-status warn':'dk-hint'}>{scanBusy?'Đang quét QR CCCD trên thiết bị…':scanResult?.conflict?'Các ảnh có thông tin QR không khớp. Bỏ ảnh không đúng trước khi tiếp tục.':scanResult?.identity?'Đã đọc QR CCCD. Kiểm tra kết quả bên cạnh ảnh.':scanResult?.failed?'Không đọc được ảnh hoặc QR. Thử ảnh rõ hơn.':'Không phát hiện QR CCCD. Nếu đây là CCCD, chọn loại nội dung Hai mặt CCCD / tra cứu để nhập hoặc bổ sung ảnh rõ hơn. OCR máy chủ chưa bật trong pilot.'}</p>}
+      {draft.files.length>0&&<p role={scanResult?.conflict?'alert':'status'} className={scanResult?.conflict?'dk-status warn':'dk-hint'}>{scanBusy?'Đang quét QR CCCD trên thiết bị…':scanResult?.conflict?'Các ảnh có thông tin QR không khớp. Bỏ ảnh không đúng trước khi tiếp tục.':scanResult?.identity?'Đã đọc QR CCCD. Kiểm tra kết quả bên cạnh ảnh.':scanResult?.failed?'Không đọc được ảnh hoặc QR. Thử ảnh rõ hơn.':'Không phát hiện QR CCCD. Nếu đây là CCCD, chọn loại nội dung Hai mặt CCCD / tra cứu để nhập hoặc bổ sung ảnh rõ hơn. Có thể dùng OCR nội bộ dự phòng sau khi xác nhận gửi ảnh.'}</p>}
+      {draft.files.length>0&&!scanBusy&&!scanResult?.identity&&!scanResult?.conflict&&<section className="zb-action" aria-label="OCR nội bộ dự phòng"><h3>Đọc chữ trên CCCD (OCR dự phòng)</h3><p className="dk-hint">Chọn mặt trước, xoay để chữ nằm ngang và đọc thử. Chỉ ảnh được chọn sẽ gửi đến VPS DKHLX sau khi xác nhận; không tự lưu hồ sơ.</p><label>Ảnh cần OCR<select value={ocrIndex} disabled={busy} onChange={e=>{ocrGuard.current++;setOcrIndex(Number(e.target.value));setOcrTurns(0);setOcrState(null);setOcrChoice('')}}>{draft.files.map((_,i)=><option key={i} value={i}>Ảnh {i+1}</option>)}</select></label>
+        {draft.files[ocrIndex]&&<ImagePreview file={draft.files[ocrIndex]!} index={ocrIndex} turns={ocrTurns}/>}
+        <div className="g2-row"><button disabled={busy} onClick={()=>{ocrGuard.current++;setOcrTurns(v=>(v+3)%4);setOcrState(null);setOcrChoice('')}}>Xoay trái 90°</button><button disabled={busy} onClick={()=>{ocrGuard.current++;setOcrTurns(v=>(v+1)%4);setOcrState(null);setOcrChoice('')}}>Xoay phải 90°</button></div>
+        <button className="primary" disabled={busy||ocrBusy} onClick={runOcr}>{ocrBusy?'Đang đọc chữ…':'Quét OCR nội bộ'}</button>
+        {ocrCurrent&&<section className="lookup-qr-card" aria-label="Kết quả OCR nội bộ"><h3>Kết quả OCR dự phòng</h3><p>{!ocrCurrent.available?'OCR chưa sẵn sàng.':ocrCurrent.candidates.length?'Đối chiếu số CCCD với ảnh trước khi chọn.':'Không nhận diện chắc chắn số CCCD. Thử xoay ảnh hoặc ảnh rõ hơn.'}</p>{ocrCurrent.suggestedName&&<p><strong>Họ tên gợi ý: </strong>{ocrCurrent.suggestedName}</p>}{ocrCurrent.candidates.map(n=><button key={n} className={ocrChoice===n?'primary':''} disabled={busy} aria-pressed={ocrChoice===n} onClick={()=>useOcrCandidate(n)}>Dùng số {n}</button>)}<p className="dk-hint">OCR chỉ gợi ý số và họ tên, không thay thế 7 trường từ QR, không xác minh danh tính.</p></section>}
+      </section>}
       <label>Loại nội dung (tự chọn lại nếu gợi ý sai)<select value={category} disabled={busy} onChange={e=>void switchCategory(e.target.value as Category)}>{Object.entries(categories).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
       <button disabled={busy||!dirty} onClick={async()=>{if(await confirmDialog('Bỏ nháp trên thiết bị? Không ảnh hưởng hồ sơ đã lưu.'))clear()}}>Bỏ nháp</button>
     </section><section className="zb-card"><h3>Gắn vào đúng người và hành động</h3>
@@ -212,7 +246,7 @@ export function ZaloBridge({host,openLookup}:{host:Host;openLookup:()=>void}){
         <button className="primary" disabled={!writeEnabled||busy||!bound||!link||!notes.trim()||category==='appointment'&&!due} onClick={saveWork}>Xác nhận lưu công việc</button>
       </section>}
     </section></div>
-    {lookupForm&&<LookupCreatePanel host={host} contactId={writeEnabled?contactId:undefined} retry={null} previewOnly={!writeEnabled} sharedFiles={{front:front===''?undefined:draft.files[Number(front)],back:back===''?undefined:draft.files[Number(back)],frontQr:front===''?undefined:scanResult?.byFile[Number(front)],backQr:back===''?undefined:scanResult?.byFile[Number(back)]}} close={()=>setLookupForm(false)} saved={async(id,duplicate)=>{setLookupForm(false);clear(duplicate?'Đã có '+lookupCode(id)+'. Không tạo lượt mới.':'Đã nhận '+lookupCode(id)+'. Kiểm tra đủ ảnh trong Sổ tra cứu.')}}/>}
+    {lookupForm&&<LookupCreatePanel host={host} contactId={writeEnabled?contactId:undefined} retry={null} previewOnly={!writeEnabled} sharedFiles={{front:front===''?undefined:draft.files[Number(front)],back:back===''?undefined:draft.files[Number(back)],frontQr:front===''?undefined:scanResult?.byFile[Number(front)],backQr:back===''?undefined:scanResult?.byFile[Number(back)],frontOcr:front===String(ocrIndex)&&ocrCurrent?.candidates.includes(ocrChoice)?ocrChoice:undefined}} close={()=>setLookupForm(false)} saved={async(id,duplicate)=>{setLookupForm(false);clear(duplicate?'Đã có '+lookupCode(id)+'. Không tạo lượt mới.':'Đã nhận '+lookupCode(id)+'. Kiểm tra đủ ảnh trong Sổ tra cứu.')}}/>}
     {writeEnabled&&resultForm&&<LookupDetailPanel host={host} id={resultId} sharedResult={draft.text.slice(0,3000)} sharedResultFile={photoResult===''?undefined:draft.files[Number(photoResult)]} close={()=>setResultForm(false)} changed={async()=>setMessage('Đã cập nhật lượt tra cứu; kiểm tra trạng thái trong Sổ tra cứu.')} retry={()=>{}}/>}
     <button disabled={busy} onClick={async()=>{if(!dirty||await confirmDialog('Mở Sổ tra cứu và bỏ nháp chưa lưu trong Bridge?')){clear();openLookup()}}}>Mở Sổ tra cứu GPLX</button>
   </section>
